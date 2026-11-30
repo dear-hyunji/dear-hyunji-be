@@ -1,0 +1,82 @@
+# 상태값과 전이표 [초안]
+
+> 원본은 백엔드 레포 `docs/states.md`. 프론트 레포의 같은 파일은 사본이에요. DB 칼럼이라 되돌리기 비싸니, 바꿀 때는 팀이 먼저 합의해요.
+> CLAUDE.md 원칙대로 **enum + 전이표**로 관리하고, State 클래스는 만들지 않아요.
+> 전이는 모두 `UPDATE … SET status = :to WHERE id = :id AND status = :from` 조건부 업데이트로 해요. 영향받은 행이 0이면 `409 INVALID_TRANSITION`.
+
+## 1. 의뢰서 `TripRequestStatus`
+
+| 값 | 화면 표시 | 뜻 |
+|---|---|---|
+| `OPEN` | 모집 중 | 현지가 제안서를 낼 수 있어요 |
+| `CLOSED` | 마감 | 새 제안은 못 받아요. 열람·내 일정 만들기는 돼요 |
+| `TRAVELED` | 여행 완료 | 여행 끝난 날 다음 날. 열람이 막히고 후기를 쓸 수 있어요 |
+| `ENDED` | 종료 | 여행 완료 14일 뒤. 후기도 막혀요 |
+
+| 출발 | 도착 | 누가 | 조건 |
+|---|---|---|---|
+| `OPEN` | `CLOSED` | 유빈이 | 의뢰서 주인만 (`POST /api/trip-requests/{id}/close`) |
+| `OPEN` | `CLOSED` | 배치 | `auto_close_date`가 됨 (여행 시작일 [추정: 시작일 전날 자정]) |
+| `CLOSED` | `TRAVELED` | 배치 | `end_date` 다음 날 |
+| `TRAVELED` | `ENDED` | 배치 | `TRAVELED`가 된 지 14일 |
+
+- 수정·삭제는 `OPEN` 이면서 제안이 0건일 때만. 1건이라도 오면 마감과 “이 의뢰서로 새로 쓰기”만 돼요.
+- 자동 마감 순간에 제안이 들어오는 경우(5-1장 17번): 제안 저장 트랜잭션에서 `status = 'OPEN'` 조건으로 확인해요.
+
+## 2. 제안서 `ProposalStatus`
+
+| 값 | 현지 화면 `editState` | 뜻 |
+|---|---|---|
+| `DRAFT` | (작성 중) | 임시 저장. 유빈이에게 안 보여요 |
+| `SUBMITTED` | `EDITABLE` | 제출됨, 아직 아무도 안 열었어요. 수정 가능 |
+| `LOCKED` | `LOCKED_UNLOCKED` | 한 칸이라도 열람됨. 수정 불가 (`409 PROPOSAL_LOCKED`) |
+| `EXPIRED` | `LOCKED_EXPIRED` | 의뢰서가 `TRAVELED` 이후가 됨 |
+
+| 출발 | 도착 | 누가 | 조건 |
+|---|---|---|---|
+| `DRAFT` | `SUBMITTED` | 현지 | 의뢰서 `OPEN` + 코드 검증에 위반 0 (`422 VALIDATION_FAILED`) |
+| `SUBMITTED` | `LOCKED` | 열람 트랜잭션 | 첫 열람 원장 행과 같은 트랜잭션 |
+| `SUBMITTED`, `LOCKED` | `EXPIRED` | 배치 | 의뢰서가 `TRAVELED`가 됨 |
+
+- 의뢰서 하나에 현지 한 명은 제안서 하나: `UNIQUE (trip_request_id, planner_id)`.
+
+## 3. 현지 요금제 `PlanType` / 구독 `SubscriptionStatus`
+
+`PlanType`은 화면과 수수료에 쓰는 값이고, `SubscriptionStatus`는 구독 행의 상태예요.
+
+| PlanType | 수수료 | 비고 |
+|---|---|---|
+| `BASIC` | 50% | 무료 현지 |
+| `TRIAL` | 0% | 첫 1달 체험. (provider, provider_id) 해시당 1회 |
+| `PREMIUM` | 0% | 월정액. 금액은 아직 미정 |
+
+| 출발 | 도착 | 누가 | 조건 |
+|---|---|---|---|
+| (없음) | `TRIAL` | 현지 | 첫 진입에서 체험 시작, `trial_usage`에 해시가 없을 때 (`409 TRIAL_ALREADY_USED`) |
+| `TRIAL` | `ACTIVE` | 현지 | 프리미엄 결제 |
+| `TRIAL` | `EXPIRED` | 배치 | 체험 종료일 지남 → `BASIC` |
+| `ACTIVE` | `CANCELED` | 현지 | 자동 갱신 끔. 기간 끝까지 `PREMIUM` 유지 |
+| `CANCELED` | `ACTIVE` | 현지 | 기간 안에 자동 갱신 다시 켬 |
+| `ACTIVE`, `CANCELED` | `EXPIRED` | 배치 | 기간 끝 + 갱신 안 됨(또는 결제 실패) → `BASIC` |
+
+- 열람 시점의 수수료율은 원장 행에 같이 적어요. 정산은 그 값만 봐요(요금제가 나중에 바뀌어도 과거 정산은 그대로).
+
+## 4. 결제 `PaymentStatus`
+
+| 출발 | 도착 | 조건 |
+|---|---|---|
+| (없음) | `REQUESTED` | 결제 요청 저장 (Idempotency-Key와 함께) |
+| `REQUESTED` | `CONFIRMED` | PG 서버 조회로 금액·상태 확인 → 같은 트랜잭션에서 원장 `CHARGE`(+`BONUS`) 기록 |
+| `REQUESTED` | `FAILED` | PG 실패 또는 금액 불일치 |
+
+## 5. 그 밖의 enum
+
+| enum | 값 | 쓰는 곳 |
+|---|---|---|
+| `LedgerKind` | `CHARGE`, `BONUS`, `UNLOCK_ALL`, `UNLOCK_SLOT`, `REVERSAL` | 원장. `REVERSAL`은 정정·환불용 역거래 (화면엔 아직 없음) |
+| `UnlockScope` | `ALL`, `SLOT` | 열람 요청 |
+| `LibraryPlaceStatus` | `OPEN`, `SUSPECT_CLOSED` | 공공데이터 적재 배치가 폐업 의심이면 바꿔요 |
+| `PlaceCategory` | `식당`, `카페`, `숙소`, `볼거리`, `즐길거리`, `쇼핑` | DB에는 영문 코드 [추정: `RESTAURANT`, `CAFE`, `STAY`, `SIGHT`, `ACTIVITY`, `SHOPPING`] |
+| `BadgeKind` | `PASS`, `CHECK`, `VIOLATION` | 검증 배지. `VIOLATION`이 하나라도 있으면 제출 불가 |
+| `BadgeSource` | `PUBLIC_DATA`, `AI`, `RULE` | 배지 근거 출처 |
+| `AuthProvider` | `GOOGLE`, `NAVER` | 계정 구분 |

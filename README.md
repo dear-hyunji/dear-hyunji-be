@@ -1,0 +1,103 @@
+# Dear Hyunji Backend
+
+Dear Hyunji의 Guest·Planner 프론트가 함께 사용하는 단일 Spring Boot 백엔드입니다.
+
+현재 저장소는 두 명의 백엔드 개발자가 기능 작업을 시작하기 위한 **초기 기준선**까지만 포함합니다. 도메인 엔티티, 업무 API, OAuth 공급자 연동, 스키마 마이그레이션은 아직 구현하지 않았습니다.
+
+## 기술 기준선
+
+- Java 21
+- Spring Boot 4.2.0
+- Gradle 9.9.3 Wrapper
+- MySQL 8.4.13 LTS (로컬 Docker)
+- H2 (격리된 테스트 프로필 전용)
+- Flyway
+- Spring Security 세션·OAuth2 Client 기반
+
+버전과 데이터베이스 선택 배경은 [초기 기술 기준 결정](docs/decisions/0001-initial-backend-baseline.md)에 기록되어 있습니다.
+
+## 로컬 실행
+
+필요한 도구는 JDK 21과 Docker Compose입니다. 시스템 Gradle은 설치하지 않아도 됩니다.
+
+Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d
+.\gradlew.bat bootRun
+```
+
+macOS/Linux:
+
+```bash
+cp .env.example .env
+docker compose up -d
+chmod +x gradlew
+./gradlew bootRun
+```
+
+`.env`는 Docker Compose가 읽습니다. Spring 실행 환경을 바꾸려면 IDE 또는 셸에 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`를 설정하세요. 기본값은 `.env.example`과 일치합니다.
+
+현재는 기능 API가 없으며, `SecurityConfig`가 `/error` 이외의 요청을 기본 거부합니다. 인증 기능을 구현할 때 공개 경로와 인증 경로를 계약에 맞춰 명시적으로 열어야 합니다.
+Security Filter에서 발생하는 401·403·CSRF 오류의 JSON 매핑도 인증 기능 작업에서 `errors.md` 계약에 맞춰 추가합니다.
+
+## 테스트
+
+```powershell
+.\gradlew.bat check
+```
+
+```bash
+./gradlew check
+```
+
+테스트는 `test` 프로필과 인메모리 H2를 사용하므로 로컬 MySQL 없이 실행할 수 있습니다. MySQL 전용 쿼리가 생기면 H2로 대체하지 말고 별도 MySQL 통합 테스트를 추가합니다.
+
+## 환경변수
+
+| 변수 | 로컬 기본값 | 설명 |
+|---|---|---|
+| `DB_URL` | `jdbc:mysql://localhost:3307/dear_hyunji...` | Spring JDBC URL |
+| `DB_USERNAME` | `dear_hyunji` | 애플리케이션 DB 사용자 |
+| `DB_PASSWORD` | `dear_hyunji_local` | 애플리케이션 DB 비밀번호 |
+| `SESSION_COOKIE_SECURE` | `false` | HTTPS 운영 환경에서는 반드시 `true` |
+| `MYSQL_PORT` | `3307` | Compose 호스트 포트. 로컬 MySQL의 기본 3306과 충돌하지 않도록 분리 |
+
+실제 비밀값이 든 `.env`와 비밀 프로필은 커밋하지 않습니다.
+
+## 구조와 계약
+
+```text
+src/main/java/com/dearhyunji/
+├── DearHyunjiApplication.java
+├── common/            설정, 예외, 보안, 멱등성, 시간 기술 기반
+├── auth/              OAuth·세션 인증
+├── member/            계정 공통 식별 정보
+├── region/            지역 기준 정보
+├── guest/             프로필, 요청, 제안 열람, 지갑, 결제, 후기, 일정
+└── planner/           프로필, 피드, 장소함, 제안, 구독, 정산
+```
+
+각 소유 패키지는 Git에서도 구조가 유지되도록 책임만 설명하는 `package-info.java`를 포함합니다. Guest·Planner 기능 내부의 `controller`, `service`, `domain`, `repository`, `dto` 계층은 실제 기능을 구현할 때 필요한 것만 추가합니다.
+
+백엔드의 계약 원본은 [docs](docs/README.md)에 있습니다. API 또는 상태를 바꾸는 PR은 백엔드 문서와 프론트 `src/api` 타입을 같은 작업에서 함께 갱신해야 합니다.
+
+## DB 마이그레이션
+
+마이그레이션은 `src/main/resources/db/migration`에 다음 형식으로 추가합니다.
+
+```text
+VyyyyMMddHHmmss__english_snake_case_description.sql
+```
+
+이미 공유되거나 병합된 마이그레이션은 수정하지 않고 새 파일로 보정합니다. 이번 기준선에는 도메인 정책이 확정되지 않았으므로 빈 기준 스키마나 업무 테이블을 만들지 않았습니다.
+
+## 프론트 연동 전 확인할 사항
+
+- Guest와 Planner Vite 앱은 `/api`를 `localhost:8080`으로 프록시하므로 기본 개발 흐름에는 CORS가 필요하지 않습니다.
+- 프론트 `http.ts`는 아직 `X-XSRF-TOKEN` 헤더를 보내지 않습니다. CSRF를 끄지 말고 프론트를 보완해야 합니다.
+- Vite는 현재 `/oauth2/authorization/**`를 프록시하지 않습니다.
+- 아직 합의되지 않았거나 문서끼리 충돌하는 정책은 [미결정 사항](docs/open-questions.md)에 정리되어 있습니다.
+
+협업 및 PR 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md)를 따릅니다.

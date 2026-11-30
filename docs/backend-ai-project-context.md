@@ -1,0 +1,228 @@
+# Dear Hyunji 프로젝트 및 백엔드 패키지 설명
+
+이 문서는 백엔드 AI가 Dear Hyunji 서비스의 목적과 전체 구조를 이해하기 위한 컨텍스트 문서다. 개발 규칙은 `backend-ai-development-rules.md`, 세부 계약은 `api.md`, `dto.md`, `errors.md`, `states.md`, `auth.md`를 함께 참고한다.
+
+## 1. 프로젝트 개요
+
+Dear Hyunji는 여행자가 지역과 일정, 인원, 예산, 여행 성향을 담은 **여행 요청서**를 등록하면 해당 지역의 **플래너**가 여행 제안서를 작성하는 양면 여행 플랫폼이다.
+
+플래너가 작성한 제안서의 일부 장소는 블라인드 상태로 제공된다. 여행자는 서비스 내 재화인 **도장**을 사용해 제안 전체 또는 개별 장소를 열람한다. 열람 매출은 플래너의 정산 데이터에 반영된다. 여행자는 여러 제안에서 열람한 장소를 조합해 자신만의 일정을 만들고 여행 후 후기를 작성할 수 있다.
+
+서비스 역할은 다음 두 가지다.
+
+- Guest: 여행을 계획하고 플래너의 제안을 구매·열람하는 일반 사용자
+- Planner: 지역 정보를 바탕으로 여행 제안서를 작성하고 열람 매출을 정산받는 사용자
+
+하나의 계정이 Guest 정보와 Planner 정보를 각각 가질 수 있다. 인증 계정, Guest 프로필, Planner 프로필을 동일 개념으로 합치지 않는다.
+
+## 2. 프론트엔드 구성
+
+현재 저장소에는 두 개의 독립 Vue 3 + Vite + TypeScript 앱이 있다.
+
+```text
+dear-hyunji-fe/
+├── guest/                 여행자용 프론트엔드, 기본 포트 5173
+│   └── src/
+│       ├── api/           Guest API 함수, DTO 타입, Mock 서버
+│       ├── components/    공통 UI 컴포넌트
+│       ├── lib/           세션, 레이아웃, 포맷 유틸리티
+│       ├── router/        Guest 화면 라우팅과 인증 가드
+│       └── views/         로그인, 여행 요청, 제안, 결제, 후기 등
+├── planner/               플래너용 프론트엔드, 기본 포트 5174
+│   └── src/
+│       ├── api/           Planner API 함수, DTO 타입, Mock 서버
+│       ├── components/    장소 검색, 장소 추가 등 UI
+│       ├── lib/           세션, 레이아웃, 포맷 유틸리티
+│       ├── router/        Planner 화면 라우팅과 온보딩 가드
+│       └── views/         피드, 장소함, 제안 작성, 구독, 정산 등
+└── docs/                  프론트와 백엔드가 공유하는 API 계약
+```
+
+두 프론트 앱은 같은 백엔드의 `/api`를 호출한다. Guest와 Planner 백엔드를 별도 서버로 만들라는 의미가 아니다. 하나의 Spring Boot 애플리케이션 안에서 도메인과 패키지 소유권을 나누는 것을 기본으로 한다.
+
+## 3. 핵심 사용자 흐름
+
+```text
+Guest 로그인 및 최초 설정
+→ 여행 요청 작성
+→ Planner의 지역별 요청 피드에 노출
+→ Planner가 장소를 조합하여 제안 작성·제출
+→ Guest가 제안 목록과 블라인드 상세 확인
+→ 도장 충전 및 전체/개별 장소 열람
+→ 열람 원장과 Planner 정산 매출 생성
+→ Guest가 열람 장소로 나의 일정 구성
+→ 여행 후 후기 작성 및 Planner 평점 반영
+```
+
+이 흐름을 끊어서 각각 구현하더라도 데이터와 상태 전이는 하나의 일관된 도메인 모델로 연결되어야 한다.
+
+## 4. 핵심 도메인
+
+| 도메인 | 책임 |
+|---|---|
+| Auth/Account | OAuth 공급자 계정, 로그인 세션, 로그아웃 |
+| GuestProfile | 닉네임, 거주 지역, 최초 설정 여부 |
+| PlannerProfile | 활동 지역, 지역 점수, 평점, 온보딩 여부 |
+| Region | 시·도와 시·군·구 기준 지역 데이터 |
+| TripRequest | 여행 기간, 인원, 예산, 목적, 제외 교통수단, 요청 상태 |
+| Proposal | 여행 요청에 대한 플래너 제안, 일차, 장소 슬롯, 블라인드 가격 |
+| PlaceLibrary | 플래너가 저장한 카카오 장소, 메모, 휴무일, 폐업 의심 상태 |
+| Unlock | Guest가 제안 전체 또는 개별 슬롯을 열람한 기록 |
+| Wallet/Ledger | 유료·보너스 도장 잔액과 모든 증감 원장 |
+| Payment | 도장 충전 상품, 결제 요청 및 승인 결과 |
+| MyPlan | 여러 제안에서 열람한 장소로 만든 Guest 개인 일정 |
+| Review | 제안 열람 후 작성하는 후기와 평점 |
+| Subscription | Planner의 BASIC/TRIAL/PREMIUM 상태와 자동 갱신 |
+| Settlement | 열람 매출, 수수료, 지급액 및 지급 상태 |
+
+## 5. 권장 백엔드 최상위 구조
+
+아래 구조는 백엔드 프로젝트를 새로 만들 때의 권장안이다. 이미 백엔드 구조가 있다면 기존 구조를 먼저 분석하고, 기능상 문제가 없는 한 전체를 강제로 재구성하지 않는다.
+
+```text
+dear-hyunji-be/
+├── build.gradle
+├── settings.gradle
+├── docker-compose.yml
+├── src/
+│   ├── main/
+│   │   ├── java/com/dearhyunji/
+│   │   │   ├── DearHyunjiApplication.java
+│   │   │   ├── common/
+│   │   │   ├── auth/
+│   │   │   ├── member/
+│   │   │   ├── region/
+│   │   │   ├── guest/
+│   │   │   └── planner/
+│   │   └── resources/
+│   │       ├── application.yml
+│   │       ├── application-local.yml
+│   │       ├── application-test.yml
+│   │       └── db/migration/
+│   └── test/
+│       └── java/com/dearhyunji/
+└── docs/
+```
+
+## 6. 권장 Java 패키지 구조
+
+```text
+com.dearhyunji
+├── common
+│   ├── config             JPA, Jackson, CORS, OpenAPI 설정
+│   ├── exception          전역 예외 처리, ErrorCode, ErrorResponse
+│   ├── response           공통 응답이 실제로 필요한 경우만 사용
+│   ├── security           인증 사용자 표현, 권한 보조 코드
+│   ├── idempotency        결제·열람 멱등성 처리
+│   └── time               Clock, Asia/Seoul 시간 정책
+├── auth
+│   ├── controller         로그인 상태, 로그아웃, 개발용 Mock 로그인
+│   ├── service            OAuth 계정 연결, 세션 사용자 구성
+│   ├── domain             Account, OAuthIdentity
+│   ├── repository
+│   └── security           OAuth 성공/실패 처리, Security 설정
+├── member
+│   ├── domain             계정 공통 식별 정보
+│   └── repository
+├── region
+│   ├── controller         지역 목록 API
+│   ├── service
+│   ├── domain
+│   └── repository
+├── guest
+│   ├── profile            Guest 최초 설정, 닉네임, 거주 지역
+│   ├── triprequest        요청 등록·조회·마감
+│   ├── proposal           제안 목록·상세·열람
+│   ├── wallet             도장 잔액과 원장
+│   ├── payment            충전 상품과 PG 결제
+│   ├── review             후기 대상 조회와 작성
+│   └── myplan             열람 장소 기반 개인 일정
+└── planner
+    ├── profile            온보딩, 활동 지역, 지역 점수
+    ├── feed               지역별 여행 요청 피드
+    ├── library            저장 장소와 카카오 장소 검색
+    ├── proposal           임시저장, 검증, 추천, 경로, 제출
+    ├── subscription       체험·구독·자동 갱신
+    └── settlement         월별 매출·수수료·지급액
+```
+
+각 기능 패키지 내부는 다음을 기본으로 한다.
+
+```text
+triprequest/
+├── controller
+│   └── TripRequestController.java
+├── service
+│   └── TripRequestService.java
+├── domain
+│   ├── TripRequest.java
+│   └── TripRequestStatus.java
+├── repository
+│   └── TripRequestRepository.java
+└── dto
+    ├── TripRequestCreateRequest.java
+    ├── TripRequestDetailResponse.java
+    └── TripRequestSummary.java
+```
+
+작은 도메인은 불필요하게 빈 계층을 만들지 않아도 된다. 하지만 Controller가 Repository를 직접 호출하거나 Entity가 API DTO 역할까지 맡아서는 안 된다.
+
+## 7. 패키지 간 의존 관계
+
+```text
+Controller → Service → Domain/Repository
+Service → 외부 Client 인터페이스
+Guest Proposal → TripRequest, Wallet, Unlock
+Planner Proposal → TripRequest, PlaceLibrary
+Settlement → Unlock, Subscription
+Review → Proposal, Unlock
+```
+
+- `guest`와 `planner`는 상대편 Controller나 DTO를 호출하지 않는다.
+- 공유 데이터가 필요하면 해당 도메인의 Service 또는 명시적인 조회 인터페이스를 사용한다.
+- 순환 의존이 발생하면 공통 패키지로 전부 옮기지 말고 소유 도메인을 정한 뒤 인터페이스로 연결한다.
+- `common`에는 실제로 여러 도메인에서 사용하는 기술 공통 코드만 둔다. `TripRequest`, `Proposal` 같은 업무 개념을 common에 넣지 않는다.
+
+## 8. 중요 데이터 관계
+
+```text
+Account 1 ─ 0..1 GuestProfile
+Account 1 ─ 0..1 PlannerProfile
+GuestProfile 1 ─ N TripRequest
+TripRequest 1 ─ N Proposal
+PlannerProfile 1 ─ N Proposal
+Proposal 1 ─ N ProposalDay 1 ─ N ProposalSlot
+GuestProfile 1 ─ 1 Wallet 1 ─ N WalletLedger
+GuestProfile 1 ─ N Unlock ─ 1 Proposal/ProposalSlot
+PlannerProfile 1 ─ N PlaceLibraryItem
+GuestProfile 1 ─ N MyPlan
+Proposal 1 ─ N Review
+PlannerProfile 1 ─ N SubscriptionHistory
+Unlock N ─ 1 Settlement
+```
+
+실제 테이블 설계에서는 열람 당시 가격, 수수료율, 요금제를 스냅샷으로 보관한다. 현재 값만 참조하면 이후 가격 또는 구독 변경으로 과거 정산이 달라질 수 있다.
+
+## 9. 프론트와 연결할 때의 기준
+
+- Guest API 구현 기준: `guest/src/api/index.ts`, `guest/src/api/types.ts`
+- Planner API 구현 기준: `planner/src/api/index.ts`, `planner/src/api/types.ts`
+- 인증 기준: `docs/auth.md`
+- 요청·응답 기준: `docs/dto.md`
+- 상태 기준: `docs/states.md`
+- 오류 기준: `docs/errors.md`
+
+프론트 Mock 서버는 UX 확인용 참고자료이며 최종 보안·정합성의 기준이 아니다. 가격, 권한, 잔액, 상태 전이는 백엔드가 다시 검증한다.
+
+## 10. 백엔드 AI 시작 프롬프트
+
+```text
+당신은 Dear Hyunji의 Spring Boot 백엔드 개발자다.
+먼저 docs/backend-ai-project-context.md로 서비스와 권장 패키지 구조를 이해하고,
+docs/backend-ai-development-rules.md 및 api/dto/errors/states/auth 문서를 읽어라.
+Guest와 Planner는 별도 프론트이지만 같은 백엔드를 사용한다.
+Account, GuestProfile, PlannerProfile을 구분하고 도메인 소유권과 패키지 의존 방향을 지켜라.
+프론트의 src/api/index.ts와 types.ts를 실제 API 계약으로 확인하라.
+현재 백엔드 코드가 있다면 권장 구조로 무조건 재작성하지 말고 기존 구조와 사용자 변경을 보존하라.
+구현 전 관련 사용자 흐름, 패키지, 엔티티 관계, API, 권한, 상태 전이, 트랜잭션 위험을 설명한 뒤 작업하라.
+```

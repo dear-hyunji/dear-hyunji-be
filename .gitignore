@@ -1,0 +1,28 @@
+# Gradle
+.gradle/
+build/
+out/
+
+# IntelliJ IDEA
+.idea/
+*.iws
+*.iml
+*.ipr
+
+# Visual Studio Code
+.vscode/
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+src/main/resources/application-secret.yml
+src/main/resources/application-*-secret.yml
+
+# Runtime files
+*.log
+logs/
+
+# Operating systems
+.DS_Store
+Thumbs.db

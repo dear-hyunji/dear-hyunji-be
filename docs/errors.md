@@ -1,0 +1,78 @@
+# 오류 코드 [초안]
+
+> 원본은 백엔드 레포 `docs/errors.md`. 프론트 레포의 같은 파일은 사본이에요.
+
+모든 오류 응답은 같은 모양이에요. 화면은 `code`로만 분기하고, `message`는 그대로 보여 줘요(사용자에게 보여도 되는 문장만 넣기).
+
+```json
+{ "code": "INSUFFICIENT_STAMPS", "message": "도장이 3개 모자라요" }
+```
+
+## 공통
+
+| HTTP | code | 언제 |
+|---|---|---|
+| 400 | `BAD_REQUEST` | 형식이 틀린 요청(JSON 파싱 실패, 필수 값 없음) |
+| 401 | `LOGIN_REQUIRED` | 로그인 안 됨 / 세션 만료 |
+| 403 | `FORBIDDEN` | 내 것이 아님 (남의 의뢰서·제안서·라이브러리) |
+| 403 | `CSRF_INVALID` | CSRF 토큰 없음/틀림 [BE 추가] |
+| 404 | `NOT_FOUND` | 대상 없음. 남의 것을 숨겨야 할 때도 404를 써요 |
+| 409 | `INVALID_TRANSITION` | 상태 전이 조건부 업데이트가 0행 |
+| 429 | `TOO_MANY_REQUESTS` | 호출 횟수 제한 (되묻기 등) [BE 추가] |
+| 500 | `INTERNAL_ERROR` | 그 밖의 서버 오류. 내부 내용은 message에 넣지 않아요 |
+
+## 로그인·계정
+
+| HTTP | code | 언제 |
+|---|---|---|
+| 400 | `OAUTH_STATE_INVALID` | OAuth state 검증 실패 [BE 추가] |
+| 400 | `INVALID_NICKNAME` | 닉네임 2~12자, 한글·영문·숫자 |
+| 400 | `REGION_REQUIRED` | 지역 미선택 |
+| 429 | `REGION_CHANGE_TOO_SOON` | 지역은 30일에 한 번 |
+| 409 | `TRIAL_ALREADY_USED` | 무료 체험은 계정(해시)당 1회 |
+
+## 의뢰서
+
+| HTTP | code | 언제 |
+|---|---|---|
+| 400 | `INVALID_DATES` | 오는 날 < 가는 날 |
+| 400 | `NO_PEOPLE` | 인원 0명 |
+| 400 | `NO_PURPOSE` | 여행 목적 0개 |
+| 409 | `REQUEST_NOT_EDITABLE` | 제안이 1건 이상 와서 수정·삭제 불가 [BE 추가] |
+
+## 도장·열람·결제 (돈)
+
+| HTTP | code | 언제 |
+|---|---|---|
+| 400 | `IDEMPOTENCY_KEY_REQUIRED` | 열람·결제에 `Idempotency-Key` 없음 |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키에 다른 요청 내용 |
+| 409 | `IDEMPOTENCY_IN_PROGRESS` | 같은 키 요청이 아직 처리 중 [BE 추가] |
+| 402 | `INSUFFICIENT_STAMPS` | 잔액 부족. message에 모자란 개수 |
+| 409 | `ALREADY_UNLOCKED` | 이미 연 칸 / 이미 전부 엶 |
+| 403 | `NOT_UNLOCKED` | 열람 기록 없는 칸의 내용 요청, 열람 안 한 제안서에 후기, 안 연 칸을 내 일정에 담기 |
+| 409 | `REQUEST_NOT_OPEN_FOR_UNLOCK` | 여행 완료 이후 열람 시도 [BE 추가] |
+| 400 | `UNKNOWN_PACKAGE` | 없는 충전 상품 |
+| 402 | `PAYMENT_FAILED` | PG 실패 또는 PG 금액 ≠ 상품 금액 [BE 추가] |
+
+## 후기
+
+| HTTP | code | 언제 |
+|---|---|---|
+| 400 | `INVALID_SCORE` | 점수 0~100, 5점 단위 |
+| 409 | `ALREADY_REVIEWED` | 같은 제안서에 두 번 |
+| 409 | `REVIEW_CLOSED` | 의뢰서 `ENDED` 이후 [BE 추가] |
+
+## 현지: 라이브러리·제안서·구독
+
+| HTTP | code | 언제 |
+|---|---|---|
+| 400 | `MAP_PLACE_REQUIRED` | 지도(카카오)에서 고르지 않은 장소 |
+| 422 | `NO_PUBLIC_DATA` | 공공데이터에서 영업 정보를 못 찾아 라이브러리 등록 불가 |
+| 409 | `LIBRARY_FULL` | 라이브러리 300곳 초과 |
+| 409 | `DUPLICATE_PLACE` | 같은 카카오 장소 중복 등록 [BE 추가] |
+| 422 | `VALIDATION_FAILED` | 제출 시 코드 검증에 위반 있음. message는 첫 번째 문제 |
+| 409 | `PROPOSAL_LOCKED` | 열람된 제안서 수정 |
+| 409 | `REQUEST_CLOSED` | 마감된 의뢰서에 제출 [BE 추가] |
+| 409 | `ALREADY_PROPOSED` | 같은 의뢰서에 두 번째 제안서 [BE 추가] |
+
+`[BE 추가]` 표시는 프론트 목업에는 아직 없는 코드예요. 화면은 모르는 코드가 오면 message만 보여 주므로 지금 그대로도 깨지지 않아요.
