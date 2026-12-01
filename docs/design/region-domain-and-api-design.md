@@ -1,6 +1,6 @@
 # Region 도메인과 조회 계약 설계안
 
-- 상태: 설계 제안
+- 상태: 기능 브랜치 구현 완료, Consumer 확인 대기
 - 날짜: 2026-12-01
 - Owner: 홍정현 / Region
 - Consumer: 조석래 / GuestProfile·TripRequest, 홍정현 / PlannerProfile

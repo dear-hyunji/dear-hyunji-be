@@ -20,6 +20,16 @@ export interface CursorPage<T> {
   items: T[]
   nextCursor: string | null
 }
+
+export interface RegionOption {
+  id: string
+  code: string
+  name: string
+}
+
+export interface RegionGroup extends RegionOption {
+  sigungu: RegionOption[]
+}
 ```
 
 ## 요청 본문
@@ -28,9 +38,9 @@ export interface CursorPage<T> {
 
 | 주소 | 본문 |
 |---|---|
-| `POST /api/me/setup` | `{ nickname: string, region: Region, marketing: boolean }` |
+| `POST /api/me/setup` | `{ nickname: string, regionId: string, marketing: boolean }` |
 | `PATCH /api/me/nickname` | `{ nickname: string }` |
-| `PATCH /api/me/region` | `{ region: Region }` |
+| `PATCH /api/me/region` | `{ regionId: string }` |
 | `POST /api/trip-requests/clarify` | `{ notes: string }` |
 | `POST /api/trip-requests` | `TripRequestInput` |
 | `POST /api/proposals/{id}/unlocks` | `{ scope: 'ALL' \| 'SLOT', slotId: string \| null }` + `Idempotency-Key` 헤더 |
@@ -43,8 +53,8 @@ export interface CursorPage<T> {
 
 | 주소 | 본문 |
 |---|---|
-| `POST /api/planner/me/onboarding` | `{ regionConfirmed: Region, startTrial: boolean }` |
-| `PATCH /api/planner/me/region` | `{ region: Region }` |
+| `POST /api/planner/me/onboarding` | `{ regionId: string, startTrial: boolean }` |
+| `PATCH /api/planner/me/region` | `{ regionId: string }` |
 | `POST /api/planner/me/library-places` | `{ kakaoId: string, memo: string, closedDays: string[] }` |
 | `PUT /api/planner/me/proposals/draft?requestId=` | `ProposalDraft` |
 | `POST /api/planner/me/proposals/validate` | `ProposalDraft` |
@@ -100,7 +110,7 @@ export interface TripRequestDetail extends TripRequestCard {
 export interface TripRequestInput {
   startDate: string
   endDate: string
-  region: Region
+  regionId: string
   women: number
   men: number
   purposes: string[]

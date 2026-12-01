@@ -9,6 +9,7 @@
 
 ### Region 선택 계약을 ID 기반으로 변경할지
 
+- 현재 상태: `feature/region`에 권장안을 구현했으며 `develop` 병합 전 Consumer 확인이 필요합니다.
 - 제안: `GET /api/regions`를 `Record<string, string[]>`에서 ID·code를 포함한 2단계 트리로 바꾸고, 지역 쓰기 요청은 `{ regionId }`를 사용합니다.
 - 대안: 기존 이름 기반 계약을 유지하고 백엔드가 `{ sido, sigungu }`를 매번 해석합니다.
 - 권장안: ID 기반 계약. 이름 변경·동명 지역·오탈자와 FK 불일치를 피할 수 있습니다.
