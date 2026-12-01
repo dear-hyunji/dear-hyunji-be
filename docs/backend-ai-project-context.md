@@ -190,7 +190,8 @@ Controller → Service → Domain/Repository
 Service → 외부 Client 인터페이스
 Guest Proposal → TripRequest, Wallet, Unlock
 Planner Proposal → TripRequest, PlaceLibrary
-Settlement → Unlock, Subscription
+Unlock → Proposal, Subscription
+Settlement → Unlock의 정산 원천 Port
 Review → Proposal, Unlock
 ```
 
@@ -199,11 +200,17 @@ Review → Proposal, Unlock
 | 내부 계약 | Owner | Consumer | 최소 반환·규칙 |
 |---|---|---|---|
 | `canPropose(requestId, plannerId)` | 조석래 / TripRequest | 홍정현 / Proposal | `allowed`, `reason`, `requestStatus`; OPEN 상태, 자기 요청, 중복 제안 검증 |
-| `getSubscriptionSnapshot(plannerId)` | 홍정현 / Subscription | 홍정현 / Proposal | `plan`, `status`, `periodEndAt`; boolean 하나로 축약하지 않음 |
+| `getSubscriptionSnapshot(plannerId)` | 홍정현 / Subscription | 조석래 / Unlock, 홍정현 / Proposal | `plan`, `status`, `periodEndAt`, `feeRateBps`; Unlock은 열람 트랜잭션에서 스냅샷을 저장하고 boolean 하나로 축약하지 않음 |
 | `getProposalBasePrice(proposalId, slotId?)` | 홍정현 / Proposal | 조석래 / Unlock | 원래 전체·슬롯 가격만 반환; 기존 열람 차감과 최종 결제가는 Unlock이 계산 |
 | `getUnlockedSlotIds(guestProfileId, proposalId)` | 조석래 / Unlock | 홍정현 / Proposal | 열람된 slot ID를 일괄 반환; 반복 호출 금지 |
 | `getLocalScores(plannerIds)` | 조석래 / Review | 홍정현 / Proposal | planner별 `score`, `ratingCount`를 배치 반환 |
 | `getRegion(regionId)` | 홍정현 / Region | 조석래 / GuestProfile·TripRequest | 지역 `code`, `name`, `parent` 반환 |
+| `getSettlementSourceEntries(plannerId, settlementDate, cursor, size)` | 조석래 / Unlock | 홍정현 / Settlement | Asia/Seoul 일자 기준 `SettlementSourcePage(items, nextCursor)` 반환. 각 원천은 `sourceEntryId`, `unlockId`, `occurredAt`, `grossRevenueWon`, `planAtUnlock`, `feeRateBps`, `entryType`, `reversalOfSourceEntryId` 포함. UNLOCK 금액은 양수, REVERSAL은 음수 |
+
+- Settlement는 Unlock Entity·Repository나 일반 WalletLedger를 직접 참조하지 않고 위 정산 전용 Port만 사용합니다.
+- Settlement는 `sourceEntryId`에 UNIQUE를 적용하여 같은 원천을 다시 읽어도 정산 결과를 한 번만 생성합니다.
+- Unlock Owner는 원천 누락·중복 0건과 스냅샷 계약 테스트를, Settlement Owner는 수수료·지급액 계산과 중복 정산 방지 테스트를 담당합니다.
+- `원장 합계 - 정산 합계 = 0원` 대사 통합 테스트는 두 Owner가 공동으로 관리합니다.
 
 - `guest`와 `planner`는 상대편 Controller나 DTO를 호출하지 않는다.
 - 공유 데이터가 필요하면 해당 도메인의 Service 또는 명시적인 조회 인터페이스를 사용한다.

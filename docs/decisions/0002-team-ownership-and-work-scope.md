@@ -27,13 +27,16 @@
 다음 계약으로 도메인 간 직접 참조를 막습니다.
 
 - 조석래 TripRequest → 홍정현 Proposal: `canPropose(requestId, plannerId)`
-- 홍정현 Subscription → 홍정현 Proposal: `getSubscriptionSnapshot(plannerId)`
+- 홍정현 Subscription → 조석래 Unlock·홍정현 Proposal: `getSubscriptionSnapshot(plannerId)`
 - 홍정현 Proposal → 조석래 Unlock: `getProposalBasePrice(proposalId, slotId?)`
 - 조석래 Unlock → 홍정현 Proposal: `getUnlockedSlotIds(guestProfileId, proposalId)`
+- 조석래 Unlock → 홍정현 Settlement: `getSettlementSourceEntries(plannerId, settlementDate, cursor, size)`
 - 조석래 Review → 홍정현 Proposal: `getLocalScores(plannerIds)`
 - 홍정현 Region → 조석래 GuestProfile·TripRequest: `getRegion(regionId)`
 
 반환값과 검증 규칙은 `docs/backend-ai-project-context.md`를 따릅니다.
+
+정산 원천의 누락·중복과 스냅샷 계약 테스트는 Unlock Owner, 수수료·지급액 계산과 중복 정산 방지는 Settlement Owner가 담당합니다. 원장과 정산의 대사 차이 0원 통합 테스트는 두 Owner가 공동으로 관리합니다.
 
 ### 구현 우선순위
 
