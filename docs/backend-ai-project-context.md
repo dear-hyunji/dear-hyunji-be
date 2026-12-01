@@ -1,6 +1,6 @@
 # Dear Hyunji 프로젝트 및 백엔드 패키지 설명
 
-이 문서는 백엔드 AI가 Dear Hyunji 서비스의 목적과 전체 구조를 이해하기 위한 컨텍스트 문서다. 개발 규칙은 `backend-ai-development-rules.md`, 세부 계약은 `api.md`, `dto.md`, `errors.md`, `states.md`, `auth.md`를 함께 참고한다.
+이 문서는 백엔드 AI가 Dear Hyunji 서비스의 목적과 전체 구조를 이해하기 위한 컨텍스트 문서다. 사람별 소유권과 Git·PR 규칙은 루트 `CONTRIBUTING.md`, 개발 규칙은 `backend-ai-development-rules.md`, 세부 계약은 `api.md`, `dto.md`, `errors.md`, `states.md`, `auth.md`를 함께 참고한다.
 
 ## 1. 프로젝트 개요
 
@@ -75,7 +75,23 @@ Guest 로그인 및 최초 설정
 | Subscription | Planner의 BASIC/TRIAL/PREMIUM 상태와 자동 갱신 |
 | Settlement | 열람 매출, 수수료, 지급액 및 지급 상태 |
 
-## 5. 권장 백엔드 최상위 구조
+## 5. 현재 팀 소유권
+
+사용자 역할별 기능은 프론트와 백엔드를 같은 담당자가 세로로 맡습니다. 이 표의 원본은 루트 `CONTRIBUTING.md`이며, 담당 변경 시 두 문서와 WBS를 함께 수정합니다.
+
+| 담당 | 프론트 | 백엔드 도메인 |
+|---|---|---|
+| 조석래 | 현지에게(Guest) | Account, OAuthIdentity, GuestProfile, TripRequest, Wallet, Payment, Unlock, Review, MyPlan |
+| 홍정현 | 유빈이에게(Planner) | PlannerProfile, Region, PlaceLibrary, Proposal, Subscription, Settlement, 제안 검증, 제안 LLM 연동 |
+
+- Aggregate Owner는 Entity, Repository, 도메인 Flyway, Domain Service, 조회·명령 Port와 내부 계약을 관리합니다.
+- 사이트/API Owner는 해당 사이트의 Controller, 공개 REST 경로, API Request/Response DTO, Application Service 조합을 관리합니다.
+- 상대 사이트의 데이터가 필요한 API는 사이트/API Owner가 Controller와 공개 REST를 구현하고 Aggregate Owner의 Service/Port를 사용합니다.
+- 사이트 Application Service는 Port 호출과 응답 조합을, Aggregate Owner의 Service/Port 구현은 권한·불변식·상태 전이와 Aggregate 변경 트랜잭션을 담당합니다.
+- 패키지 위치는 업무 구조이며, 상대 Controller·Repository·Entity·DTO를 직접 참조할 근거가 되지 않습니다.
+- 공통 빌드·실행 기반은 홍정현, 인증·보안 기반은 조석래가 1차 Owner이고 도메인 마이그레이션은 해당 Aggregate Owner가 소유합니다.
+
+## 6. 권장 백엔드 최상위 구조
 
 아래 구조는 백엔드 프로젝트를 새로 만들 때의 권장안이다. 이미 백엔드 구조가 있다면 기존 구조를 먼저 분석하고, 기능상 문제가 없는 한 전체를 강제로 재구성하지 않는다.
 
@@ -104,7 +120,7 @@ dear-hyunji-be/
 └── docs/
 ```
 
-## 6. 권장 Java 패키지 구조
+## 7. 권장 Java 패키지 구조
 
 ```text
 com.dearhyunji
@@ -167,7 +183,7 @@ triprequest/
 
 작은 도메인은 불필요하게 빈 계층을 만들지 않아도 된다. 하지만 Controller가 Repository를 직접 호출하거나 Entity가 API DTO 역할까지 맡아서는 안 된다.
 
-## 7. 패키지 간 의존 관계
+## 8. 패키지 간 의존 관계와 내부 계약
 
 ```text
 Controller → Service → Domain/Repository
@@ -178,12 +194,23 @@ Settlement → Unlock, Subscription
 Review → Proposal, Unlock
 ```
 
+확정된 도메인 간 조회 계약은 다음과 같습니다. 이름은 구현 시 Port 인터페이스의 의도를 나타내며, 공개 REST API와 구분합니다.
+
+| 내부 계약 | Owner | Consumer | 최소 반환·규칙 |
+|---|---|---|---|
+| `canPropose(requestId, plannerId)` | 조석래 / TripRequest | 홍정현 / Proposal | `allowed`, `reason`, `requestStatus`; OPEN 상태, 자기 요청, 중복 제안 검증 |
+| `getSubscriptionSnapshot(plannerId)` | 홍정현 / Subscription | 홍정현 / Proposal | `plan`, `status`, `periodEndAt`; boolean 하나로 축약하지 않음 |
+| `getProposalBasePrice(proposalId, slotId?)` | 홍정현 / Proposal | 조석래 / Unlock | 원래 전체·슬롯 가격만 반환; 기존 열람 차감과 최종 결제가는 Unlock이 계산 |
+| `getUnlockedSlotIds(guestProfileId, proposalId)` | 조석래 / Unlock | 홍정현 / Proposal | 열람된 slot ID를 일괄 반환; 반복 호출 금지 |
+| `getLocalScores(plannerIds)` | 조석래 / Review | 홍정현 / Proposal | planner별 `score`, `ratingCount`를 배치 반환 |
+| `getRegion(regionId)` | 홍정현 / Region | 조석래 / GuestProfile·TripRequest | 지역 `code`, `name`, `parent` 반환 |
+
 - `guest`와 `planner`는 상대편 Controller나 DTO를 호출하지 않는다.
 - 공유 데이터가 필요하면 해당 도메인의 Service 또는 명시적인 조회 인터페이스를 사용한다.
 - 순환 의존이 발생하면 공통 패키지로 전부 옮기지 말고 소유 도메인을 정한 뒤 인터페이스로 연결한다.
 - `common`에는 실제로 여러 도메인에서 사용하는 기술 공통 코드만 둔다. `TripRequest`, `Proposal` 같은 업무 개념을 common에 넣지 않는다.
 
-## 8. 중요 데이터 관계
+## 9. 중요 데이터 관계
 
 ```text
 Account 1 ─ 0..1 GuestProfile
@@ -203,7 +230,7 @@ Unlock N ─ 1 Settlement
 
 실제 테이블 설계에서는 열람 당시 가격, 수수료율, 요금제를 스냅샷으로 보관한다. 현재 값만 참조하면 이후 가격 또는 구독 변경으로 과거 정산이 달라질 수 있다.
 
-## 9. 프론트와 연결할 때의 기준
+## 10. 프론트와 연결할 때의 기준
 
 - Guest API 구현 기준: `guest/src/api/index.ts`, `guest/src/api/types.ts`
 - Planner API 구현 기준: `planner/src/api/index.ts`, `planner/src/api/types.ts`
@@ -214,15 +241,19 @@ Unlock N ─ 1 Settlement
 
 프론트 Mock 서버는 UX 확인용 참고자료이며 최종 보안·정합성의 기준이 아니다. 가격, 권한, 잔액, 상태 전이는 백엔드가 다시 검증한다.
 
-## 10. 백엔드 AI 시작 프롬프트
+공통 인프라와 초기 정책 10건의 확정 내용은 `docs/decisions/0003-common-infrastructure-and-foundational-policies.md`를 따른다.
+
+## 11. 백엔드 AI 시작 프롬프트
 
 ```text
 당신은 Dear Hyunji의 Spring Boot 백엔드 개발자다.
+먼저 루트 CONTRIBUTING.md에서 역할별 프론트·백엔드 담당, 사이트/API Owner, Aggregate Owner, 우선순위와 Git·PR 규칙을 확인하라.
 먼저 docs/backend-ai-project-context.md로 서비스와 권장 패키지 구조를 이해하고,
 docs/backend-ai-development-rules.md 및 api/dto/errors/states/auth 문서를 읽어라.
 Guest와 Planner는 별도 프론트이지만 같은 백엔드를 사용한다.
 Account, GuestProfile, PlannerProfile을 구분하고 도메인 소유권과 패키지 의존 방향을 지켜라.
-프론트의 src/api/index.ts와 types.ts를 실제 API 계약으로 확인하라.
+상대 사이트의 데이터는 Controller나 DTO가 아니라 확정된 Service/Port 계약으로 조회하라.
+프론트의 src/api/index.ts와 types.ts를 연동 참고자료로 확인하고, 백엔드 docs 계약과 차이가 있으면 연결 PR로 동기화하라.
 현재 백엔드 코드가 있다면 권장 구조로 무조건 재작성하지 말고 기존 구조와 사용자 변경을 보존하라.
 구현 전 관련 사용자 흐름, 패키지, 엔티티 관계, API, 권한, 상태 전이, 트랜잭션 위험을 설명한 뒤 작업하라.
 ```

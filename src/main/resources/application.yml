@@ -23,7 +23,7 @@ spring:
 server:
   servlet:
     session:
-      timeout: 30m
+      timeout: ${SESSION_TIMEOUT:30m}
       cookie:
         name: JSESSIONID
         http-only: true

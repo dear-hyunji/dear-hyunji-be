@@ -13,6 +13,7 @@
 | HTTP | code | 언제 |
 |---|---|---|
 | 400 | `BAD_REQUEST` | 형식이 틀린 요청(JSON 파싱 실패, 필수 값 없음) |
+| 400 | `INVALID_CURSOR` | cursor 형식·버전·서명 오류 또는 다른 endpoint·사용자·sort·filter에서 재사용 |
 | 401 | `LOGIN_REQUIRED` | 로그인 안 됨 / 세션 만료 |
 | 403 | `FORBIDDEN` | 내 것이 아님 (남의 의뢰서·제안서·라이브러리) |
 | 403 | `CSRF_INVALID` | CSRF 토큰 없음/틀림 [BE 추가] |
