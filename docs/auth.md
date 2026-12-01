@@ -48,7 +48,19 @@
 4. 두 프론트는 `credentials: 'include'`를 유지하고 POST·PUT·PATCH·DELETE 요청에 `X-XSRF-TOKEN` 헤더를 보냅니다.
 5. 로그인과 로그아웃으로 세션이 바뀐 뒤에는 `GET /api/csrf`를 다시 호출합니다.
 
-`GET /api/csrf`의 응답은 `204 No Content`이며 token은 쿠키로 전달합니다. 현재 초기 Security 기준선에는 Controller가 없으므로 Auth 기능 PR에서 endpoint, `permitAll`, 쿠키 재발급 테스트를 함께 구현합니다.
+`GET /api/csrf`의 응답은 `204 No Content`이며 token은 쿠키로 전달합니다. 서버는 Spring Security의 SPA CSRF 처리(`csrf.spa()`)를 사용하므로 프론트는 쿠키 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣으면 됩니다.
+
+## 보안 실패 응답
+
+Security 필터에서 막힌 요청도 공통 `ErrorResponse` JSON(`{code, message}`)으로 응답하며 로그인 페이지로 리다이렉트하지 않습니다.
+
+| 상황 | 상태 | `code` |
+|---|---|---|
+| 로그인 안 됨·세션 만료 | 401 | `LOGIN_REQUIRED` |
+| CSRF token 없음·불일치 | 403 | `CSRF_INVALID` |
+| 그 밖의 권한 없음 | 403 | `FORBIDDEN` |
+
+`/api/**`가 아닌 경로는 `/error`, OAuth 경로를 제외하고 모두 거부합니다. OAuth 경로는 소셜 로그인(F-MEM-01) PR에서, `/api/planner/me/**` 온보딩 조건은 Planner 온보딩 PR에서 추가합니다.
 
 ## 권한
 
