@@ -27,6 +27,7 @@
 다음 계약으로 도메인 간 직접 참조를 막습니다.
 
 - 조석래 TripRequest → 홍정현 Proposal: `canPropose(requestId, plannerId)`
+- 조석래 TripRequest → 홍정현 Proposal: `checkAndLockForProposalSubmission(requestId, plannerId)`
 - 홍정현 Subscription → 조석래 Unlock·홍정현 Proposal: `getSubscriptionSnapshot(plannerId)`
 - 홍정현 Proposal → 조석래 Unlock: `getProposalBasePrice(proposalId, slotId?)`
 - 조석래 Unlock → 홍정현 Proposal: `getUnlockedSlotIds(guestProfileId, proposalId)`
@@ -37,6 +38,10 @@
 반환값과 검증 규칙은 `docs/backend-ai-project-context.md`를 따릅니다.
 
 정산 원천의 누락·중복과 스냅샷 계약 테스트는 Unlock Owner, 수수료·지급액 계산과 중복 정산 방지는 Settlement Owner가 담당합니다. 원장과 정산의 대사 차이 0원 통합 테스트는 두 Owner가 공동으로 관리합니다.
+
+- `canPropose`는 사전 조회이며 실제 제출은 `checkAndLockForProposalSubmission`을 같은 트랜잭션에서 호출하여 자동 마감과 직렬화합니다.
+- 전체 열기의 추가 차감액은 `max(0, fullPriceOriginal - 기존 개별 열람 slot priceSnapshot의 중복 없는 합계)`입니다.
+- 보너스로 열람한 금액도 플래너 매출에 포함하며 `grossRevenueWon=(paidSpent+bonusSpent)×100`으로 고정합니다. 보너스 사용분은 플랫폼 프로모션 부담입니다.
 
 ### 구현 우선순위
 

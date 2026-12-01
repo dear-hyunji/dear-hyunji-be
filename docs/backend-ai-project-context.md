@@ -199,16 +199,18 @@ Review → Proposal, Unlock
 
 | 내부 계약 | Owner | Consumer | 최소 반환·규칙 |
 |---|---|---|---|
-| `canPropose(requestId, plannerId)` | 조석래 / TripRequest | 홍정현 / Proposal | `allowed`, `reason`, `requestStatus`; OPEN 상태, 자기 요청, 중복 제안 검증 |
+| `canPropose(requestId, plannerId)` | 조석래 / TripRequest | 홍정현 / Proposal | 화면·제출 전 사전 조회용. `allowed`, `reason`, `requestStatus`; OPEN 상태, 자기 요청, 중복 제안 검증. 이 조회 결과만으로 제출 경합을 보장하지 않음 |
+| `checkAndLockForProposalSubmission(requestId, plannerId)` | 조석래 / TripRequest | 홍정현 / Proposal | 실제 제안 제출 트랜잭션 전용. TripRequest 행 잠금 또는 `status=OPEN` 조건부 갱신으로 자동 마감과 직렬화. 마감이 먼저면 409 `REQUEST_CLOSED`, 제출이 먼저면 제안 저장 커밋 후 마감. `(requestId, plannerId)` UNIQUE로 중복 제안 방지 |
 | `getSubscriptionSnapshot(plannerId)` | 홍정현 / Subscription | 조석래 / Unlock, 홍정현 / Proposal | `plan`, `status`, `periodEndAt`, `feeRateBps`; Unlock은 열람 트랜잭션에서 스냅샷을 저장하고 boolean 하나로 축약하지 않음 |
-| `getProposalBasePrice(proposalId, slotId?)` | 홍정현 / Proposal | 조석래 / Unlock | 원래 전체·슬롯 가격만 반환; 기존 열람 차감과 최종 결제가는 Unlock이 계산 |
+| `getProposalBasePrice(proposalId, slotId?)` | 홍정현 / Proposal | 조석래 / Unlock | 원래 전체·슬롯 가격만 반환. Unlock의 `quoteUnlock`이 전체 열기 금액을 `max(0, fullPriceOriginal - 기존 개별 열람 slot priceSnapshot의 중복 없는 합계)`로 계산 |
 | `getUnlockedSlotIds(guestProfileId, proposalId)` | 조석래 / Unlock | 홍정현 / Proposal | 열람된 slot ID를 일괄 반환; 반복 호출 금지 |
 | `getLocalScores(plannerIds)` | 조석래 / Review | 홍정현 / Proposal | planner별 `score`, `ratingCount`를 배치 반환 |
 | `getRegion(regionId)` | 홍정현 / Region | 조석래 / GuestProfile·TripRequest | 지역 `code`, `name`, `parent` 반환 |
-| `getSettlementSourceEntries(plannerId, settlementDate, cursor, size)` | 조석래 / Unlock | 홍정현 / Settlement | Asia/Seoul 일자 기준 `SettlementSourcePage(items, nextCursor)` 반환. 각 원천은 `sourceEntryId`, `unlockId`, `occurredAt`, `grossRevenueWon`, `planAtUnlock`, `feeRateBps`, `entryType`, `reversalOfSourceEntryId` 포함. UNLOCK 금액은 양수, REVERSAL은 음수 |
+| `getSettlementSourceEntries(plannerId, settlementDate, cursor, size)` | 조석래 / Unlock | 홍정현 / Settlement | Asia/Seoul 일자 기준 `SettlementSourcePage(items, nextCursor)` 반환. 각 원천은 `sourceEntryId`, `unlockId`, `occurredAt`, `paidSpent`, `bonusSpent`, `grossRevenueWon`, `planAtUnlock`, `feeRateBps`, `entryType`, `reversalOfSourceEntryId` 포함. `grossRevenueWon=(paidSpent+bonusSpent)×100`; 보너스도 플래너 매출에 포함. UNLOCK은 양수, REVERSAL은 음수 |
 
 - Settlement는 Unlock Entity·Repository나 일반 WalletLedger를 직접 참조하지 않고 위 정산 전용 Port만 사용합니다.
 - Settlement는 `sourceEntryId`에 UNIQUE를 적용하여 같은 원천을 다시 읽어도 정산 결과를 한 번만 생성합니다.
+- 보너스 사용분은 플랫폼 프로모션 부담으로 분류하되 플래너의 수수료·지급액은 유료·보너스를 합한 `grossRevenueWon`을 기준으로 계산합니다.
 - Unlock Owner는 원천 누락·중복 0건과 스냅샷 계약 테스트를, Settlement Owner는 수수료·지급액 계산과 중복 정산 방지 테스트를 담당합니다.
 - `원장 합계 - 정산 합계 = 0원` 대사 통합 테스트는 두 Owner가 공동으로 관리합니다.
 
