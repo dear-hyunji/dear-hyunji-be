@@ -9,7 +9,7 @@
 
 Guest 거주 지역, TripRequest 여행 지역, Planner 활동 지역은 같은 지역 기준정보를 사용합니다. 현재 공개 계약은 `GET /api/regions`가 `Record<string, string[]>`를 반환하고 쓰기 요청은 `{ sido, sigungu }` 이름을 받지만, 내부 계약은 `getRegion(regionId)`를 전제로 합니다. 이름을 식별자로 사용하면 행정구역 명칭 변경, 동명 지역, 오탈자 때문에 FK와 검증 기준이 흔들릴 수 있으므로 구현 전에 저장·조회 기준을 맞춥니다.
 
-이 문서는 설계 제안이며 Entity, Flyway SQL, Controller와 Service 구현은 포함하지 않습니다. 공개 DTO 변경은 영향받는 Consumer 확인 후 승인 상태로 바꾸고 구현합니다.
+이 문서는 설계 제안입니다. Region Owner의 기능 브랜치에서는 이 권장안을 기준으로 구현하되, 공개 DTO 변경은 영향받는 Consumer 확인을 받고 `develop`에 병합합니다.
 
 ## 소유권과 패키지
 
@@ -158,7 +158,7 @@ public record RegionSnapshot(
 2. GuestProfile·TripRequest의 지역 쓰기 요청을 `{ sido, sigungu }`에서 `{ regionId }`로 변경합니다.
 3. 내부 계약에 `getSelectableRegion(regionId)`와 `REGION_INVALID` 오류를 추가합니다.
 
-승인되면 병합 시점의 다음 ADR 번호를 배정하고 `api.md`, `dto.md`, `errors.md`, `backend-ai-project-context.md`와 두 프론트 계약을 동기화합니다. 번호는 다른 작업과 충돌하지 않도록 미리 예약하지 않습니다.
+승인되면 병합 시점의 다음 ADR 번호를 배정하고 `api.md`, `dto.md`, `errors.md`, `backend-ai-project-context.md`와 두 프론트 계약을 동기화합니다. 번호는 다른 작업과 충돌하지 않도록 미리 예약하지 않습니다. Consumer 확인 전에는 이 기능 브랜치를 `develop`에 병합하지 않습니다.
 
 ## 테스트 계획
 
