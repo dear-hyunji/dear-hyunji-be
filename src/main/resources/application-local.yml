@@ -3,11 +3,6 @@ spring:
     url: ${DB_URL:jdbc:mysql://localhost:3307/dear_hyunji?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Seoul}
     username: ${DB_USERNAME:dear_hyunji}
     password: ${DB_PASSWORD:dear_hyunji_local}
-  jpa:
-    hibernate:
-      ddl-auto: validate
-  flyway:
-    enabled: true
 
 server:
   servlet:
