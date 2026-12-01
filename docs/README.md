@@ -17,5 +17,6 @@
 | `decisions/` | 기술 결정 기록(ADR) |
 | `decisions/0002-team-ownership-and-work-scope.md` | 역할별 소유권, 내부 접점, MVP 우선순위, 화면·기능 ID |
 | `decisions/0003-common-infrastructure-and-foundational-policies.md` | 공통 인프라 Owner와 초기 정책 10건 |
+| `design/region-domain-and-api-design.md` | Region Entity·Flyway·공개 조회 API·내부 Port 설계 제안(승인 후 ADR 번호 배정) |
 
 문서에 `[추정]`, `미정`, 충돌로 표시된 항목은 코드나 스키마로 먼저 확정하지 않습니다.
