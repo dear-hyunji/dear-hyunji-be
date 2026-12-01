@@ -8,40 +8,40 @@ import org.junit.jupiter.api.Test;
 class RegionTest {
 
     @Test
-    void createsSidoWithoutParent() {
-        Region sido = Region.sido("1100000000", "서울특별시", 1);
+    void createsRegionGroupWithoutParent() {
+        Region group = Region.group("SEOUL", "서울", 1);
 
-        assertThat(sido.getType()).isEqualTo(RegionType.SIDO);
-        assertThat(sido.getParent()).isNull();
-        assertThat(sido.isActive()).isTrue();
+        assertThat(group.getType()).isEqualTo(RegionType.REGION_GROUP);
+        assertThat(group.getParent()).isNull();
+        assertThat(group.isActive()).isTrue();
     }
 
     @Test
-    void createsSigunguOnlyWithSidoParent() {
-        Region sido = Region.sido("1100000000", "서울특별시", 1);
-        Region sigungu = Region.sigungu("1168000000", "강남구", sido, 1);
+    void createsTravelZoneOnlyWithRegionGroupParent() {
+        Region group = Region.group("SEOUL", "서울", 1);
+        Region travelZone = Region.travelZone("SEOUL_SE", "동남권", group, 1);
 
-        assertThat(sigungu.getType()).isEqualTo(RegionType.SIGUNGU);
-        assertThat(sigungu.getParent()).isSameAs(sido);
+        assertThat(travelZone.getType()).isEqualTo(RegionType.TRAVEL_ZONE);
+        assertThat(travelZone.getParent()).isSameAs(group);
     }
 
     @Test
-    void rejectsSigunguParentAsAnotherSigungu() {
-        Region sido = Region.sido("1100000000", "서울특별시", 1);
-        Region sigungu = Region.sigungu("1168000000", "강남구", sido, 1);
+    void rejectsTravelZoneParentAsAnotherTravelZone() {
+        Region group = Region.group("SEOUL", "서울", 1);
+        Region travelZone = Region.travelZone("SEOUL_SE", "동남권", group, 1);
 
-        assertThatThrownBy(() -> Region.sigungu("1168010000", "잘못된 지역", sigungu, 1))
+        assertThatThrownBy(() -> Region.travelZone("INVALID", "잘못된 지역", travelZone, 1))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("SIDO parent");
+                .hasMessageContaining("REGION_GROUP parent");
     }
 
     @Test
     void deactivationDoesNotRemoveRegionIdentity() {
-        Region region = Region.sido("1100000000", "서울특별시", 1);
+        Region region = Region.group("SEOUL", "서울", 1);
 
         region.deactivate();
 
         assertThat(region.isActive()).isFalse();
-        assertThat(region.getCode()).isEqualTo("1100000000");
+        assertThat(region.getCode()).isEqualTo("SEOUL");
     }
 }

@@ -2,15 +2,15 @@ package com.dearhyunji.region.repository;
 
 public interface ActiveRegionRow {
 
-    Long getSidoId();
+    Long getGroupId();
 
-    String getSidoCode();
+    String getGroupCode();
 
-    String getSidoName();
+    String getGroupName();
 
-    Long getSigunguId();
+    Long getTravelZoneId();
 
-    String getSigunguCode();
+    String getTravelZoneCode();
 
-    String getSigunguName();
+    String getTravelZoneName();
 }

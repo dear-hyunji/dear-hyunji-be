@@ -25,7 +25,7 @@ public class Region {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 20)
+    @Column(nullable = false, unique = true, length = 50)
     private String code;
 
     @Enumerated(EnumType.STRING)
@@ -67,12 +67,12 @@ public class Region {
         validateHierarchy();
     }
 
-    public static Region sido(String code, String name, int displayOrder) {
-        return new Region(code, RegionType.SIDO, name, null, displayOrder);
+    public static Region group(String code, String name, int displayOrder) {
+        return new Region(code, RegionType.REGION_GROUP, name, null, displayOrder);
     }
 
-    public static Region sigungu(String code, String name, Region parent, int displayOrder) {
-        return new Region(code, RegionType.SIGUNGU, name, Objects.requireNonNull(parent, "parent"), displayOrder);
+    public static Region travelZone(String code, String name, Region parent, int displayOrder) {
+        return new Region(code, RegionType.TRAVEL_ZONE, name, Objects.requireNonNull(parent, "parent"), displayOrder);
     }
 
     public void deactivate() {
@@ -82,11 +82,12 @@ public class Region {
     @PrePersist
     @PreUpdate
     private void validateHierarchy() {
-        if (type == RegionType.SIDO && parent != null) {
-            throw new IllegalStateException("SIDO region cannot have a parent");
+        if (type == RegionType.REGION_GROUP && parent != null) {
+            throw new IllegalStateException("REGION_GROUP cannot have a parent");
         }
-        if (type == RegionType.SIGUNGU && (parent == null || parent.getType() != RegionType.SIDO)) {
-            throw new IllegalStateException("SIGUNGU region must have a SIDO parent");
+        if (type == RegionType.TRAVEL_ZONE
+                && (parent == null || parent.getType() != RegionType.REGION_GROUP)) {
+            throw new IllegalStateException("TRAVEL_ZONE must have a REGION_GROUP parent");
         }
     }
 

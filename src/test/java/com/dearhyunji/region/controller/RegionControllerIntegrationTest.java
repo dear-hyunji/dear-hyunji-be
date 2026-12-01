@@ -27,12 +27,12 @@ class RegionControllerIntegrationTest {
         mockMvc.perform(get("/api/regions"))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$", hasSize(18)))
+                .andExpect(jsonPath("$", hasSize(13)))
                 .andExpect(jsonPath("$[0].id").isString())
-                .andExpect(jsonPath("$[0].code").value("5100000000"))
-                .andExpect(jsonPath("$[0].name").value("강원특별자치도"))
-                .andExpect(jsonPath("$[0].sigungu", hasSize(18)))
-                .andExpect(jsonPath("$[0].sigungu[0].id").isString())
-                .andExpect(jsonPath("$[0].sigungu[0].name").value("강릉시"));
+                .andExpect(jsonPath("$[0].code").value("SEOUL"))
+                .andExpect(jsonPath("$[0].name").value("서울"))
+                .andExpect(jsonPath("$[0].travelZones", hasSize(4)))
+                .andExpect(jsonPath("$[0].travelZones[0].id").isString())
+                .andExpect(jsonPath("$[0].travelZones[0].code").value("SEOUL_CENTRAL_NW"));
     }
 }

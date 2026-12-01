@@ -18,23 +18,23 @@ public interface RegionRepository extends JpaRepository<Region, Long> {
     Optional<Region> findWithParentById(@Param("id") long id);
 
     @Query("""
-            select parent.id as sidoId,
-                   parent.code as sidoCode,
-                   parent.name as sidoName,
-                   child.id as sigunguId,
-                   child.code as sigunguCode,
-                   child.name as sigunguName
+            select parent.id as groupId,
+                   parent.code as groupCode,
+                   parent.name as groupName,
+                   child.id as travelZoneId,
+                   child.code as travelZoneCode,
+                   child.name as travelZoneName
               from Region child
               join child.parent parent
-             where parent.type = :sidoType
-               and child.type = :sigunguType
+             where parent.type = :groupType
+               and child.type = :travelZoneType
                and parent.active = true
                and child.active = true
              order by parent.displayOrder, parent.code,
                       child.displayOrder, child.code
             """)
     List<ActiveRegionRow> findActiveHierarchy(
-            @Param("sidoType") RegionType sidoType,
-            @Param("sigunguType") RegionType sigunguType
+            @Param("groupType") RegionType groupType,
+            @Param("travelZoneType") RegionType travelZoneType
     );
 }

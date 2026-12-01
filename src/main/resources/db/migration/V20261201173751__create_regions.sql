@@ -1,7 +1,7 @@
 CREATE TABLE regions
 (
     id            BIGINT       NOT NULL AUTO_INCREMENT,
-    code          VARCHAR(20)  NOT NULL,
+    code          VARCHAR(50)  NOT NULL,
     type          VARCHAR(20)  NOT NULL,
     name          VARCHAR(100) NOT NULL,
     parent_id     BIGINT       NULL,
@@ -13,10 +13,10 @@ CREATE TABLE regions
     CONSTRAINT uk_regions_code UNIQUE (code),
     CONSTRAINT uk_regions_parent_name UNIQUE (parent_id, name),
     CONSTRAINT fk_regions_parent FOREIGN KEY (parent_id) REFERENCES regions (id),
-    CONSTRAINT chk_regions_type CHECK (type IN ('SIDO', 'SIGUNGU')),
+    CONSTRAINT chk_regions_type CHECK (type IN ('REGION_GROUP', 'TRAVEL_ZONE')),
     CONSTRAINT chk_regions_parent_by_type CHECK (
-        (type = 'SIDO' AND parent_id IS NULL)
-        OR (type = 'SIGUNGU' AND parent_id IS NOT NULL)
+        (type = 'REGION_GROUP' AND parent_id IS NULL)
+        OR (type = 'TRAVEL_ZONE' AND parent_id IS NOT NULL)
     )
 );
 

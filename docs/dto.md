@@ -28,7 +28,7 @@ export interface RegionOption {
 }
 
 export interface RegionGroup extends RegionOption {
-  sigungu: RegionOption[]
+  travelZones: RegionOption[]
 }
 ```
 
@@ -69,8 +69,8 @@ export interface RegionGroup extends RegionOption {
 ```ts
 
 export interface Region {
-  sido: string
-  sigungu: string
+  group: string
+  travelZone: string
 }
 
 export interface Me {
@@ -284,8 +284,8 @@ export interface MyPlan {
 
 ```ts
 export interface Region {
-  sido: string
-  sigungu: string
+  group: string
+  travelZone: string
 }
 
 export type PlanType = 'BASIC' | 'TRIAL' | 'PREMIUM'

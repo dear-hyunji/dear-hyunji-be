@@ -6,9 +6,9 @@ public record RegionGroupResponse(
         String id,
         String code,
         String name,
-        List<RegionOptionResponse> sigungu
+        List<RegionOptionResponse> travelZones
 ) {
     public RegionGroupResponse {
-        sigungu = List.copyOf(sigungu);
+        travelZones = List.copyOf(travelZones);
     }
 }

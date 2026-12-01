@@ -27,37 +27,37 @@ class RegionQueryServiceIntegrationTest {
     void returnsActiveRegionsAsOrderedTwoLevelTree() {
         List<RegionGroupResponse> regions = regionQueryService.getActiveRegionTree();
 
-        assertThat(regions).hasSize(18);
+        assertThat(regions).hasSize(13);
         assertThat(regions).extracting(RegionGroupResponse::name)
-                .startsWith("강원특별자치도", "경기도", "경상남도");
+                .startsWith("서울", "인천", "경기");
         assertThat(regions)
-                .flatExtracting(RegionGroupResponse::sigungu)
-                .hasSize(300);
+                .flatExtracting(RegionGroupResponse::travelZones)
+                .hasSize(35);
     }
 
     @Test
-    void returnsSnapshotForSelectableSigungu() {
+    void returnsSnapshotForSelectableTravelZone() {
         RegionGroupResponse seoul = regionQueryService.getActiveRegionTree().stream()
-                .filter(region -> region.name().equals("서울특별시"))
+                .filter(region -> region.name().equals("서울"))
                 .findFirst()
                 .orElseThrow();
-        RegionOptionResponse gangnam = seoul.sigungu().stream()
-                .filter(region -> region.name().equals("강남구"))
+        RegionOptionResponse southeast = seoul.travelZones().stream()
+                .filter(region -> region.code().equals("SEOUL_SE"))
                 .findFirst()
                 .orElseThrow();
 
-        RegionSnapshot snapshot = regionQueryService.getSelectableRegion(Long.parseLong(gangnam.id()));
+        RegionSnapshot snapshot = regionQueryService.getSelectableRegion(Long.parseLong(southeast.id()));
 
-        assertThat(snapshot.code()).isEqualTo("1168000000");
-        assertThat(snapshot.type()).isEqualTo(RegionType.SIGUNGU);
-        assertThat(snapshot.parentName()).isEqualTo("서울특별시");
+        assertThat(snapshot.code()).isEqualTo("SEOUL_SE");
+        assertThat(snapshot.type()).isEqualTo(RegionType.TRAVEL_ZONE);
+        assertThat(snapshot.parentName()).isEqualTo("서울");
         assertThat(snapshot.active()).isTrue();
     }
 
     @Test
-    void rejectsSidoAsSelectableRegion() {
+    void rejectsRegionGroupAsSelectableRegion() {
         RegionGroupResponse seoul = regionQueryService.getActiveRegionTree().stream()
-                .filter(region -> region.name().equals("서울특별시"))
+                .filter(region -> region.name().equals("서울"))
                 .findFirst()
                 .orElseThrow();
 

@@ -30,24 +30,24 @@ public class RegionQueryService implements RegionReader {
 
     public List<RegionGroupResponse> getActiveRegionTree() {
         List<ActiveRegionRow> rows = regionRepository.findActiveHierarchy(
-                RegionType.SIDO,
-                RegionType.SIGUNGU
+                RegionType.REGION_GROUP,
+                RegionType.TRAVEL_ZONE
         );
         Map<Long, RegionGroupAccumulator> groups = new LinkedHashMap<>();
 
         for (ActiveRegionRow row : rows) {
             RegionGroupAccumulator group = groups.computeIfAbsent(
-                    row.getSidoId(),
+                    row.getGroupId(),
                     ignored -> new RegionGroupAccumulator(
-                            row.getSidoId(),
-                            row.getSidoCode(),
-                            row.getSidoName()
+                            row.getGroupId(),
+                            row.getGroupCode(),
+                            row.getGroupName()
                     )
             );
-            group.sigungu().add(new RegionOptionResponse(
-                    String.valueOf(row.getSigunguId()),
-                    row.getSigunguCode(),
-                    row.getSigunguName()
+            group.travelZones().add(new RegionOptionResponse(
+                    String.valueOf(row.getTravelZoneId()),
+                    row.getTravelZoneCode(),
+                    row.getTravelZoneName()
             ));
         }
 
@@ -66,10 +66,10 @@ public class RegionQueryService implements RegionReader {
         Region region = findRegion(regionId);
         Region parent = region.getParent();
         if (!region.isActive()
-                || region.getType() != RegionType.SIGUNGU
+                || region.getType() != RegionType.TRAVEL_ZONE
                 || parent == null
                 || !parent.isActive()
-                || parent.getType() != RegionType.SIDO) {
+                || parent.getType() != RegionType.REGION_GROUP) {
             throw new ApiException(RegionErrorCode.REGION_INVALID);
         }
         return snapshot(region);
@@ -98,14 +98,14 @@ public class RegionQueryService implements RegionReader {
             Long id,
             String code,
             String name,
-            List<RegionOptionResponse> sigungu
+            List<RegionOptionResponse> travelZones
     ) {
         private RegionGroupAccumulator(Long id, String code, String name) {
             this(id, code, name, new ArrayList<>());
         }
 
         private RegionGroupResponse toResponse() {
-            return new RegionGroupResponse(String.valueOf(id), code, name, sigungu);
+            return new RegionGroupResponse(String.valueOf(id), code, name, travelZones);
         }
     }
 }
