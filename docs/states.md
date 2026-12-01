@@ -16,12 +16,14 @@
 | 출발 | 도착 | 누가 | 조건 |
 |---|---|---|---|
 | `OPEN` | `CLOSED` | 유빈이 | 의뢰서 주인만 (`POST /api/trip-requests/{id}/close`) |
-| `OPEN` | `CLOSED` | 배치 | `auto_close_date`가 됨 (여행 시작일 [추정: 시작일 전날 자정]) |
+| `OPEN` | `CLOSED` | 배치 | `auto_close_at` 도달: 출발일 전날 00:00(Asia/Seoul) |
 | `CLOSED` | `TRAVELED` | 배치 | `end_date` 다음 날 |
 | `TRAVELED` | `ENDED` | 배치 | `TRAVELED`가 된 지 14일 |
 
 - 수정·삭제는 `OPEN` 이면서 제안이 0건일 때만. 1건이라도 오면 마감과 “이 의뢰서로 새로 쓰기”만 돼요.
 - 자동 마감 순간에 제안이 들어오는 경우(5-1장 17번): 제안 저장 트랜잭션에서 `status = 'OPEN'` 조건으로 확인해요.
+- `auto_close_at`은 timezone이 포함된 시각으로 계산하고 API에서는 ISO-8601 `autoCloseAt`으로 반환해요.
+- `canPropose`는 사전 조회에만 사용해요. 실제 제출은 `checkAndLockForProposalSubmission`이 TripRequest 행 잠금 또는 `status = 'OPEN'` 조건부 갱신을 수행한 같은 트랜잭션에서 처리해요. 마감이 먼저면 409 `REQUEST_CLOSED`, 제출이 먼저면 제안 저장 후 마감돼요.
 
 ## 2. 제안서 `ProposalStatus`
 
@@ -48,7 +50,7 @@
 |---|---|---|
 | `BASIC` | 50% | 무료 현지 |
 | `TRIAL` | 0% | 첫 1달 체험. (provider, provider_id) 해시당 1회 |
-| `PREMIUM` | 0% | 월정액. 금액은 아직 미정 |
+| `PREMIUM` | 0% | MVP 상품 seed 9,900원. 실결제 가격은 PG 연동 전에 별도 승인 |
 
 | 출발 | 도착 | 누가 | 조건 |
 |---|---|---|---|
@@ -60,6 +62,7 @@
 | `ACTIVE`, `CANCELED` | `EXPIRED` | 배치 | 기간 끝 + 갱신 안 됨(또는 결제 실패) → `BASIC` |
 
 - 열람 시점의 수수료율은 원장 행에 같이 적어요. 정산은 그 값만 봐요(요금제가 나중에 바뀌어도 과거 정산은 그대로).
+- PREMIUM 기간은 30일 고정이 아니라 결제 시각에서 다음 달 같은 날짜·시각까지예요. 다음 달에 같은 날짜가 없으면 그 달 말일로 보정하고, `period_end_at`은 다음 기간 시작을 뜻하는 exclusive 시각이에요.
 
 ## 4. 결제 `PaymentStatus`
 
@@ -69,14 +72,20 @@
 | `REQUESTED` | `CONFIRMED` | PG 서버 조회로 금액·상태 확인 → 같은 트랜잭션에서 원장 `CHARGE`(+`BONUS`) 기록 |
 | `REQUESTED` | `FAILED` | PG 실패 또는 금액 불일치 |
 
+도장 사용은 보너스 잔액을 먼저, 유료 잔액을 나중에 차감해요. 열람 원장에는 `bonus_spent`, `paid_spent`를 저장하고 정정 `REVERSAL`은 같은 재원으로 복원해요. 복원한 보너스는 원래 만료일을 유지하며 MVP에는 현금 환불을 포함하지 않아요.
+
+- 개별 칸 열람 후 전체 열기의 추가 차감액은 `max(0, full_price_original - 기존 개별 열람 slot price_snapshot의 중복 없는 합계)`예요.
+- Unlock의 `quoteUnlock`이 누적 차감과 0도장 하한을 계산하고 Proposal은 원래 전체·슬롯 가격만 제공해요.
+- 보너스로 열람한 금액도 플래너 매출에 포함해요. 정산 원천의 `gross_revenue_won`은 `(paid_spent + bonus_spent) × 100`이고 보너스 사용분은 플랫폼 프로모션 부담이에요.
+
 ## 5. 그 밖의 enum
 
 | enum | 값 | 쓰는 곳 |
 |---|---|---|
-| `LedgerKind` | `CHARGE`, `BONUS`, `UNLOCK_ALL`, `UNLOCK_SLOT`, `REVERSAL` | 원장. `REVERSAL`은 정정·환불용 역거래 (화면엔 아직 없음) |
+| `LedgerKind` | `CHARGE`, `BONUS`, `UNLOCK_ALL`, `UNLOCK_SLOT`, `REVERSAL` | 원장. `REVERSAL`은 사용 당시 재원으로 되돌리는 정정 역거래 |
 | `UnlockScope` | `ALL`, `SLOT` | 열람 요청 |
 | `LibraryPlaceStatus` | `OPEN`, `SUSPECT_CLOSED` | 공공데이터 적재 배치가 폐업 의심이면 바꿔요 |
-| `PlaceCategory` | `식당`, `카페`, `숙소`, `볼거리`, `즐길거리`, `쇼핑` | DB에는 영문 코드 [추정: `RESTAURANT`, `CAFE`, `STAY`, `SIGHT`, `ACTIVITY`, `SHOPPING`] |
+| `PlaceCategory` | `식당`, `카페`, `숙소`, `볼거리`, `즐길거리`, `쇼핑` | DB 코드: `RESTAURANT`, `CAFE`, `ACCOMMODATION`, `ATTRACTION`, `ACTIVITY`, `SHOPPING` |
 | `BadgeKind` | `PASS`, `CHECK`, `VIOLATION` | 검증 배지. `VIOLATION`이 하나라도 있으면 제출 불가 |
 | `BadgeSource` | `PUBLIC_DATA`, `AI`, `RULE` | 배지 근거 출처 |
 | `AuthProvider` | `GOOGLE`, `NAVER` | 계정 구분 |

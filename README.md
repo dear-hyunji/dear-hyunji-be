@@ -61,6 +61,7 @@ Security Filter에서 발생하는 401·403·CSRF 오류의 JSON 매핑도 인�
 | `DB_URL` | `jdbc:mysql://localhost:3307/dear_hyunji...` | Spring JDBC URL |
 | `DB_USERNAME` | `dear_hyunji` | 애플리케이션 DB 사용자 |
 | `DB_PASSWORD` | `dear_hyunji_local` | 애플리케이션 DB 비밀번호 |
+| `SESSION_TIMEOUT` | `30m` | 세션 미사용 만료 시간 |
 | `SESSION_COOKIE_SECURE` | `false` | HTTPS 운영 환경에서는 반드시 `true` |
 | `MYSQL_PORT` | `3307` | Compose 호스트 포트. 로컬 MySQL의 기본 3306과 충돌하지 않도록 분리 |
 
@@ -82,6 +83,8 @@ src/main/java/com/dearhyunji/
 각 소유 패키지는 Git에서도 구조가 유지되도록 책임만 설명하는 `package-info.java`를 포함합니다. Guest·Planner 기능 내부의 `controller`, `service`, `domain`, `repository`, `dto` 계층은 실제 기능을 구현할 때 필요한 것만 추가합니다.
 
 백엔드의 계약 원본은 [docs](docs/README.md)에 있습니다. API 또는 상태를 바꾸는 PR은 백엔드 문서와 프론트 `src/api` 타입을 같은 작업에서 함께 갱신해야 합니다.
+현재 역할별 프론트·백엔드 소유권과 MVP 범위는 [ADR-0002](docs/decisions/0002-team-ownership-and-work-scope.md)에 기록되어 있습니다.
+공통 인프라 담당과 초기 정책 10건은 [ADR-0003](docs/decisions/0003-common-infrastructure-and-foundational-policies.md)에 기록되어 있습니다.
 
 ## DB 마이그레이션
 
@@ -96,8 +99,9 @@ VyyyyMMddHHmmss__english_snake_case_description.sql
 ## 프론트 연동 전 확인할 사항
 
 - Guest와 Planner Vite 앱은 `/api`를 `localhost:8080`으로 프록시하므로 기본 개발 흐름에는 CORS가 필요하지 않습니다.
-- 프론트 `http.ts`는 아직 `X-XSRF-TOKEN` 헤더를 보내지 않습니다. CSRF를 끄지 말고 프론트를 보완해야 합니다.
-- Vite는 현재 `/oauth2/authorization/**`를 프록시하지 않습니다.
-- 아직 합의되지 않았거나 문서끼리 충돌하는 정책은 [미결정 사항](docs/open-questions.md)에 정리되어 있습니다.
+- 두 프론트는 시작 시와 로그인·로그아웃 후 `GET /api/csrf`를 호출하고 변경 요청에 `X-XSRF-TOKEN`을 보내야 합니다. 현재 프론트 `http.ts`는 연결 PR에서 보완해야 합니다.
+- 로컬 OAuth는 `localhost:8080/oauth2/authorization/{provider}`에서 시작하고 callback도 백엔드 8080을 사용합니다. 성공 후에는 서버 allowlist의 5173·5174 경로로 이동합니다.
+- Guest 피드·원장과 Planner 피드는 cursor 계약으로 프론트 API 함수, 타입, Mock 서버를 연결 PR에서 동기화해야 합니다.
+- 새로 발생한 미결정 사항은 [미결정 사항](docs/open-questions.md)에 기록하고 계약 확정 전 구현하지 않습니다.
 
-협업 및 PR 규칙은 [CONTRIBUTING.md](CONTRIBUTING.md)를 따릅니다.
+협업 및 PR 규칙의 단일 원본은 [CONTRIBUTING.md](CONTRIBUTING.md)입니다.

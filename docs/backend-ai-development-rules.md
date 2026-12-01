@@ -1,13 +1,21 @@
 # Dear Hyunji 백엔드 AI 개발 규칙
 
-백엔드 AI는 작업 전에 `backend-ai-project-context.md`로 프로젝트와 패키지 구조를 이해하고, `docs/api.md`, `dto.md`, `errors.md`, `states.md`, `auth.md`와 `guest/src/api`, `planner/src/api`를 읽는다. 기존 계약을 우선하며 불명확한 사업 정책은 임의 확정하지 않는다.
+백엔드 AI는 작업 전에 루트 `CONTRIBUTING.md`에서 현재 팀 소유권과 협업 규칙을 확인하고, `backend-ai-project-context.md`로 프로젝트와 패키지 구조를 이해한다. 이어서 `docs/api.md`, `dto.md`, `errors.md`, `states.md`, `auth.md`와 `guest/src/api`, `planner/src/api`를 읽는다. 기존 계약을 우선하며 불명확한 사업 정책은 임의 확정하지 않는다.
 
 ## 1. 담당 범위
 
-- Guest 담당: 일반 회원, 여행 요청, 제안 조회·열람, 지갑·결제, 후기, 나의 일정
-- Planner 담당: 플래너 프로필·온보딩, 요청 피드, 장소 라이브러리, 제안 작성, 구독, 정산
-- 공동: OAuth2·세션·CSRF, 회원·지역, 공통 예외, DB 마이그레이션, 배포
-- 상대 영역이나 공통 계약 변경 전 영향받는 API·DB·프론트 화면을 먼저 알린다.
+실명별 코드 소유권의 원본은 루트 `CONTRIBUTING.md`입니다.
+
+- 조석래: 현지에게(Guest) 프론트·백엔드, Account, OAuthIdentity, GuestProfile, TripRequest, Wallet, Payment, Unlock, Review, MyPlan
+- 홍정현: 유빈이에게(Planner) 프론트·백엔드, PlannerProfile, Region, PlaceLibrary, Proposal, Subscription, Settlement, 제안 검증, 제안 LLM 연동
+- 패키지 위치와 사람별 Owner는 별개지만, 사용자 역할별 기능은 프론트와 백엔드를 같은 담당자가 세로로 맡는다.
+- Aggregate Owner는 Entity, Repository, 도메인 Flyway, Domain Service, 조회·명령 Port와 내부 계약을 관리한다.
+- 사이트/API Owner는 해당 사이트의 Controller, 공개 REST 경로, API Request/Response DTO, Application Service 조합을 관리한다.
+- 사이트/API Owner는 상대 도메인의 Repository·Entity·내부 DTO를 직접 참조하지 않고 Aggregate Owner가 제공하는 Service/Port를 사용한다.
+- 사이트 Application Service는 여러 Port 호출과 API 응답 조합만 담당하고, Aggregate Owner의 Service/Port 구현이 권한·불변식·상태 전이와 해당 Aggregate 변경 트랜잭션을 담당한다.
+- 상대 영역이나 공통 계약을 바꾸기 전에 영향받는 API·DB·프론트 화면을 알리고 Consumer 확인을 받는다.
+- 공통 빌드·실행 기반은 홍정현, 인증·보안 기반은 조석래가 1차 Owner이며 모든 공통 인프라 PR은 상대 팀원 승인을 받는다.
+- 도메인 마이그레이션은 해당 Aggregate Owner가 소유하고 홍정현은 Flyway 버전 충돌과 공통 DB 설정만 조율한다.
 
 ## 2. 작업 절차
 
@@ -33,7 +41,9 @@
 
 ## 4. API 계약
 
-- 기본 경로 `/api`, JSON camelCase, 빈 목록은 `[]`
+- 기본 경로 `/api`, JSON camelCase. 일반 빈 목록은 `[]`, cursor 빈 목록은 `{ items: [], nextCursor: null }`
+- 공개 JSON의 모든 ID는 문자열로 반환
+- 피드·원장 cursor 목록은 기본 20건·최대 100건이며 endpoint·sort·filter에 묶어 위변조를 검증. 인증 목록은 로그인 사용자에도 바인딩
 - GET 조회, POST 생성, PUT 전체 교체, PATCH 일부 변경
 - URL은 복수 명사 사용. 필요한 상태 전이는 `/close`, `/unlocks`, `/order` 허용
 - Entity, 내부 예외, SQL, 스택 트레이스를 응답에 노출하지 않는다.
@@ -53,7 +63,9 @@
 - Spring Security OAuth2 Login과 서버 세션 쿠키 사용
 - 운영 쿠키: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`
 - 변경 요청은 CSRF 검증. 로그인 사용자는 SecurityContext에서 식별
-- `/api/planner/me/**`는 플래너 프로필과 온보딩 완료까지 확인
+- `GET /api/csrf`는 `permitAll`로 `XSRF-TOKEN` 쿠키를 발급하고 로그인·로그아웃 뒤 재발급
+- `GET /api/planner/me`, `POST /api/planner/me/onboarding`은 로그인만 확인하고 그 밖의 `/api/planner/me/**`는 온보딩 완료까지 확인
+- 로컬 OAuth callback은 `localhost:8080/login/oauth2/code/{provider}`, 성공 redirect는 5173·5174 허용 목록만 사용
 - 소유자 조건을 Repository 쿼리에 포함해 IDOR 방지
 - 장소 내용은 해당 슬롯을 열람한 요청 작성자만 조회 가능
 - OAuth 계정은 이메일이 아닌 `(provider, providerId)`로 식별
@@ -76,13 +88,17 @@
 - 결제, 도장 충전·차감, 열람, 요청 마감, 제안 제출, 구독, 정산, 후기는 중복·동시 요청을 고려한다.
 - 결제·열람은 사용자+작업+`Idempotency-Key`에 유일 제약을 둔다.
 - 같은 키·같은 요청은 기존 결과 반환 가능, 같은 키·다른 본문은 409 `IDEMPOTENCY_KEY_REUSED`
-- 도장은 유료 잔액을 먼저, 보너스를 나중에 차감하며 0 미만 금지
+- 도장은 보너스 잔액을 먼저, 유료 잔액을 나중에 차감하며 0 미만 금지
+- 차감 원장에는 `bonusSpent`, `paidSpent`를 기록하고 정정 `REVERSAL`은 사용 당시 재원으로 복원한다. 보너스는 원래 만료일을 유지한다.
+- 개별 칸 열람 후 전체 열기 금액은 `max(0, 전체 원가 - 기존 개별 열람 가격 스냅샷의 중복 없는 합계)`로 계산한다.
+- 유료·보너스 사용분 모두 플래너 매출에 포함하고 `grossRevenueWon=(paidSpent+bonusSpent)×100`으로 대사한다.
 - 원장과 비즈니스 결과는 한 트랜잭션에서 함께 커밋
 
 ## 8. 상태와 검증
 
 - 상태는 Enum과 도메인 메서드로 전이한다.
 - 마감 요청에 제안 제출 금지, 제출 제안과 임시저장 구분
+- `canPropose`는 사전 조회로만 사용하고 실제 제출은 TripRequest 잠금·조건부 갱신 Port를 같은 트랜잭션에서 호출
 - 열람 전 장소 데이터는 DTO에 포함하지 않는다.
 - 날짜 범위, 최소 1명, 음수 금액, 허용 지역, 문자열 길이, 목록 개수 검증
 - 제안 날짜는 요청 기간 안이어야 하며 아이템 순서 중복 금지
@@ -110,13 +126,21 @@
 - 결제·도장·열람의 멱등성 및 원장 처리
 - 정상·실패·경계 테스트와 전체 빌드 통과
 - 문서 최신화 및 민감정보 로그 미노출
+- WBS 상태·PR 링크·남은 가정 최신화
 
 ## 11. Git 규칙
 
-브랜치는 `feature/guest-wallet`, `feature/planner-proposal`, `fix/payment-duplicate`처럼 작성한다. 커밋은 `feat(guest): 여행 요청 등록 API 구현` 형식을 권장한다. main/develop 직접 커밋, 비밀키·`.env` 커밋, 기존 마이그레이션 수정, 요청 밖 대규모 리팩터링을 금지한다.
+Git·PR 규칙의 원본은 루트 `CONTRIBUTING.md`다.
+
+- 최신 `develop`에서 `feature/*`, `fix/*`, `chore/*` 브랜치를 만든다.
+- `main`과 `develop`에 직접 푸시하지 않는다.
+- 작업 브랜치에서 `develop`으로 PR을 열고 상대 팀원 1명 승인과 CI 통과 후 Squash merge한다.
+- 배포할 때만 `develop → main` PR을 사용한다.
+- 커밋 제목은 `type(scope): 내용` 형식을 사용한다.
+- 비밀키·`.env` 커밋, 기존 마이그레이션 수정, 요청 밖 대규모 리팩터링을 금지한다.
 
 ## 12. AI에게 붙여 넣을 시작 지시문
 
 ```text
-당신은 Dear Hyunji 백엔드 개발자다. 먼저 docs/backend-ai-development-rules.md와 관련 API 문서, 프론트 api/types를 모두 읽고 기존 구현을 분석하라. Guest/Planner 담당 경계와 기존 API 계약을 지켜라. 구현 전에 영향받는 API, DB, 권한, 상태 전이, 동시성 위험을 정리하라. Controller는 얇게 유지하고 Entity를 직접 반환하지 마라. 결제·도장·열람·정산에는 트랜잭션, 멱등성, 원장을 적용하라. 기능과 함께 정상·실패·경계 테스트 및 문서를 갱신하라. 기존 사용자 변경을 보존하고 요청 범위 밖의 리팩터링은 하지 마라. 완료 후 변경 파일, API/DB 변경, 테스트 결과, 남은 가정을 보고하라.
+당신은 Dear Hyunji 백엔드 개발자다. 먼저 CONTRIBUTING.md에서 사이트/API Owner, Aggregate Owner, 작업 우선순위, Git·PR 규칙을 확인하고 docs/backend-ai-development-rules.md와 관련 API 문서, 프론트 api/types를 모두 읽은 뒤 기존 구현을 분석하라. 패키지 위치가 아니라 확정된 사이트/API Owner, Aggregate Owner와 내부 Service/Port 계약을 지켜라. 구현 전에 영향받는 API, DB, 권한, 상태 전이, 동시성 위험과 Consumer를 정리하라. Controller는 얇게 유지하고 Entity를 직접 반환하지 마라. 결제·도장·열람·정산에는 트랜잭션, 멱등성, 원장을 적용하라. 기능과 함께 정상·실패·경계 테스트 및 문서를 갱신하라. 기존 사용자 변경을 보존하고 요청 범위 밖의 리팩터링은 하지 마라. 완료 후 변경 파일, API/DB 변경, 테스트 결과, WBS 상태와 남은 가정을 보고하라.
 ```

@@ -1,14 +1,23 @@
-# REST API 목록 (프론트 기준 초안)
+# REST API 계약
 
-`guest/src/api/index.ts`, `planner/src/api/index.ts` 에서 뽑은 목록이에요. 요청 본문과 응답 모양은 [dto.md](dto.md), 오류 코드는 [errors.md](errors.md), 상태값은 [states.md](states.md), 로그인은 [auth.md](auth.md)에 있어요.
-공개 API 스펙은 되돌리기 비싼 곳이라, 백엔드와 합의되면 이 문서와 두 `types.ts` 를 같이 고쳐 주세요.
+초기 목록은 `guest/src/api/index.ts`, `planner/src/api/index.ts`에서 가져왔고 현재는 이 문서가 백엔드 REST 계약 원본입니다. 요청·응답은 [dto.md](dto.md), 오류는 [errors.md](errors.md), 상태는 [states.md](states.md), 인증은 [auth.md](auth.md)를 따릅니다.
+공개 API 변경은 이 문서와 두 프론트의 `src/api`, `types.ts`, Mock 서버를 같은 PR 또는 연결된 PR에서 동기화합니다.
 
 공통 규칙
 - 오류 응답은 `{ "code": "INSUFFICIENT_STAMPS", "message": "…" }` 모양. 화면은 `code` 로 분기해요.
 - 돈이 움직이는 요청(열람·결제)에는 `Idempotency-Key` 헤더. 같은 키 + 다른 내용 → 409 `IDEMPOTENCY_KEY_REUSED`.
 - 금액: 도장은 정수(1도장 = 100원), 원은 `…Won` 접미사의 정수.
+- 공개 JSON의 모든 ID는 문자열입니다.
+- cursor 목록의 `limit` 기본값은 20, 범위는 1~100입니다. cursor는 클라이언트가 해석하지 않는 opaque 문자열이며 endpoint·sort·filter와 마지막 정렬 키·ID에 묶입니다. 인증 목록은 로그인 사용자에도 묶입니다.
+- cursor 형식·위변조·다른 조건에서의 재사용은 400 `INVALID_CURSOR`입니다. 정렬·필터 변경 시 cursor를 버리고 첫 페이지부터 조회합니다.
 - `GET /api/proposals/{id}` 는 항상 가린 버전. 장소 내용은 `…/slots/{slotId}/content` 로만, 원장에 열람 기록이 있을 때만.
 - 현지 개인 데이터는 `/api/planner/me/...` 로만.
+
+## 공통 인증
+
+| 메서드 | 주소 | 함수 | 응답 | 비고 |
+|---|---|---|---|---|
+| GET | `/api/csrf` | `csrf` | `204 No Content` | `XSRF-TOKEN` 쿠키 발급, 인증 불필요 |
 
 ## 현지에게 (유빈이)
 
@@ -21,7 +30,7 @@
 | PATCH | `/api/me/nickname` | `changeNickname` | `Me` |  |
 | PATCH | `/api/me/region` | `changeRegion` | `Me` |  |
 | GET | `/api/regions` | `regions` | `Record<string, string[]>` |  |
-| GET | `/api/trip-requests?sido={sido}&sigungu={sigungu}&sort=views|latest` | `feed` | `TripRequestCard[]` |  |
+| GET | `/api/trip-requests?sido={sido}&sigungu={sigungu}&sort={views,latest}&cursor={cursor?}&limit={1..100}` | `feed` | `CursorPage<TripRequestCard>` |  |
 | POST | `/api/trip-requests/clarify` | `clarify` | `ClarifyQuestion[]` |  |
 | POST | `/api/trip-requests` | `createRequest` | `{ id: string }` |  |
 | GET | `/api/me/trip-requests` | `myRequests` | `MyTripRequest[]` |  |
@@ -32,7 +41,7 @@
 | GET | `/api/proposals/{proposalId}/slots/{slotId}/content` | `slotContent` | `SlotContent` |  |
 | POST | `/api/proposals/{proposalId}/unlocks` | `unlock` | `UnlockResult` | Idempotency-Key |
 | GET | `/api/me/wallet` | `wallet` | `Wallet` |  |
-| GET | `/api/me/ledger` | `ledger` | `LedgerItem[]` |  |
+| GET | `/api/me/ledger?cursor={cursor?}&limit={1..100}` | `ledger` | `CursorPage<LedgerItem>` |  |
 | GET | `/api/charge-packages` | `chargePackages` | `ChargePackage[]` |  |
 | POST | `/api/payments` | `pay` | `PaymentResult` | Idempotency-Key |
 | GET | `/api/proposals/{proposalId}/review-target` | `reviewTarget` | `ReviewTarget` |  |
@@ -52,7 +61,7 @@
 | POST | `/api/planner/me/onboarding` | `onboard` | `PlannerMe` |  |
 | PATCH | `/api/planner/me/region` | `changeRegion` | `PlannerMe` |  |
 | GET | `/api/regions` | `regions` | `Record<string, string[]>` |  |
-| GET | `/api/planner/me/feed?sort={sort}&hideProposed={hideProposed}` | `feed` | `FeedSummary` |  |
+| GET | `/api/planner/me/feed?sort={sort}&hideProposed={hideProposed}&cursor={cursor?}&limit={1..100}` | `feed` | `FeedSummary` |  |
 | GET | `/api/planner/me/library-places?category={category}` | `library` | `LibraryPlace[]` |  |
 | GET | `/api/places/search?q=${encodeURIComponent(q)}` | `searchMap` | `MapPlace[]` |  |
 | POST | `/api/planner/me/library-places` | `addPlace` | `LibraryPlace` |  |
@@ -66,3 +75,5 @@
 | POST | `/api/planner/me/subscription` | `startPremium` | `PlannerMe` |  |
 | PATCH | `/api/planner/me/subscription` | `setAutoRenew` | `PlannerMe` |  |
 | GET | `/api/planner/me/settlements?month=YYYY-MM` | `settlements` | `Settlement` |  |
+
+Guest `feed()`·`ledger()`의 배열 응답은 cursor envelope로 바뀌고 Planner `FeedSummary`에는 `nextCursor`가 추가됩니다. 두 프론트의 `src/api`, `types.ts`, Mock 서버는 연결된 프론트 PR에서 함께 변경해야 합니다.

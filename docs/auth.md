@@ -1,51 +1,67 @@
-# 로그인 방식 [초안]
+# 로그인·세션·CSRF 방식
 
-> 원본은 백엔드 레포 `docs/auth.md`. 프론트 레포의 같은 파일은 사본이에요.
+> 원본은 백엔드 레포 `docs/auth.md`입니다. 프론트 레포의 같은 파일은 사본이며 변경 시 두 프론트의 HTTP 래퍼와 함께 동기화합니다.
 
-## 결정 (제안)
+## 인증 결정
 
-**서버 세션 쿠키 + Spring Security OAuth2 Login.** JWT는 쓰지 않아요.
+서버 세션 쿠키와 Spring Security OAuth2 Login을 사용하며 JWT는 사용하지 않습니다.
 
-- 이유: 두 프론트가 같은 백엔드를 같은 도메인(`/api` 프록시)으로 불러요. 토큰을 브라우저 저장소에 둘 필요가 없고, 로그아웃·강제 만료가 세션 삭제 한 번으로 끝나요. 프론트 `http.ts`는 이미 `credentials: 'include'`로 쿠키를 보내요.
-- 세션 저장소: 처음엔 서버 메모리(인스턴스 1대). 2대 이상이 되면 Spring Session JDBC(MySQL)로 바꿔요. Redis는 기획서 6장 조건 전까지 안 써요.
+- 두 프론트는 같은 백엔드를 호출하고 `credentials: 'include'`로 쿠키를 전송합니다.
+- 세션 저장소는 초기 단일 인스턴스의 서버 메모리입니다. 인스턴스가 2대 이상이면 Spring Session JDBC(MySQL)로 전환합니다.
+- 계정은 이메일이 아니라 `(provider, provider_id)`로 식별합니다.
 
-## 흐름
+## OAuth2 흐름
 
-```
-프론트 [구글로 계속하기]
-  → GET /oauth2/authorization/{google|naver}?redirect=/requests/r1   (state 생성·세션 저장)
+```text
+프론트 [로그인]
+  → GET http://localhost:8080/oauth2/authorization/{google|naver}?redirect={허용된 프론트 경로}
   → 제공자 로그인
-  → GET /login/oauth2/code/{provider}?code=…&state=…                (state 검증, 실패 시 OAUTH_STATE_INVALID)
-  → 계정 찾기: (provider, provider_id). 이메일로 합치지 않음
-  → 세션 발급 → 302 프론트 redirect (허용 목록에 있는 경로만)
-프론트 → GET /api/me 또는 /api/planner/me 로 상태 확인
+  → GET http://localhost:8080/login/oauth2/code/{provider}?code=…&state=…
+  → state 검증 및 (provider, provider_id) 계정 조회
+  → 세션 발급
+  → 302 http://localhost:{5173|5174}/{허용된 경로}
 ```
 
-- 로컬·테스트 프로필에서만 `POST /api/auth/{provider}/mock-login`을 열어요(시연·E2E용). 운영 프로필에서는 404.
-- 로그아웃: `POST /api/auth/logout` → 세션 무효화, 쿠키 삭제.
+- 로컬 OAuth provider의 canonical callback은 `http://localhost:8080/login/oauth2/code/{provider}`입니다.
+- 성공 후 목적지는 세션/state에 저장하고 Guest `5173`, Planner `5174`의 서버 허용 목록에 있는 경로로만 이동합니다.
+- 운영 callback과 프론트 origin은 환경 설정으로 분리하고 동일한 allowlist 검증을 적용합니다.
+- 로컬·테스트 프로필에서만 `POST /api/auth/{provider}/mock-login`을 열고 운영에서는 404로 처리합니다.
+- 로그아웃은 `POST /api/auth/logout`으로 세션과 쿠키를 무효화합니다.
 
-## 쿠키
+## 쿠키와 세션
 
 | 항목 | 값 |
 |---|---|
-| 이름 | `JSESSIONID` (기본) |
-| 속성 | `HttpOnly`, `Secure`(운영), `SameSite=Lax`, `Path=/` |
-| 만료 | 미사용 30분 [추정] |
+| 세션 쿠키 | `JSESSIONID` |
+| 세션 쿠키 속성 | `HttpOnly`, `Secure`(운영), `SameSite=Lax`, `Path=/` |
+| 미사용 만료 | 기본 30분, `SESSION_TIMEOUT`으로 환경별 조정 |
+
+정상 요청 활동이 있으면 세션의 미사용 만료 시간이 갱신됩니다.
 
 ## CSRF
 
-세션 쿠키를 쓰므로 CSRF를 켜요. `CookieCsrfTokenRepository`로 `XSRF-TOKEN` 쿠키를 내려 주고, 프론트는 POST·PUT·PATCH·DELETE에 `X-XSRF-TOKEN` 헤더로 돌려보내요.
-- **프론트 할 일:** `http.ts`에 헤더 추가 (목업 모드에서는 필요 없음). 아직 안 했어요.
+세션 쿠키를 사용하므로 CSRF를 활성화합니다.
+
+1. `GET /api/csrf`는 인증·온보딩 없이 호출할 수 있습니다.
+2. 서버는 CSRF token을 강제로 생성하고 `CookieCsrfTokenRepository`로 `XSRF-TOKEN` 쿠키를 발급합니다.
+3. `XSRF-TOKEN`은 프론트가 읽어야 하므로 `HttpOnly=false`입니다. 세션 쿠키 `JSESSIONID`는 계속 `HttpOnly=true`입니다.
+4. 두 프론트는 `credentials: 'include'`를 유지하고 POST·PUT·PATCH·DELETE 요청에 `X-XSRF-TOKEN` 헤더를 보냅니다.
+5. 로그인과 로그아웃으로 세션이 바뀐 뒤에는 `GET /api/csrf`를 다시 호출합니다.
+
+`GET /api/csrf`의 응답은 `204 No Content`이며 token은 쿠키로 전달합니다. 현재 초기 Security 기준선에는 Controller가 없으므로 Auth 기능 PR에서 endpoint, `permitAll`, 쿠키 재발급 테스트를 함께 구현합니다.
 
 ## 권한
 
 | 주소 | 필요한 것 |
 |---|---|
-| `GET /api/trip-requests`, `GET /api/regions`, `GET /api/charge-packages` | 없음 (둘러보기) |
+| `GET /api/csrf`, `GET /api/trip-requests`, `GET /api/regions`, `GET /api/charge-packages` | 없음 |
+| `GET /api/planner/me`, `POST /api/planner/me/onboarding` | 로그인 |
+| 그 밖의 `/api/planner/me/**` | 로그인 + Planner 온보딩 완료 |
 | 그 밖의 `/api/**` | 로그인 |
-| `/api/planner/me/**` | 로그인 + 현지 첫 진입 완료. 모든 쿼리에 `planner_id = 로그인 사용자` |
-| `GET /api/proposals/{id}` | 의뢰서 주인 또는 제안서 작성자. 항상 가린 버전 |
-| `GET /api/proposals/{id}/slots/{slotId}/content` | 원장에 그 칸의 열람 기록이 있을 때만 |
+| `GET /api/proposals/{id}` | 의뢰서 주인 또는 제안서 작성자, 항상 가린 버전 |
+| `GET /api/proposals/{id}/slots/{slotId}/content` | 원장에 해당 칸의 열람 기록 존재 |
 
-- 계정 하나로 두 사이트를 다 쓸 수 있어요. 유빈이 정보(`guest_profile`)와 현지 정보(`planner_profile`)는 따로 만들어요. 현지 첫 진입을 안 했으면 `/api/planner/me`가 `onboarded: false`를 돌려줘요.
-- 무료 체험 이력은 `sha256(provider + ':' + provider_id + pepper)`로 남겨서 탈퇴 후에도 다시 못 받게 해요.
+- 미온보딩 Planner의 `GET /api/planner/me`는 `onboarded: false`를 반환합니다.
+- 모든 Planner 소유 데이터 쿼리에 `planner_id = 로그인 사용자` 조건을 포함합니다.
+- 계정 하나가 GuestProfile과 PlannerProfile을 각각 가질 수 있으며 두 프로필을 합치지 않습니다.
+- 무료 체험 이력은 `sha256(provider + ':' + provider_id + pepper)`로 보관하여 탈퇴 후 재사용을 막습니다.

@@ -1,7 +1,7 @@
 # 요청·응답 모양 [초안]
 
 > 원본은 백엔드 레포 `docs/dto.md`. 프론트 레포의 같은 파일은 사본이에요.
-> 아래 응답 타입은 `guest/src/api/types.ts`, `planner/src/api/types.ts`를 그대로 옮긴 거예요. 바꿀 때는 이 문서와 두 `types.ts`를 같이 고쳐요.
+> 이 문서가 백엔드 DTO 계약 원본입니다. 2026-12-01 확정된 cursor·`autoCloseAt` 변경은 두 프론트의 `src/api/types.ts`와 Mock 서버에 연결 PR로 동기화해야 합니다.
 > 백엔드는 Java record로 같은 이름·같은 필드를 만들어요(JSON은 camelCase).
 
 ## 공통 규칙
@@ -9,8 +9,18 @@
 - 날짜는 `YYYY-MM-DD`, 시각은 ISO-8601(`2026-11-28T15:00:00+09:00`), 시간대는 Asia/Seoul.
 - 도장은 정수(1도장 = 100원). 원 단위는 `…Won` 접미사의 정수. 서버 원장은 원 단위 `long`.
 - 가격·결제 금액은 요청에 넣지 않아요. 서버가 DB·PG에서 다시 읽어요.
-- id는 문자열(서버는 숫자 id여도 문자열로 내려 줘요) [추정].
-- 목록은 지금 페이지 없이 전체를 줘요. 100건이 넘을 수 있는 곳(피드, 원장)은 `?cursor=`를 나중에 붙여요.
+- 공개 JSON의 모든 id는 문자열입니다. 서버 내부가 숫자 ID여도 API DTO에서는 문자열로 변환합니다.
+- `GET /api/trip-requests`, `GET /api/me/ledger`, `GET /api/planner/me/feed`는 첫 구현부터 cursor를 사용합니다.
+- cursor 목록은 기본 20건·최대 100건이며 빈 페이지도 `items: []`, 마지막 페이지는 `nextCursor: null`을 반환합니다.
+
+## 공통 응답 타입
+
+```ts
+export interface CursorPage<T> {
+  items: T[]
+  nextCursor: string | null
+}
+```
 
 ## 요청 본문
 
@@ -82,7 +92,8 @@ export interface TripRequestDetail extends TripRequestCard {
   excludedTransports: string[]
   notes: string
   confirmedConditions: string[]
-  autoCloseDate: string
+  // 출발일 전날 00:00 Asia/Seoul
+  autoCloseAt: string
   editable: boolean
 }
 
@@ -199,7 +210,7 @@ export interface Wallet {
   bonus: number
 }
 
-export type LedgerKind = 'CHARGE' | 'BONUS' | 'UNLOCK_ALL' | 'UNLOCK_SLOT'
+export type LedgerKind = 'CHARGE' | 'BONUS' | 'UNLOCK_ALL' | 'UNLOCK_SLOT' | 'REVERSAL'
 export interface LedgerItem {
   id: string
   at: string
@@ -281,6 +292,7 @@ export interface PlannerMe {
   trialStart: string | null
   trialEnd: string | null
   autoRenew: boolean
+  // 현재 MVP 상품 seed는 9,900원. 상품이 없으면 null.
   premiumMonthlyWon: number | null
 }
 
@@ -302,10 +314,12 @@ export interface FeedItem {
 }
 
 export interface FeedSummary {
+  // 아래 3개 count는 현재 페이지가 아니라 Planner 활동 지역 전체 집계다.
   openCount: number
   zeroProposalCount: number
   libraryCount: number
   items: FeedItem[]
+  nextCursor: string | null
 }
 
 export type PlaceCategory = '식당' | '카페' | '숙소' | '볼거리' | '즐길거리' | '쇼핑'
