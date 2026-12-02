@@ -24,7 +24,7 @@
 | 메서드 | 주소 | 함수 | 응답 | 헤더 |
 |---|---|---|---|---|
 | GET | `/api/me` | `me` | `Me` |  |
-| POST | `/api/auth/{provider}/mock-login` | `login` | `Me` |  |
+| POST | `/api/auth/{provider}/mock-login` | `login` | `204 No Content` | 세션만 생성. 이어서 `GET /api/csrf`, `GET /api/me` |
 | POST | `/api/auth/logout` | `logout` | `void` |  |
 | POST | `/api/me/setup` | `setup` | `Me` |  |
 | PATCH | `/api/me/nickname` | `changeNickname` | `Me` |  |
@@ -56,7 +56,7 @@
 | 메서드 | 주소 | 함수 | 응답 | 헤더 |
 |---|---|---|---|---|
 | GET | `/api/planner/me` | `me` | `PlannerMe` |  |
-| POST | `/api/auth/{provider}/mock-login` | `login` | `PlannerMe` |  |
+| POST | `/api/auth/{provider}/mock-login` | `login` | `204 No Content` | 세션만 생성. 이어서 `GET /api/csrf`, `GET /api/planner/me` |
 | POST | `/api/auth/logout` | `logout` | `void` |  |
 | POST | `/api/planner/me/onboarding` | `onboard` | `PlannerMe` |  |
 | PATCH | `/api/planner/me/region` | `changeRegion` | `PlannerMe` |  |

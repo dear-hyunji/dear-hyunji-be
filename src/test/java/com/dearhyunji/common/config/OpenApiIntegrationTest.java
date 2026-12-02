@@ -36,6 +36,16 @@ class OpenApiIntegrationTest {
     }
 
     @Test
+    void documentsNoContentEndpointsAs204() throws Exception {
+        mockMvc.perform(get("/v3/api-docs/common"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/csrf'].get.responses['204']").exists())
+                .andExpect(jsonPath("$.paths['/api/csrf'].get.responses['200']").doesNotExist())
+                .andExpect(jsonPath("$.paths['/api/auth/{provider}/mock-login'].post.responses['204']").exists())
+                .andExpect(jsonPath("$.paths['/api/auth/{provider}/mock-login'].post.responses['200']").doesNotExist());
+    }
+
+    @Test
     void exposesGuestAndPlannerOpenApiDocuments() throws Exception {
         mockMvc.perform(get("/v3/api-docs/guest"))
                 .andExpect(status().isOk())

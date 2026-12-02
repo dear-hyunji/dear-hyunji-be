@@ -26,7 +26,8 @@
 
 | HTTP | code | 언제 |
 |---|---|---|
-| 400 | `OAUTH_STATE_INVALID` | OAuth state 검증 실패 [BE 추가] |
+| - | `OAUTH_STATE_INVALID` | OAuth state 검증 실패. JSON이 아니라 프론트 `/login?error=OAUTH_STATE_INVALID` redirect로 전달 [BE 추가] |
+| - | `OAUTH_LOGIN_FAILED` | 그 밖의 소셜 로그인 실패(취소, 제공자 오류, 계정 ID 없음). `/login?error=OAUTH_LOGIN_FAILED` redirect [BE 추가] |
 | 400 | `INVALID_NICKNAME` | 닉네임 2~12자, 한글·영문·숫자 |
 | 400 | `REGION_REQUIRED` | 지역 미선택 |
 | 400 | `REGION_INVALID` | 존재하지 않거나 비활성·상위 그룹 단계라 신규 선택할 수 없는 여행권역 |
