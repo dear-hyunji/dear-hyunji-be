@@ -1,0 +1,98 @@
+package com.dearhyunji.guest.profile.domain;
+
+import java.time.LocalDateTime;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
+
+// 유빈이(여행자) 프로필. 계정 하나에 최대 1개(account_id UNIQUE).
+// Planner 프로필과는 따로 둔다 → 같은 계정이 두 사이트를 다 써도 섞이지 않게.
+@Entity
+@Table(
+        name = "guest_profiles",
+        uniqueConstraints = @UniqueConstraint(name = "uk_guest_profiles_account", columnNames = "account_id"))
+public class GuestProfile {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "account_id", nullable = false, updatable = false)
+    private Long accountId;
+
+    @Column(name = "nickname", nullable = false, length = 12)
+    private String nickname;
+
+    // 거주 지역(필수). regions 실제 FK, 삭제는 RESTRICT.
+    @Column(name = "region_id", nullable = false)
+    private Long regionId;
+
+    // 지역 바꾼 시각. 지역 변경 제한(F-MEM-04)에 쓴다.
+    @Column(name = "region_changed_at", nullable = false)
+    private LocalDateTime regionChangedAt;
+
+    @Column(name = "marketing_agreed", nullable = false)
+    private boolean marketingAgreed;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private LocalDateTime updatedAt;
+
+    protected GuestProfile() {
+    }
+
+    private GuestProfile(Long accountId, Nickname nickname, Long regionId, boolean marketingAgreed, LocalDateTime now) {
+        this.accountId = accountId;
+        this.nickname = nickname.value();
+        this.regionId = regionId;
+        this.regionChangedAt = now;
+        this.marketingAgreed = marketingAgreed;
+        this.createdAt = now;
+        this.updatedAt = now;
+    }
+
+    // 첫 정보 설정 때만 만든다. 닉네임 검증은 Nickname에서 끝난 상태.
+    public static GuestProfile setUp(Long accountId, Nickname nickname, Long regionId, boolean marketingAgreed,
+            LocalDateTime now) {
+        return new GuestProfile(accountId, nickname, regionId, marketingAgreed, now);
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public Long getAccountId() {
+        return accountId;
+    }
+
+    public String getNickname() {
+        return nickname;
+    }
+
+    public Long getRegionId() {
+        return regionId;
+    }
+
+    public LocalDateTime getRegionChangedAt() {
+        return regionChangedAt;
+    }
+
+    public boolean isMarketingAgreed() {
+        return marketingAgreed;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public LocalDateTime getUpdatedAt() {
+        return updatedAt;
+    }
+}

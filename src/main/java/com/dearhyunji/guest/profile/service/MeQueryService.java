@@ -1,17 +1,49 @@
 package com.dearhyunji.guest.profile.service;
 
-import org.springframework.stereotype.Service;
+import java.time.OffsetDateTime;
 
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.dearhyunji.common.time.TimeConfig;
+import com.dearhyunji.guest.profile.domain.GuestProfile;
 import com.dearhyunji.guest.profile.dto.MeResponse;
+import com.dearhyunji.guest.profile.dto.RegionResponse;
+import com.dearhyunji.guest.profile.repository.GuestProfileRepository;
+import com.dearhyunji.region.service.port.RegionReader;
+import com.dearhyunji.region.service.port.RegionSnapshot;
 
 @Service
 public class MeQueryService {
 
+    private final GuestProfileRepository profileRepository;
+    private final RegionReader regionReader;
+
+    public MeQueryService(GuestProfileRepository profileRepository, RegionReader regionReader) {
+        this.profileRepository = profileRepository;
+        this.regionReader = regionReader;
+    }
+
+    @Transactional(readOnly = true)
     public MeResponse me(Long accountId) {
         if (accountId == null) {
             return MeResponse.anonymous();
         }
-        // GuestProfile이 아직 없어서 로그인 = 설정 전. 프로필 설정 PR에서 실제 조회로 바뀐다.
-        return MeResponse.beforeSetup();
+        // 프로필이 있으면 설정 완료, 없으면 로그인만 한 상태(beforeSetup).
+        return profileRepository.findByAccountId(accountId)
+                .map(this::toResponse)
+                .orElseGet(MeResponse::beforeSetup);
+    }
+
+    private MeResponse toResponse(GuestProfile profile) {
+        // 지역 이름은 Region Port에서. 비활성 권역이어도 내 지역 표시는 돼야 해서 getRegion.
+        RegionSnapshot region = regionReader.getRegion(profile.getRegionId());
+        // DB엔 한국 시간 LocalDateTime, API는 시간대 붙인 ISO-8601로.
+        OffsetDateTime regionChangedAt = profile.getRegionChangedAt()
+                .atZone(TimeConfig.BUSINESS_ZONE)
+                .toOffsetDateTime();
+        return MeResponse.setUp(profile.getNickname(),
+                new RegionResponse(region.parentName(), region.name()),
+                regionChangedAt);
     }
 }

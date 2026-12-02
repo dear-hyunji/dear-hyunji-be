@@ -33,6 +33,7 @@
 | 400 | `REGION_INVALID` | 존재하지 않거나 비활성·상위 그룹 단계라 신규 선택할 수 없는 여행권역 |
 | 404 | `REGION_NOT_FOUND` | 기존 데이터가 참조한 지역을 조회할 수 없음 |
 | 429 | `REGION_CHANGE_TOO_SOON` | 지역은 30일에 한 번 |
+| 409 | `SETUP_ALREADY_DONE` | 첫 정보 설정을 이미 마친 계정이 다시 설정 [BE 추가] |
 | 409 | `TRIAL_ALREADY_USED` | 무료 체험은 계정(해시)당 1회 |
 
 ## 의뢰서
@@ -55,6 +56,10 @@
 | 409 | `ALREADY_UNLOCKED` | 이미 연 칸 / 이미 전부 엶 |
 | 403 | `NOT_UNLOCKED` | 열람 기록 없는 칸의 내용 요청, 열람 안 한 제안서에 후기, 안 연 칸을 내 일정에 담기 |
 | 409 | `REQUEST_NOT_OPEN_FOR_UNLOCK` | 여행 완료 이후 열람 시도 [BE 추가] |
+| 404 | `WALLET_NOT_FOUND` | 첫 정보 설정 전이라 지갑이 없음 [BE 추가] |
+| 404 | `LEDGER_ENTRY_NOT_FOUND` | 정정 대상 원장 기록 없음 (내부 정정용) [BE 추가] |
+| 409 | `NOT_REVERSIBLE` | 충전·보너스·다른 지갑 기록을 정정하려 함 (내부 정정용) [BE 추가] |
+| 409 | `ALREADY_REVERSED` | 이미 역거래한 기록 (내부 정정용) [BE 추가] |
 | 400 | `UNKNOWN_PACKAGE` | 없는 충전 상품 |
 | 402 | `PAYMENT_FAILED` | PG 실패 또는 PG 금액 ≠ 상품 금액 [BE 추가] |
 
