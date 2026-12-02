@@ -35,6 +35,6 @@ public class GuestFixture {
     public long guestProfile(String providerId) {
         long accountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, providerId);
         return guestSetupService.setUp(accountId,
-                new SetupRequest("유빈" + Math.abs(providerId.hashCode() % 1000), String.valueOf(travelZoneId()), false));
+                new SetupRequest("유빈" + Math.abs(providerId.hashCode() % 1000), String.valueOf(travelZoneId()), true, true, true, false));
     }
 }

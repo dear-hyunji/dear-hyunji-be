@@ -30,6 +30,7 @@
 | - | `OAUTH_LOGIN_FAILED` | 그 밖의 소셜 로그인 실패(취소, 제공자 오류, 계정 ID 없음). `/login?error=OAUTH_LOGIN_FAILED` redirect [BE 추가] |
 | 400 | `INVALID_NICKNAME` | 닉네임 2~12자, 한글·영문·숫자 |
 | 400 | `REGION_REQUIRED` | 지역 미선택 |
+| 400 | `REQUIRED_TERMS_NOT_AGREED` | 첫 정보 설정에서 만 14세 이상 확인·이용약관·개인정보 동의 중 하나라도 `true`가 아님 [BE 추가] |
 | 400 | `REGION_INVALID` | 존재하지 않거나 비활성·상위 그룹 단계라 신규 선택할 수 없는 여행권역 |
 | 404 | `REGION_NOT_FOUND` | 기존 데이터가 참조한 지역을 조회할 수 없음 |
 | 429 | `REGION_CHANGE_TOO_SOON` | 지역은 30일에 한 번 |

@@ -42,7 +42,7 @@ class GuestSetupFlowTest {
 
         mockMvc.perform(withCsrf(post("/api/me/setup").session(session))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"nickname\":\"바다보는유빈\",\"regionId\":\"" + zoneId + "\",\"marketing\":true}"))
+                        .content("{\"nickname\":\"바다보는유빈\",\"regionId\":\"" + zoneId + "\",\"ageOver14\":true,\"serviceTerms\":true,\"privacyPolicy\":true,\"marketing\":true}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.loggedIn").value(true))
                 .andExpect(jsonPath("$.setupDone").value(true))
@@ -66,7 +66,7 @@ class GuestSetupFlowTest {
     @Test
     void secondSetupIsRejected() throws Exception {
         MockHttpSession session = login("setup-twice");
-        String body = "{\"nickname\":\"두번유빈\",\"regionId\":\"" + guestFixture.travelZoneId() + "\",\"marketing\":false}";
+        String body = "{\"nickname\":\"두번유빈\",\"regionId\":\"" + guestFixture.travelZoneId() + "\",\"ageOver14\":true,\"serviceTerms\":true,\"privacyPolicy\":true,\"marketing\":false}";
         mockMvc.perform(withCsrf(post("/api/me/setup").session(session))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk());
@@ -91,6 +91,24 @@ class GuestSetupFlowTest {
 
         mockMvc.perform(get("/api/me").session(session))
                 .andExpect(jsonPath("$.setupDone").value(false));
+    }
+
+    @Test
+    void missingRequiredTermsAreRejected() throws Exception {
+        MockHttpSession session = login("setup-terms");
+        String zone = "\"regionId\":\"" + guestFixture.travelZoneId() + "\"";
+
+        expectError(session, "{\"nickname\":\"약관유빈\"," + zone + ",\"marketing\":true}",
+                400, "REQUIRED_TERMS_NOT_AGREED");
+        expectError(session, "{\"nickname\":\"약관유빈\"," + zone
+                + ",\"ageOver14\":true,\"serviceTerms\":true,\"privacyPolicy\":false}", 400, "REQUIRED_TERMS_NOT_AGREED");
+        expectError(session, "{\"nickname\":\"약관유빈\"," + zone
+                + ",\"ageOver14\":false,\"serviceTerms\":true,\"privacyPolicy\":true}", 400, "REQUIRED_TERMS_NOT_AGREED");
+
+        mockMvc.perform(get("/api/me").session(session))
+                .andExpect(jsonPath("$.setupDone").value(false));
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from guest_profiles where nickname = '약관유빈'", Integer.class)).isZero();
     }
 
     @Test

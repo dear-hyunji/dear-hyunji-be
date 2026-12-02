@@ -52,6 +52,7 @@ public class GuestSetupService {
         long regionId = parseRegionId(request.regionId());
         // 지역 검증은 Region Owner(홍정현) Port로: 없거나 비활성·상위 그룹이면 400 REGION_INVALID.
         RegionSnapshot region = regionReader.getSelectableRegion(regionId);
+        requireMandatoryTerms(request);
         boolean marketing = Boolean.TRUE.equals(request.marketing());
 
         // 이미 설정했으면 409. 먼저 조회로 막고,
@@ -73,7 +74,17 @@ public class GuestSetupService {
         return profile.getId();
     }
 
-    // 필수 약관은 항상, 마케팅은 동의했을 때만 이력 저장.
+    // 동의 이력은 법적 증빙: 서버가 대신 true로 채우면 안 된다.
+    private static void requireMandatoryTerms(SetupRequest request) {
+        boolean allAgreed = Boolean.TRUE.equals(request.ageOver14())
+                && Boolean.TRUE.equals(request.serviceTerms())
+                && Boolean.TRUE.equals(request.privacyPolicy());
+        if (!allAgreed) {
+            throw new ApiException(GuestProfileErrorCode.REQUIRED_TERMS_NOT_AGREED);
+        }
+    }
+
+    // 필수 약관은 위에서 확인됨, 마케팅은 동의했을 때만 이력 저장.
     private static List<TermsAgreement> agreements(long accountId, boolean marketing, LocalDateTime now) {
         List<TermsAgreement> agreements = new ArrayList<>();
         for (TermsType type : TermsType.values()) {
