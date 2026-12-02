@@ -1,8 +1,25 @@
 # Dear Hyunji Backend
 
+여행자가 의뢰서를 올리면 현지인이 일정을 제안하고, 여행자는 궁금한 칸부터 도장으로 열어봅니다.
+
 Dear Hyunji의 Guest·Planner 프론트가 함께 사용하는 단일 Spring Boot 백엔드입니다.
 
-현재 저장소는 두 명의 백엔드 개발자가 기능 작업을 시작하기 위한 **초기 기준선**까지만 포함합니다. 도메인 엔티티, 업무 API, OAuth 공급자 연동, 스키마 마이그레이션은 아직 구현하지 않았습니다.
+## 구현 현황
+
+개발 순서는 의뢰서 → 제안 → 열람입니다.
+
+| 상태 | 기능 | 비고 |
+|---|---|---|
+| 완료 | Google·Naver OAuth 로그인, 로그아웃 | `GET /oauth2/authorization/{provider}`, `POST /api/auth/logout` |
+| 완료 | Mock 로그인 (`local`·`test` 전용) | `POST /api/auth/{provider}/mock-login` → 204 |
+| 완료 | 로그인 상태·CSRF 토큰 | `GET /api/me`, `GET /api/csrf` |
+| 완료 | 지역 조회 | `GET /api/regions` |
+| 완료 | Swagger·OpenAPI 문서 | `local`·`test` 전용 |
+| 완료 | Security 401·403·CSRF 오류 JSON 응답 | [errors.md](docs/errors.md) |
+| 완료 | 여행자 최초 정보 설정·약관 동의 이력 | `POST /api/me/setup` |
+| 완료 | 지갑 원장 (적립·차감·취소, 동시 차감 잠금) | 서비스 계층만, API는 결제·열람에서 연결 |
+| 다음 | 여행 의뢰서 작성 (여행 구역 최대 3개, 구역별 날짜) | F-REQ-01 |
+| 예정 | 제안 작성·조회, 칸 열람(도장 차감) | 의뢰서 이후 |
 
 ## 기술 기준선
 
@@ -53,8 +70,8 @@ Swagger UI에서 `POST`·`PUT`·`PATCH`·`DELETE` 요청을 시험하려면 먼�
 
 `.env`는 Docker Compose가 읽습니다. Spring 실행 환경을 바꾸려면 IDE 또는 셸에 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`를 설정하세요. 기본값은 `.env.example`과 일치합니다.
 
-현재는 기능 API가 없으며, `SecurityConfig`가 `/error` 이외의 요청을 기본 거부합니다. 인증 기능을 구현할 때 공개 경로와 인증 경로를 계약에 맞춰 명시적으로 열어야 합니다.
-Security Filter에서 발생하는 401·403·CSRF 오류의 JSON 매핑도 인증 기능 작업에서 `errors.md` 계약에 맞춰 추가합니다.
+`SecurityConfig`는 명시적으로 연 공개 경로 외의 `/api/**` 요청에 로그인을 요구하고, 그 밖의 주소는 거부합니다. 새 API를 추가할 때 공개 여부를 계약에 맞춰 함께 정합니다.
+로그인 후에는 `GET /api/csrf`를 다시 호출해 새 `XSRF-TOKEN`을 받은 뒤 `GET /api/me`로 로그인 상태를 확인합니다.
 
 ## 테스트
 
@@ -78,6 +95,11 @@ Security Filter에서 발생하는 401·403·CSRF 오류의 JSON 매핑도 인�
 | `SESSION_TIMEOUT` | `30m` | 세션 미사용 만료 시간 |
 | `SESSION_COOKIE_SECURE` | `false` | HTTPS 운영 환경에서는 반드시 `true` |
 | `MYSQL_PORT` | `3307` | Compose 호스트 포트. 로컬 MySQL의 기본 3306과 충돌하지 않도록 분리 |
+| `GOOGLE_CLIENT_ID` | (`local` 프로필 더미값) | Google OAuth 클라이언트 ID |
+| `GOOGLE_CLIENT_SECRET` | (`local` 프로필 더미값) | Google OAuth 클라이언트 비밀값 |
+| `NAVER_CLIENT_ID` | (`local` 프로필 더미값) | Naver OAuth 클라이언트 ID |
+| `NAVER_CLIENT_SECRET` | (`local` 프로필 더미값) | Naver OAuth 클라이언트 비밀값 |
+| `AUTH_ALLOWED_REDIRECT_ORIGINS` | `http://localhost:5173,http://localhost:5174` | 로그인 성공 후 이동을 허용하는 프론트 주소 |
 
 실제 비밀값이 든 `.env`와 비밀 프로필은 커밋하지 않습니다.
 
@@ -108,7 +130,7 @@ src/main/java/com/dearhyunji/
 VyyyyMMddHHmmss__english_snake_case_description.sql
 ```
 
-이미 공유되거나 병합된 마이그레이션은 수정하지 않고 새 파일로 보정합니다. 이번 기준선에는 도메인 정책이 확정되지 않았으므로 빈 기준 스키마나 업무 테이블을 만들지 않았습니다.
+이미 공유되거나 병합된 마이그레이션은 수정하지 않고 새 파일로 보정합니다.
 
 ## 프론트 연동 전 확인할 사항
 
