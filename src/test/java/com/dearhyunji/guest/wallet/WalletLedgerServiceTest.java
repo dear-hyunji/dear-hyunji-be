@@ -105,7 +105,7 @@ class WalletLedgerServiceTest {
     }
 
     @Test
-    void hundredConcurrentSpendsNeverDoubleDeduct() throws Exception {
+    void hundredConcurrentSpendsNeverOverspend() throws Exception {
         long guest = guestFixture.guestProfile("wallet-race");
         walletLedgerService.credit(guest, LedgerKind.CHARGE, 40, 1005L);
         walletLedgerService.credit(guest, LedgerKind.BONUS, 10, 1005L);
