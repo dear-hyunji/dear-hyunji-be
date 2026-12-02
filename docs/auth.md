@@ -29,7 +29,7 @@
 - 로그인 실패는 같은 origin의 `/login?error={code}`로 이동합니다. state가 없거나 맞지 않으면 `OAUTH_STATE_INVALID`, 그 밖의 실패는 `OAUTH_LOGIN_FAILED`입니다.
 - 제공자 계정 ID는 Google `sub`, Naver `response.id`만 사용하고 이메일·이름·프로필 사진은 저장하지 않습니다.
 - 로그인 사용자 권한은 `ROLE_USER` 하나입니다. Guest·Planner 구분은 권한이 아니라 각 프로필 존재 여부로 판단하며 관리자 권한은 MVP에 없습니다.
-- 로컬·테스트 프로필에서만 `POST /api/auth/{provider}/mock-login`을 열고 운영에서는 404로 처리합니다. `?user=`로 테스트 사용자를 나눌 수 있으며 기본값은 `mock-user`입니다. CSRF 헤더가 필요합니다.
+- 로컬·테스트 프로필에서만 `POST /api/auth/{provider}/mock-login`을 열고 운영에서는 404로 처리합니다. `?user=`로 테스트 사용자를 나눌 수 있으며 기본값은 `mock-user`입니다. CSRF 헤더가 필요합니다. 응답은 `204 No Content`이며 프로필을 반환하지 않습니다. 실제 OAuth 로그인처럼 CSRF 토큰을 비우므로, 프론트는 로그인 직후 `GET /api/csrf`를 다시 호출한 뒤 Guest는 `GET /api/me`, Planner는 `GET /api/planner/me`로 프로필을 조회합니다.
 - 로그아웃은 `POST /api/auth/logout`으로 세션과 쿠키를 무효화합니다.
 
 ## 쿠키와 세션

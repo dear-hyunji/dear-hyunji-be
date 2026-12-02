@@ -3,6 +3,8 @@ package com.dearhyunji.auth.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -40,16 +42,17 @@ class AuthFlowTest {
     @Test
     void mockLoginThenMeThenLogout() throws Exception {
         MvcResult login = mockMvc.perform(withCsrf(post("/api/auth/google/mock-login").param("user", "flow")))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.loggedIn").value(true))
-                .andExpect(jsonPath("$.setupDone").value(false))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""))
+                .andExpect(cookie().maxAge("XSRF-TOKEN", 0))
                 .andReturn();
         MockHttpSession session = (MockHttpSession) login.getRequest().getSession(false);
         assertThat(session).isNotNull();
 
         mockMvc.perform(get("/api/me").session(session))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.loggedIn").value(true));
+                .andExpect(jsonPath("$.loggedIn").value(true))
+                .andExpect(jsonPath("$.setupDone").value(false));
 
         mockMvc.perform(withCsrf(post("/api/auth/logout").session(session)))
                 .andExpect(status().isNoContent());

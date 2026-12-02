@@ -4,12 +4,15 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextHolderStrategy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,8 +24,6 @@ import com.dearhyunji.auth.security.LoginUser;
 import com.dearhyunji.auth.service.AccountLinkService;
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.CommonErrorCode;
-import com.dearhyunji.guest.profile.dto.MeResponse;
-import com.dearhyunji.guest.profile.service.MeQueryService;
 
 @Profile({"local", "test"})
 @RestController
@@ -32,18 +33,17 @@ public class MockLoginController {
     private static final String DEFAULT_MOCK_USER = "mock-user";
 
     private final AccountLinkService accountLinkService;
-    private final MeQueryService meQueryService;
     private final SecurityContextRepository securityContextRepository = new HttpSessionSecurityContextRepository();
+    private final CsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
     private final SecurityContextHolderStrategy securityContextHolderStrategy =
             SecurityContextHolder.getContextHolderStrategy();
 
-    public MockLoginController(AccountLinkService accountLinkService, MeQueryService meQueryService) {
+    public MockLoginController(AccountLinkService accountLinkService) {
         this.accountLinkService = accountLinkService;
-        this.meQueryService = meQueryService;
     }
 
     @PostMapping("/{provider}/mock-login")
-    MeResponse mockLogin(@PathVariable String provider,
+    ResponseEntity<Void> mockLogin(@PathVariable String provider,
             @RequestParam(name = "user", defaultValue = DEFAULT_MOCK_USER) String user,
             HttpServletRequest request, HttpServletResponse response) {
         AuthProvider authProvider = AuthProvider.fromRegistrationId(provider)
@@ -59,6 +59,7 @@ public class MockLoginController {
                 loginUser, null, loginUser.getAuthorities()));
         securityContextHolderStrategy.setContext(context);
         securityContextRepository.saveContext(context, request, response);
-        return meQueryService.me(accountId);
+        csrfTokenRepository.saveToken(null, request, response);
+        return ResponseEntity.noContent().build();
     }
 }
