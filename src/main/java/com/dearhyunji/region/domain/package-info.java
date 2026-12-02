@@ -1,4 +1,4 @@
 /**
- * Province and district reference concepts.
+ * Service-owned travel region concepts.
  */
 package com.dearhyunji.region.domain;

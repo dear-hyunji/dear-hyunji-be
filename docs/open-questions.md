@@ -1,6 +1,6 @@
 # 미결정 사항
 
-2026-12-01 기준으로 초기 세팅에서 발견한 MVP 차단 정책은 모두 확정했습니다.
+2026-12-01 기준으로 초기 세팅과 Region 구현 준비 과정에서 발견한 MVP 차단 정책은 모두 확정했습니다.
 
 - 역할·도메인 소유권과 작업 범위: `decisions/0002-team-ownership-and-work-scope.md`
 - 공통 인프라 Owner와 초기 정책 10건: `decisions/0003-common-infrastructure-and-foundational-policies.md`
@@ -8,6 +8,8 @@
 ## 현재 활성 미결정
 
 없음.
+
+Region은 공식 시·군·구가 아닌 서비스 여행권역과 ID 기반 선택 계약을 사용하며 `decisions/0004-service-travel-region-policy.md`에 확정했습니다.
 
 PREMIUM 9,900원은 확정된 **MVP 시연용 seed 값**입니다. 실제 PG 결제 가격은 MVP 범위에 포함하지 않으며, 실결제 연동 PR 전에 팀 승인과 새 ADR이 필요합니다.
 

@@ -63,7 +63,7 @@ Guest 로그인 및 최초 설정
 | Auth/Account | OAuth 공급자 계정, 로그인 세션, 로그아웃 |
 | GuestProfile | 닉네임, 거주 지역, 최초 설정 여부 |
 | PlannerProfile | 활동 지역, 지역 점수, 평점, 온보딩 여부 |
-| Region | 시·도와 시·군·구 기준 지역 데이터 |
+| Region | 플래너 피드와 여행 요청을 연결하는 서비스용 여행권역 기준정보 |
 | TripRequest | 여행 기간, 인원, 예산, 목적, 제외 교통수단, 요청 상태 |
 | Proposal | 여행 요청에 대한 플래너 제안, 일차, 장소 슬롯, 블라인드 가격 |
 | PlaceLibrary | 플래너가 저장한 카카오 장소, 메모, 휴무일, 폐업 의심 상태 |
@@ -205,7 +205,8 @@ Review → Proposal, Unlock
 | `getProposalBasePrice(proposalId, slotId?)` | 홍정현 / Proposal | 조석래 / Unlock | 원래 전체·슬롯 가격만 반환. Unlock의 `quoteUnlock`이 전체 열기 금액을 `max(0, fullPriceOriginal - 기존 개별 열람 slot priceSnapshot의 중복 없는 합계)`로 계산 |
 | `getUnlockedSlotIds(guestProfileId, proposalId)` | 조석래 / Unlock | 홍정현 / Proposal | 열람된 slot ID를 일괄 반환; 반복 호출 금지 |
 | `getLocalScores(plannerIds)` | 조석래 / Review | 홍정현 / Proposal | planner별 `score`, `ratingCount`를 배치 반환 |
-| `getRegion(regionId)` | 홍정현 / Region | 조석래 / GuestProfile·TripRequest | 지역 `code`, `name`, `parent` 반환 |
+| `getRegion(regionId)` | 홍정현 / Region | 조석래 / GuestProfile·TripRequest | 비활성 지역을 포함한 기존 데이터 표시용 snapshot. `id`, `code`, `name`, `type`, `parentId`, `parentCode`, `parentName`, `active` 반환 |
+| `getSelectableRegion(regionId)` | 홍정현 / Region | 조석래 / GuestProfile·TripRequest, 홍정현 / PlannerProfile | 신규 등록·변경용. 활성 `TRAVEL_ZONE`과 활성 상위 `REGION_GROUP`을 검증하고 같은 snapshot 반환. 실패 시 400 `REGION_INVALID` |
 | `getSettlementSourceEntries(plannerId, settlementDate, cursor, size)` | 조석래 / Unlock | 홍정현 / Settlement | Asia/Seoul 일자 기준 `SettlementSourcePage(items, nextCursor)` 반환. 각 원천은 `sourceEntryId`, `unlockId`, `occurredAt`, `paidSpent`, `bonusSpent`, `grossRevenueWon`, `planAtUnlock`, `feeRateBps`, `entryType`, `reversalOfSourceEntryId` 포함. `grossRevenueWon=(paidSpent+bonusSpent)×100`; 보너스도 플래너 매출에 포함. UNLOCK은 양수, REVERSAL은 음수 |
 
 - Settlement는 Unlock Entity·Repository나 일반 WalletLedger를 직접 참조하지 않고 위 정산 전용 Port만 사용합니다.

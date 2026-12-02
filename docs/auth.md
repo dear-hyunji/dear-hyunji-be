@@ -50,6 +50,14 @@
 
 `GET /api/csrf`의 응답은 `204 No Content`이며 token은 쿠키로 전달합니다. 서버는 Spring Security의 SPA CSRF 처리(`csrf.spa()`)를 사용하므로 프론트는 쿠키 값을 그대로 `X-XSRF-TOKEN` 헤더에 넣으면 됩니다.
 
+## CORS
+
+- 로컬에서는 Guest `http://localhost:5173`, Planner `http://localhost:5174`만 허용합니다.
+- 운영 허용 Origin은 `CORS_ALLOWED_ORIGINS` 환경 변수에 쉼표로 구분하여 주입하며 코드에 운영 주소를 고정하지 않습니다.
+- 쿠키 세션을 사용하므로 credentials를 허용하고 wildcard Origin은 사용하지 않습니다.
+- 허용 메서드는 `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`입니다.
+- 허용 요청 헤더는 `Content-Type`, `X-XSRF-TOKEN`, `Idempotency-Key`입니다.
+
 ## 보안 실패 응답
 
 Security 필터에서 막힌 요청도 공통 `ErrorResponse` JSON(`{code, message}`)으로 응답하며 로그인 페이지로 리다이렉트하지 않습니다.

@@ -29,8 +29,8 @@
 | POST | `/api/me/setup` | `setup` | `Me` |  |
 | PATCH | `/api/me/nickname` | `changeNickname` | `Me` |  |
 | PATCH | `/api/me/region` | `changeRegion` | `Me` |  |
-| GET | `/api/regions` | `regions` | `Record<string, string[]>` |  |
-| GET | `/api/trip-requests?sido={sido}&sigungu={sigungu}&sort={views,latest}&cursor={cursor?}&limit={1..100}` | `feed` | `CursorPage<TripRequestCard>` |  |
+| GET | `/api/regions` | `regions` | `RegionGroup[]` | 인증 불필요 |
+| GET | `/api/trip-requests?regionId={regionId}&sort={views,latest}&cursor={cursor?}&limit={1..100}` | `feed` | `CursorPage<TripRequestCard>` |  |
 | POST | `/api/trip-requests/clarify` | `clarify` | `ClarifyQuestion[]` |  |
 | POST | `/api/trip-requests` | `createRequest` | `{ id: string }` |  |
 | GET | `/api/me/trip-requests` | `myRequests` | `MyTripRequest[]` |  |
@@ -60,7 +60,7 @@
 | POST | `/api/auth/logout` | `logout` | `void` |  |
 | POST | `/api/planner/me/onboarding` | `onboard` | `PlannerMe` |  |
 | PATCH | `/api/planner/me/region` | `changeRegion` | `PlannerMe` |  |
-| GET | `/api/regions` | `regions` | `Record<string, string[]>` |  |
+| GET | `/api/regions` | `regions` | `RegionGroup[]` | 인증 불필요 |
 | GET | `/api/planner/me/feed?sort={sort}&hideProposed={hideProposed}&cursor={cursor?}&limit={1..100}` | `feed` | `FeedSummary` |  |
 | GET | `/api/planner/me/library-places?category={category}` | `library` | `LibraryPlace[]` |  |
 | GET | `/api/places/search?q=${encodeURIComponent(q)}` | `searchMap` | `MapPlace[]` |  |

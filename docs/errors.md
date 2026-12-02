@@ -29,6 +29,8 @@
 | 400 | `OAUTH_STATE_INVALID` | OAuth state 검증 실패 [BE 추가] |
 | 400 | `INVALID_NICKNAME` | 닉네임 2~12자, 한글·영문·숫자 |
 | 400 | `REGION_REQUIRED` | 지역 미선택 |
+| 400 | `REGION_INVALID` | 존재하지 않거나 비활성·상위 그룹 단계라 신규 선택할 수 없는 여행권역 |
+| 404 | `REGION_NOT_FOUND` | 기존 데이터가 참조한 지역을 조회할 수 없음 |
 | 429 | `REGION_CHANGE_TOO_SOON` | 지역은 30일에 한 번 |
 | 409 | `TRIAL_ALREADY_USED` | 무료 체험은 계정(해시)당 1회 |
 
