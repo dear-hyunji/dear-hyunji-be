@@ -30,3 +30,9 @@ server:
         secure: ${SESSION_COOKIE_SECURE:true}
         same-site: lax
         path: /
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

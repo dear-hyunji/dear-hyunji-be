@@ -37,6 +37,20 @@ chmod +x gradlew
 ./gradlew bootRun
 ```
 
+## API 문서
+
+로컬 애플리케이션 실행 후 다음 주소에서 API 계약을 확인하고 직접 호출할 수 있습니다.
+
+- Swagger UI: `http://localhost:8080/swagger-ui.html`
+- OpenAPI JSON: `http://localhost:8080/v3/api-docs`
+- Common API JSON: `http://localhost:8080/v3/api-docs/common`
+- Guest API JSON: `http://localhost:8080/v3/api-docs/guest`
+- Planner API JSON: `http://localhost:8080/v3/api-docs/planner`
+
+Swagger UI 상단 문서 선택 메뉴에서 `common`, `guest`, `planner`를 전환할 수 있습니다. 표준 `XSRF-TOKEN` 쿠키와 `X-XSRF-TOKEN` 헤더를 사용하도록 설정되어 있으며, 로그인 세션이 필요한 API는 같은 브라우저의 `JSESSIONID` 쿠키를 사용합니다. OpenAPI 문서와 Swagger UI는 `local`·`test`에서만 활성화하고 `prod`에서는 비활성화합니다.
+
+Swagger UI에서 `POST`·`PUT`·`PATCH`·`DELETE` 요청을 시험하려면 먼저 `common` 문서의 `GET /api/csrf`를 한 번 실행해 `XSRF-TOKEN` 쿠키를 발급받으세요.
+
 `.env`는 Docker Compose가 읽습니다. Spring 실행 환경을 바꾸려면 IDE 또는 셸에 `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`를 설정하세요. 기본값은 `.env.example`과 일치합니다.
 
 현재는 기능 API가 없으며, `SecurityConfig`가 `/error` 이외의 요청을 기본 거부합니다. 인증 기능을 구현할 때 공개 경로와 인증 경로를 계약에 맞춰 명시적으로 열어야 합니다.

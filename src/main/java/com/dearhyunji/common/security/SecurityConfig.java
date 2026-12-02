@@ -21,6 +21,10 @@ public class SecurityConfig {
         http.authorizeHttpRequests(
             authorize -> authorize
                 .requestMatchers("/error").permitAll()
+                .requestMatchers(
+                        "/v3/api-docs/**",
+                        "/swagger-ui.html",
+                        "/swagger-ui/**").permitAll()
                 // 공개 GET 주소 4개
                 .requestMatchers(HttpMethod.GET,
                                 "/api/csrf",
