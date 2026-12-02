@@ -4,7 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.context.annotation.Profile;
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.dearhyunji.auth.domain.AuthProvider;
@@ -42,8 +43,11 @@ public class MockLoginController {
         this.accountLinkService = accountLinkService;
     }
 
+    // 문제: ResponseEntity.noContent()는 실행 중에만 204, springdoc이 못 읽어서 Swagger엔 200으로 표시됐다.
+    // 수정: void + @ResponseStatus(NO_CONTENT)로 204를 선언, 실제 응답과 문서가 같은 값을 본다.
     @PostMapping("/{provider}/mock-login")
-    ResponseEntity<Void> mockLogin(@PathVariable String provider,
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void mockLogin(@PathVariable String provider,
             @RequestParam(name = "user", defaultValue = DEFAULT_MOCK_USER) String user,
             HttpServletRequest request, HttpServletResponse response) {
         AuthProvider authProvider = AuthProvider.fromRegistrationId(provider)
@@ -59,7 +63,7 @@ public class MockLoginController {
                 loginUser, null, loginUser.getAuthorities()));
         securityContextHolderStrategy.setContext(context);
         securityContextRepository.saveContext(context, request, response);
+        // 실제 OAuth 로그인처럼 CSRF 토큰 비우기: 로그인 후 GET /api/csrf 재호출 필요.
         csrfTokenRepository.saveToken(null, request, response);
-        return ResponseEntity.noContent().build();
     }
 }

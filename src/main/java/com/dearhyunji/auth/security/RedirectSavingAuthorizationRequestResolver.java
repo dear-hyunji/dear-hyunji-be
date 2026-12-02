@@ -8,6 +8,8 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequest
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 
+// 로그인 시작(/oauth2/authorization/{provider}?redirect=...) 때 돌아갈 주소를 세션에 저장.
+// 제공자 갔다 오면 쿼리가 사라지니까 미리 저장해 둔다.
 public class RedirectSavingAuthorizationRequestResolver implements OAuth2AuthorizationRequestResolver {
 
     static final String REDIRECT_PARAMETER = "redirect";
@@ -36,12 +38,14 @@ public class RedirectSavingAuthorizationRequestResolver implements OAuth2Authori
     private OAuth2AuthorizationRequest saveRedirect(HttpServletRequest request,
             OAuth2AuthorizationRequest authorizationRequest) {
         if (authorizationRequest != null) {
+            // 저장 전에 한 번 검증: 허용 안 된 주소면 기본 주소로 바꿔서 저장.
             String target = redirectPolicy.resolve(request.getParameter(REDIRECT_PARAMETER));
             request.getSession().setAttribute(REDIRECT_SESSION_ATTRIBUTE, target);
         }
         return authorizationRequest;
     }
 
+    // 꺼내면서 지운다(한 번만 사용). 꺼낼 때도 다시 검증.
     static String popSavedRedirect(HttpServletRequest request, LoginRedirectPolicy redirectPolicy) {
         var session = request.getSession(false);
         if (session == null) {

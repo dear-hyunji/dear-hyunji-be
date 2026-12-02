@@ -39,8 +39,11 @@ public class SecurityConfig {
                         "/v3/api-docs/**",
                         "/swagger-ui.html",
                         "/swagger-ui/**").permitAll()
+                // 소셜 로그인 시작 주소와 제공자가 돌려보내는 callback 주소는 로그인 전이니까 공개
                 .requestMatchers("/oauth2/authorization/*", "/login/oauth2/code/*").permitAll()
+                // 비로그인도 loggedIn: false를 받아야 해서 공개
                 .requestMatchers(HttpMethod.GET, "/api/me").permitAll()
+                // mock 로그인(local·test 프로필에만 컨트롤러 있음, 운영은 404)
                 .requestMatchers(HttpMethod.POST, "/api/auth/*/mock-login").permitAll()
                 // 공개 GET 주소 4개
                 .requestMatchers(HttpMethod.GET,
@@ -71,6 +74,8 @@ public class SecurityConfig {
                 session -> session
                     .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
             )
+            // 구글·네이버 로그인 연결
+            // 시작할 때 돌아갈 주소 저장 → 사용자 정보로 Account 연결 → 성공·실패 시 프론트로 redirect
             .oauth2Login(
                 oauth2 -> oauth2
                     .authorizationEndpoint(
@@ -81,6 +86,7 @@ public class SecurityConfig {
                     .successHandler(oauthLoginSuccessHandler)
                     .failureHandler(oauthLoginFailureHandler)
             )
+            // 로그아웃: 세션 끊고 JSESSIONID 삭제, 화면 이동은 프론트가 하니까 204만
             .logout(
                 logout -> logout
                     .logoutUrl("/api/auth/logout")

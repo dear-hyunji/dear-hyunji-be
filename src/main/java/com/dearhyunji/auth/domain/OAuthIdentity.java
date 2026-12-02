@@ -15,6 +15,8 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
+// 어떤 제공자의 어떤 계정이 우리 Account인지 연결하는 행.
+// 이메일이 아니라 (provider, provider_id)로 구분 → 이메일 같아도 자동 병합 안 함.
 @Entity
 @Table(
         name = "oauth_identities",
@@ -51,6 +53,7 @@ public class OAuthIdentity {
         this.createdAt = now;
     }
 
+    // 첫 로그인 때 한 번 만들고, 이후엔 바뀌지 않는다(updatable = false).
     public static OAuthIdentity link(Account account, AuthProvider provider, String providerId, LocalDateTime now) {
         return new OAuthIdentity(account, provider, providerId, now);
     }

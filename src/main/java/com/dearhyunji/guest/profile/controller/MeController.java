@@ -19,6 +19,7 @@ public class MeController {
         this.meQueryService = meQueryService;
     }
 
+    // 비로그인도 401 아니고 200 { loggedIn: false } → 유빈이는 로그인 없이 둘러볼 수 있어서.
     @GetMapping
     MeResponse me(@AuthenticationPrincipal LoginUser loginUser) {
         return meQueryService.me(loginUser == null ? null : loginUser.accountId());

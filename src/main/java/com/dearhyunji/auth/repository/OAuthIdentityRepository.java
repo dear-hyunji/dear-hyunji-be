@@ -11,6 +11,7 @@ import com.dearhyunji.auth.domain.OAuthIdentity;
 
 public interface OAuthIdentityRepository extends JpaRepository<OAuthIdentity, Long> {
 
+    // 로그인마다 부르니까 엔티티 대신 account_id만 바로 꺼낸다.
     @Query("""
             select i.account.id
             from OAuthIdentity i

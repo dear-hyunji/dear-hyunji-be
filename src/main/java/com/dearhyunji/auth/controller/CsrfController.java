@@ -9,10 +9,11 @@
 
 package com.dearhyunji.auth.controller;
 
-import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -20,12 +21,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/csrf")
 public class CsrfController {
 
+    // 문제: ResponseEntity.noContent()는 실행 중에만 204, springdoc이 못 읽어서 Swagger엔 200으로 표시됐다.
+    // 수정: void + @ResponseStatus(NO_CONTENT)로 204를 선언, 실제 응답과 문서가 같은 값을 본다.
     @GetMapping
-    ResponseEntity<Void> csrf(CsrfToken csrfToken) {
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void csrf(CsrfToken csrfToken) {
 
         // 토큰 1회 읽기: XSRF-TOKEN 쿠키 발급, 응답에 담긴다.
         csrfToken.getToken();
-        // 204 No Content
-        return ResponseEntity.noContent().build();
     }
 }

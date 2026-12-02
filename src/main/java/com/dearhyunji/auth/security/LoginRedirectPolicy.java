@@ -9,6 +9,7 @@ import java.util.Objects;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Component;
 
+// 로그인 후 이동 주소 검증. 아무 주소로나 보내면 피싱 사이트로 넘기는 오픈 리다이렉트가 된다.
 @Component
 @EnableConfigurationProperties(LoginRedirectProperties.class)
 public class LoginRedirectPolicy {
@@ -26,6 +27,7 @@ public class LoginRedirectPolicy {
                 .toList();
     }
 
+    // 허용 목록 첫 번째 = 기본 이동 주소(현지에게 5173).
     public String defaultTarget() {
         return allowedOrigins.getFirst() + "/";
     }
@@ -35,16 +37,19 @@ public class LoginRedirectPolicy {
             return defaultTarget();
         }
         URI uri = parse(requested);
+        // user@host, #fragment는 주소를 속이는 데 쓰이니 거부.
         if (uri == null || uri.getRawUserInfo() != null || uri.getRawFragment() != null) {
             return defaultTarget();
         }
         String origin = origin(uri);
+        // scheme·host·port가 허용 목록과 정확히 같을 때만 통과.
         if (origin == null || !allowedOrigins.contains(origin)) {
             return defaultTarget();
         }
         return uri.toString();
     }
 
+    // 실패도 JSON이 아니라 같은 프론트의 /login?error=코드 로 보낸다.
     public String loginErrorTarget(String target, String errorCode) {
         URI uri = Objects.requireNonNull(parse(target));
         return origin(uri) + "/login?error=" + errorCode;
@@ -62,6 +67,7 @@ public class LoginRedirectPolicy {
             return null;
         }
         String normalizedScheme = scheme.toLowerCase(Locale.ROOT);
+        // javascript: 같은 주소 차단.
         if (!normalizedScheme.equals("http") && !normalizedScheme.equals("https")) {
             return null;
         }
