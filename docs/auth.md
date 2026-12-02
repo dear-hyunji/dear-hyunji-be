@@ -25,7 +25,11 @@
 - 로컬 OAuth provider의 canonical callback은 `http://localhost:8080/login/oauth2/code/{provider}`입니다.
 - 성공 후 목적지는 세션/state에 저장하고 Guest `5173`, Planner `5174`의 서버 허용 목록에 있는 경로로만 이동합니다.
 - 운영 callback과 프론트 origin은 환경 설정으로 분리하고 동일한 allowlist 검증을 적용합니다.
-- 로컬·테스트 프로필에서만 `POST /api/auth/{provider}/mock-login`을 열고 운영에서는 404로 처리합니다.
+- `redirect`는 절대 URL이어야 하며 scheme·host·port가 `app.auth.allowed-redirect-origins`(`AUTH_ALLOWED_REDIRECT_ORIGINS`)와 같을 때만 그대로 씁니다. userinfo·fragment가 있거나 허용 목록 밖이면 첫 번째 origin의 `/`로 이동합니다.
+- 로그인 실패는 같은 origin의 `/login?error={code}`로 이동합니다. state가 없거나 맞지 않으면 `OAUTH_STATE_INVALID`, 그 밖의 실패는 `OAUTH_LOGIN_FAILED`입니다.
+- 제공자 계정 ID는 Google `sub`, Naver `response.id`만 사용하고 이메일·이름·프로필 사진은 저장하지 않습니다.
+- 로그인 사용자 권한은 `ROLE_USER` 하나입니다. Guest·Planner 구분은 권한이 아니라 각 프로필 존재 여부로 판단하며 관리자 권한은 MVP에 없습니다.
+- 로컬·테스트 프로필에서만 `POST /api/auth/{provider}/mock-login`을 열고 운영에서는 404로 처리합니다. `?user=`로 테스트 사용자를 나눌 수 있으며 기본값은 `mock-user`입니다. CSRF 헤더가 필요합니다.
 - 로그아웃은 `POST /api/auth/logout`으로 세션과 쿠키를 무효화합니다.
 
 ## 쿠키와 세션
@@ -68,19 +72,21 @@ Security 필터에서 막힌 요청도 공통 `ErrorResponse` JSON(`{code, messa
 | CSRF token 없음·불일치 | 403 | `CSRF_INVALID` |
 | 그 밖의 권한 없음 | 403 | `FORBIDDEN` |
 
-`/api/**`가 아닌 경로는 `/error`, OAuth 경로를 제외하고 모두 거부합니다. OAuth 경로는 소셜 로그인(F-MEM-01) PR에서, `/api/planner/me/**` 온보딩 조건은 Planner 온보딩 PR에서 추가합니다.
+`/api/**`가 아닌 경로는 `/error`, OAuth 경로를 제외하고 모두 거부합니다. Spring 기본 로그인 페이지(`/login`)는 제공하지 않습니다. `/api/planner/me/**` 온보딩 조건은 Planner 온보딩 PR에서 추가합니다.
 
 ## 권한
 
 | 주소 | 필요한 것 |
 |---|---|
-| `GET /api/csrf`, `GET /api/trip-requests`, `GET /api/regions`, `GET /api/charge-packages` | 없음 |
+| `GET /api/csrf`, `GET /api/me`, `GET /api/trip-requests`, `GET /api/regions`, `GET /api/charge-packages` | 없음 |
+| `/oauth2/authorization/{provider}`, `/login/oauth2/code/{provider}`, `POST /api/auth/{provider}/mock-login`(local·test) | 없음 |
 | `GET /api/planner/me`, `POST /api/planner/me/onboarding` | 로그인 |
 | 그 밖의 `/api/planner/me/**` | 로그인 + Planner 온보딩 완료 |
 | 그 밖의 `/api/**` | 로그인 |
 | `GET /api/proposals/{id}` | 의뢰서 주인 또는 제안서 작성자, 항상 가린 버전 |
 | `GET /api/proposals/{id}/slots/{slotId}/content` | 원장에 해당 칸의 열람 기록 존재 |
 
+- 비로그인 `GET /api/me`는 401이 아니라 `200 { loggedIn: false, … }`를 반환합니다(Guest는 로그인 없이 둘러보기 가능).
 - 미온보딩 Planner의 `GET /api/planner/me`는 `onboarded: false`를 반환합니다.
 - 모든 Planner 소유 데이터 쿼리에 `planner_id = 로그인 사용자` 조건을 포함합니다.
 - 계정 하나가 GuestProfile과 PlannerProfile을 각각 가질 수 있으며 두 프로필을 합치지 않습니다.

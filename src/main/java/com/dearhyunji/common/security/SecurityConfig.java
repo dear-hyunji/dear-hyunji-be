@@ -3,11 +3,20 @@ package com.dearhyunji.common.security;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
+
+import com.dearhyunji.auth.security.AccountOAuth2UserService;
+import com.dearhyunji.auth.security.LoginRedirectPolicy;
+import com.dearhyunji.auth.security.OAuthLoginFailureHandler;
+import com.dearhyunji.auth.security.OAuthLoginSuccessHandler;
+import com.dearhyunji.auth.security.RedirectSavingAuthorizationRequestResolver;
 
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
@@ -16,7 +25,12 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http,
             JsonAuthenticationEntryPoint authenticationEntryPoint,
-            JsonAccessDeniedHandler accessDeniedHandler) throws Exception {
+            JsonAccessDeniedHandler accessDeniedHandler,
+            ClientRegistrationRepository clientRegistrationRepository,
+            LoginRedirectPolicy loginRedirectPolicy,
+            AccountOAuth2UserService accountOAuth2UserService,
+            OAuthLoginSuccessHandler oauthLoginSuccessHandler,
+            OAuthLoginFailureHandler oauthLoginFailureHandler) throws Exception {
 
         http.authorizeHttpRequests(
             authorize -> authorize
@@ -25,6 +39,9 @@ public class SecurityConfig {
                         "/v3/api-docs/**",
                         "/swagger-ui.html",
                         "/swagger-ui/**").permitAll()
+                .requestMatchers("/oauth2/authorization/*", "/login/oauth2/code/*").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/me").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/*/mock-login").permitAll()
                 // 공개 GET 주소 4개
                 .requestMatchers(HttpMethod.GET,
                                 "/api/csrf",
@@ -53,6 +70,22 @@ public class SecurityConfig {
             .sessionManagement(
                 session -> session
                     .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
+            )
+            .oauth2Login(
+                oauth2 -> oauth2
+                    .authorizationEndpoint(
+                        authorization -> authorization.authorizationRequestResolver(
+                            new RedirectSavingAuthorizationRequestResolver(
+                                clientRegistrationRepository, loginRedirectPolicy)))
+                    .userInfoEndpoint(userInfo -> userInfo.userService(accountOAuth2UserService))
+                    .successHandler(oauthLoginSuccessHandler)
+                    .failureHandler(oauthLoginFailureHandler)
+            )
+            .logout(
+                logout -> logout
+                    .logoutUrl("/api/auth/logout")
+                    .logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT))
+                    .deleteCookies("JSESSIONID")
             )
             // 이메일 비밀번호 로그인 x
             // 브라우저 기본 로그인 팝업 해제
