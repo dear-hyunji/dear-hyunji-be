@@ -139,6 +139,16 @@ class TripRequestQueryFlowTest {
     }
 
     @Test
+    void 없는_권역이나_상위_그룹으로_거르면_400() throws Exception {
+        long missing = jdbcTemplate.queryForObject("select max(id) + 1000 from regions", Long.class);
+        long group = jdbcTemplate.queryForObject(
+                "select min(id) from regions where type = 'REGION_GROUP'", Long.class);
+
+        expectFeedError(get("/api/trip-requests").param("regionId", String.valueOf(missing)), "REGION_INVALID");
+        expectFeedError(get("/api/trip-requests").param("regionId", String.valueOf(group)), "REGION_INVALID");
+    }
+
+    @Test
     void 상세는_남이_볼_때만_조회수가_오르고_주인만_수정_가능() throws Exception {
         MockHttpSession owner = loginWithSetup("detail-owner");
         MockHttpSession other = loginWithSetup("detail-other");
