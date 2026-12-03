@@ -34,6 +34,9 @@
 - 조석래 Unlock → 홍정현 Settlement: `getSettlementSourceEntries(plannerId, settlementDate, cursor, size)`
 - 조석래 Review → 홍정현 Proposal: `getLocalScores(plannerIds)`
 - 홍정현 Region → 조석래 GuestProfile·TripRequest: `getRegion(regionId)`
+- 조석래 GuestProfile → 홍정현 PlannerProfile: `GuestProfileReader.findByAccountId(accountId)`
+- 조석래 Auth → 홍정현 Subscription: `getTrialSubjectKey(accountId)`
+- 홍정현 PlannerProfile → 홍정현 Planner Feed·Proposal: `getRegisteredRegion(plannerId)`
 
 반환값과 검증 규칙은 `docs/backend-ai-project-context.md`를 따릅니다.
 

@@ -32,7 +32,7 @@
 
 - 미온보딩 Planner는 Planner 전용 경로 중 `GET /api/planner/me`, `POST /api/planner/me/onboarding`만 사용할 수 있습니다.
 - 공개 `GET /api/regions`, `GET /api/csrf`, 인증·로그아웃은 온보딩 여부와 무관합니다.
-- 그 밖의 `/api/planner/me/**`는 로그인과 온보딩 완료를 모두 요구합니다.
+- 그 밖의 `/api/planner/**`는 로그인과 온보딩 완료를 모두 요구합니다.
 
 ### 3. CSRF
 

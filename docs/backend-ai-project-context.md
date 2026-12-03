@@ -72,7 +72,7 @@ Guest 로그인 및 최초 설정
 | Payment | 도장 충전 상품, 결제 요청 및 승인 결과 |
 | MyPlan | 여러 제안에서 열람한 장소로 만든 Guest 개인 일정 |
 | Review | 제안 열람 후 작성하는 후기와 평점 |
-| Subscription | Planner의 BASIC/TRIAL/PREMIUM 상태와 자동 갱신 |
+| Subscription | Planner의 BASIC/TRIAL/PREMIUM 상태, 30일 고정 무료체험과 자동 갱신 |
 | Settlement | 열람 매출, 수수료, 지급액 및 지급 상태 |
 
 ## 5. 현재 팀 소유권
@@ -207,6 +207,9 @@ Review → Proposal, Unlock
 | `getLocalScores(plannerIds)` | 조석래 / Review | 홍정현 / Proposal | planner별 `score`, `ratingCount`를 배치 반환 |
 | `getRegion(regionId)` | 홍정현 / Region | 조석래 / GuestProfile·TripRequest | 비활성 지역을 포함한 기존 데이터 표시용 snapshot. `id`, `code`, `name`, `type`, `parentId`, `parentCode`, `parentName`, `active` 반환 |
 | `getSelectableRegion(regionId)` | 홍정현 / Region | 조석래 / GuestProfile·TripRequest, 홍정현 / PlannerProfile | 신규 등록·변경용. 활성 `TRAVEL_ZONE`과 활성 상위 `REGION_GROUP`을 검증하고 같은 snapshot 반환. 실패 시 400 `REGION_INVALID` |
+| `GuestProfileReader.findByAccountId(accountId)` | 조석래 / GuestProfile | 홍정현 / PlannerProfile | Planner 온보딩·내 정보 응답용 `guestProfileId`, `accountId`, `nickname`, `regionId` snapshot. Guest Entity·Repository는 노출하지 않음 |
+| `getTrialSubjectKey(accountId)` | 조석래 / Auth | 홍정현 / Subscription | 무료 체험 중복 방지용 `sha256(provider + ':' + provider_id + pepper)`만 반환. 원본 OAuth 식별자는 Subscription에 노출하지 않음 |
+| `getRegisteredRegion(plannerId)` | 홍정현 / PlannerProfile | 홍정현 / Planner Feed·Proposal | 플래너가 등록한 활동 여행권역을 반환. `plannerId`, `regionId`, `regionCode`, `regionName`, `groupId`, `groupCode`, `groupName`; 실제 거주 인증을 의미하지 않음 |
 | `getSettlementSourceEntries(plannerId, settlementDate, cursor, size)` | 조석래 / Unlock | 홍정현 / Settlement | Asia/Seoul 일자 기준 `SettlementSourcePage(items, nextCursor)` 반환. 각 원천은 `sourceEntryId`, `unlockId`, `occurredAt`, `paidSpent`, `bonusSpent`, `grossRevenueWon`, `planAtUnlock`, `feeRateBps`, `entryType`, `reversalOfSourceEntryId` 포함. `grossRevenueWon=(paidSpent+bonusSpent)×100`; 보너스도 플래너 매출에 포함. UNLOCK은 양수, REVERSAL은 음수 |
 
 - Settlement는 Unlock Entity·Repository나 일반 WalletLedger를 직접 참조하지 않고 위 정산 전용 Port만 사용합니다.

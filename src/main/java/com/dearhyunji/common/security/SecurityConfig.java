@@ -1,5 +1,7 @@
 package com.dearhyunji.common.security;
 
+import java.util.List;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -30,7 +32,8 @@ public class SecurityConfig {
             LoginRedirectPolicy loginRedirectPolicy,
             AccountOAuth2UserService accountOAuth2UserService,
             OAuthLoginSuccessHandler oauthLoginSuccessHandler,
-            OAuthLoginFailureHandler oauthLoginFailureHandler) throws Exception {
+            OAuthLoginFailureHandler oauthLoginFailureHandler,
+            List<ApiSecurityCustomizer> securityCustomizers) throws Exception {
 
         http.authorizeHttpRequests(
             authorize -> authorize
@@ -98,6 +101,10 @@ public class SecurityConfig {
             .httpBasic(AbstractHttpConfigurer::disable)
             // 스프링 기본 로그인 페이지 해제
             .formLogin(AbstractHttpConfigurer::disable);
+
+        for (ApiSecurityCustomizer customizer : securityCustomizers) {
+            customizer.customize(http);
+        }
 
         return http.build();
     }

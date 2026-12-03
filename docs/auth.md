@@ -72,7 +72,7 @@ Security 필터에서 막힌 요청도 공통 `ErrorResponse` JSON(`{code, messa
 | CSRF token 없음·불일치 | 403 | `CSRF_INVALID` |
 | 그 밖의 권한 없음 | 403 | `FORBIDDEN` |
 
-`/api/**`가 아닌 경로는 `/error`, OAuth 경로를 제외하고 모두 거부합니다. Spring 기본 로그인 페이지(`/login`)는 제공하지 않습니다. `/api/planner/me/**` 온보딩 조건은 Planner 온보딩 PR에서 추가합니다.
+`/api/**`가 아닌 경로는 `/error`, OAuth 경로를 제외하고 모두 거부합니다. Spring 기본 로그인 페이지(`/login`)는 제공하지 않습니다. 예외 두 경로를 제외한 `/api/planner/**`는 Planner 온보딩 완료를 요구합니다.
 
 ## 권한
 
@@ -81,13 +81,15 @@ Security 필터에서 막힌 요청도 공통 `ErrorResponse` JSON(`{code, messa
 | `GET /api/csrf`, `GET /api/me`, `GET /api/trip-requests`, `GET /api/regions`, `GET /api/charge-packages` | 없음 |
 | `/oauth2/authorization/{provider}`, `/login/oauth2/code/{provider}`, `POST /api/auth/{provider}/mock-login`(local·test) | 없음 |
 | `GET /api/planner/me`, `POST /api/planner/me/onboarding` | 로그인 |
-| 그 밖의 `/api/planner/me/**` | 로그인 + Planner 온보딩 완료 |
+| 그 밖의 `/api/planner/**` | 로그인 + Planner 온보딩 완료 |
 | 그 밖의 `/api/**` | 로그인 |
 | `GET /api/proposals/{id}` | 의뢰서 주인 또는 제안서 작성자, 항상 가린 버전 |
 | `GET /api/proposals/{id}/slots/{slotId}/content` | 원장에 해당 칸의 열람 기록 존재 |
 
 - 비로그인 `GET /api/me`는 401이 아니라 `200 { loggedIn: false, … }`를 반환합니다(Guest는 로그인 없이 둘러보기 가능).
 - 미온보딩 Planner의 `GET /api/planner/me`는 `onboarded: false`를 반환합니다.
+- Planner 온보딩은 같은 Account의 Guest 최초 설정을 먼저 요구하며, 닉네임은 GuestProfile에서 조회합니다.
 - 모든 Planner 소유 데이터 쿼리에 `planner_id = 로그인 사용자` 조건을 포함합니다.
 - 계정 하나가 GuestProfile과 PlannerProfile을 각각 가질 수 있으며 두 프로필을 합치지 않습니다.
 - 무료 체험 이력은 `sha256(provider + ':' + provider_id + pepper)`로 보관하여 탈퇴 후 재사용을 막습니다.
+- MVP에서는 Account당 OAuthIdentity 하나를 전제로 가장 먼저 연결된 identity로 체험 키를 만듭니다. 계정 연동으로 여러 provider를 지원할 때는 연결된 모든 identity의 해시를 조회하고, 하나라도 체험 이력이 있으면 재사용을 거절하도록 확장해야 합니다.

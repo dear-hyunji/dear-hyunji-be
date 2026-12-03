@@ -56,8 +56,31 @@ class OpenApiIntegrationTest {
         mockMvc.perform(get("/v3/api-docs/planner"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.info.title").value("Dear Hyunji API"))
+                .andExpect(jsonPath("$.paths['/api/planner/me'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/planner/me/onboarding'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/planner/me/region'].patch").exists())
                 .andExpect(jsonPath("$.paths['/api/csrf']").doesNotExist())
                 .andExpect(jsonPath("$.paths['/api/regions']").doesNotExist());
+    }
+
+    @Test
+    void documentsPlannerProfileOperationsAndSecurityRequirements() throws Exception {
+        mockMvc.perform(get("/v3/api-docs/planner"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/api/planner/me'].get.summary")
+                        .value("플래너 내 정보 조회"))
+                .andExpect(jsonPath("$.paths['/api/planner/me'].get.responses['401']").exists())
+                .andExpect(jsonPath("$.paths['/api/planner/me'].get.security[0].sessionCookie").exists())
+                .andExpect(jsonPath("$.paths['/api/planner/me/onboarding'].post.summary")
+                        .value("플래너 최초 온보딩"))
+                .andExpect(jsonPath("$.paths['/api/planner/me/onboarding'].post.description")
+                        .value(org.hamcrest.Matchers.containsString("30일 무료체험")))
+                .andExpect(jsonPath("$.paths['/api/planner/me/onboarding'].post.responses['409']").exists())
+                .andExpect(jsonPath("$.paths['/api/planner/me/onboarding'].post.security[*].csrfHeader").exists())
+                .andExpect(jsonPath("$.paths['/api/planner/me/region'].patch.summary")
+                        .value("플래너 활동 여행권역 변경"))
+                .andExpect(jsonPath("$.paths['/api/planner/me/region'].patch.responses['429']").exists())
+                .andExpect(jsonPath("$.paths['/api/planner/me/region'].patch.security[*].csrfHeader").exists());
     }
 
     @Test
