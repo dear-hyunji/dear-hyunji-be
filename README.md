@@ -100,6 +100,7 @@ Swagger UI에서 `POST`·`PUT`·`PATCH`·`DELETE` 요청을 시험하려면 먼�
 | `NAVER_CLIENT_ID` | (`local` 프로필 더미값) | Naver OAuth 클라이언트 ID |
 | `NAVER_CLIENT_SECRET` | (`local` 프로필 더미값) | Naver OAuth 클라이언트 비밀값 |
 | `AUTH_ALLOWED_REDIRECT_ORIGINS` | `http://localhost:5173,http://localhost:5174` | 로그인 성공 후 이동을 허용하는 프론트 주소 |
+| `TRIAL_SUBJECT_PEPPER` | (`local` 프로필 개발값) | 무료 체험 중복 판별용 OAuth 식별자 해시 비밀값. 운영에서는 별도 비밀값 필수 |
 
 실제 비밀값이 든 `.env`와 비밀 프로필은 커밋하지 않습니다.
 

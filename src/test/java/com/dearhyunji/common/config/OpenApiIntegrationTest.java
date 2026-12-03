@@ -56,6 +56,9 @@ class OpenApiIntegrationTest {
         mockMvc.perform(get("/v3/api-docs/planner"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.info.title").value("Dear Hyunji API"))
+                .andExpect(jsonPath("$.paths['/api/planner/me'].get").exists())
+                .andExpect(jsonPath("$.paths['/api/planner/me/onboarding'].post").exists())
+                .andExpect(jsonPath("$.paths['/api/planner/me/region'].patch").exists())
                 .andExpect(jsonPath("$.paths['/api/csrf']").doesNotExist())
                 .andExpect(jsonPath("$.paths['/api/regions']").doesNotExist());
     }

@@ -88,6 +88,7 @@ Security 필터에서 막힌 요청도 공통 `ErrorResponse` JSON(`{code, messa
 
 - 비로그인 `GET /api/me`는 401이 아니라 `200 { loggedIn: false, … }`를 반환합니다(Guest는 로그인 없이 둘러보기 가능).
 - 미온보딩 Planner의 `GET /api/planner/me`는 `onboarded: false`를 반환합니다.
+- Planner 온보딩은 같은 Account의 Guest 최초 설정을 먼저 요구하며, 닉네임은 GuestProfile에서 조회합니다.
 - 모든 Planner 소유 데이터 쿼리에 `planner_id = 로그인 사용자` 조건을 포함합니다.
 - 계정 하나가 GuestProfile과 PlannerProfile을 각각 가질 수 있으며 두 프로필을 합치지 않습니다.
 - 무료 체험 이력은 `sha256(provider + ':' + provider_id + pepper)`로 보관하여 탈퇴 후 재사용을 막습니다.
