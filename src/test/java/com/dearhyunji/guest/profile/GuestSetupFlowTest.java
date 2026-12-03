@@ -86,6 +86,8 @@ class GuestSetupFlowTest {
         expectError(session, "{\"nickname\":\"유빈!!\",\"regionId\":\"" + zoneId + "\"}", 400, "INVALID_NICKNAME");
         expectError(session, "{\"nickname\":\"정상유빈\",\"regionId\":\"\"}", 400, "REGION_REQUIRED");
         expectError(session, "{\"nickname\":\"정상유빈\",\"regionId\":\"abc\"}", 400, "REGION_INVALID");
+        expectError(session, "{\"nickname\":\"정상유빈\",\"regionId\":\"" + Long.MAX_VALUE + "\"}",
+                400, "REGION_INVALID");
         expectError(session, "{\"nickname\":\"정상유빈\",\"regionId\":\"" + guestFixture.regionGroupId() + "\"}",
                 400, "REGION_INVALID");
 
