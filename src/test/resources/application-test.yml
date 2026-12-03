@@ -21,6 +21,8 @@ server:
 app:
   auth:
     trial-subject-pepper: test-trial-subject-pepper
+  cursor:
+    secret: test-cursor-secret-not-for-production-use
   cors:
     allowed-origins: http://localhost:5173,http://localhost:5174
 

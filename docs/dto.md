@@ -83,9 +83,19 @@ export interface Me {
 
 export type TripRequestStatus = 'OPEN' | 'CLOSED' | 'TRAVELED' | 'ENDED'
 
+// 의뢰서의 권역 한 줄(visit 순서대로). group·travelZone은 화면 표시용 이름
+export interface TripRegion {
+  regionId: string
+  group: string
+  travelZone: string
+  startDate: string
+  endDate: string
+}
+
 export interface TripRequestCard {
   id: string
-  region: Region
+  regions: TripRegion[]
+  // 전체 기간 = 권역 기간 min~max
   startDate: string
   endDate: string
   women: number
@@ -94,7 +104,9 @@ export interface TripRequestCard {
   purposes: string[]
   tags: string[]
   status: TripRequestStatus
+  // 제안서 기능 전까지 0
   proposalCount: number
+  // 주인이 아닌 사람이 상세를 열 때마다 +1
   viewCount: number
 }
 
@@ -143,7 +155,7 @@ export interface ClarifyAnswer {
 
 export interface MyTripRequest {
   id: string
-  region: Region
+  regions: TripRegion[]
   startDate: string
   endDate: string
   status: TripRequestStatus
