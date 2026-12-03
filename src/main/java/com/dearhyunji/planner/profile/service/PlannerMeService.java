@@ -7,15 +7,19 @@ import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.time.TimeConfig;
 import com.dearhyunji.guest.profile.service.port.GuestProfileReader;
 import com.dearhyunji.guest.profile.service.port.GuestProfileSnapshot;
+import com.dearhyunji.planner.profile.domain.PlannerProfileErrorCode;
 import com.dearhyunji.planner.profile.dto.PlannerMeResponse;
+import com.dearhyunji.planner.profile.dto.PlannerOnboardingRequest;
 import com.dearhyunji.planner.profile.dto.PlannerRegionResponse;
 import com.dearhyunji.planner.profile.service.port.PlannerProfileSnapshot;
 import com.dearhyunji.planner.profile.service.port.RegisteredRegionSnapshot;
 import com.dearhyunji.planner.subscription.service.SubscriptionService;
 import com.dearhyunji.planner.subscription.service.port.SubscriptionSnapshot;
+import com.dearhyunji.region.service.RegionErrorCode;
 
 @Service
 public class PlannerMeService {
@@ -39,6 +43,19 @@ public class PlannerMeService {
         SubscriptionSnapshot subscription = subscriptionService.getSnapshot(
                 planner.map(PlannerProfileSnapshot::plannerId).orElse(null), accountId);
         return response(guest.map(GuestProfileSnapshot::nickname).orElse(""), planner, subscription);
+    }
+
+    @Transactional
+    public PlannerMeResponse onboard(long accountId, PlannerOnboardingRequest request) {
+        GuestProfileSnapshot guest = guestProfileReader.findByAccountId(accountId)
+                .orElseThrow(() -> new ApiException(PlannerProfileErrorCode.GUEST_SETUP_REQUIRED));
+        long regionId = parseRegionId(request == null ? null : request.regionId());
+        PlannerProfileSnapshot planner = plannerProfileService.onboard(accountId, regionId);
+        if (Boolean.TRUE.equals(request.startTrial())) {
+            subscriptionService.startTrial(planner.plannerId(), accountId);
+        }
+        SubscriptionSnapshot subscription = subscriptionService.getSnapshot(planner.plannerId(), accountId);
+        return response(guest.nickname(), Optional.of(planner), subscription);
     }
 
     private PlannerMeResponse response(String nickname,
@@ -70,6 +87,17 @@ public class PlannerMeService {
 
     private static OffsetDateTime offset(LocalDateTime value) {
         return value == null ? null : value.atZone(TimeConfig.BUSINESS_ZONE).toOffsetDateTime();
+    }
+
+    private static long parseRegionId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new ApiException(PlannerProfileErrorCode.REGION_REQUIRED);
+        }
+        try {
+            return Long.parseLong(raw.strip());
+        } catch (NumberFormatException invalid) {
+            throw new ApiException(RegionErrorCode.REGION_INVALID);
+        }
     }
 
 }
