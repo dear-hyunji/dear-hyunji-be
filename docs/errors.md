@@ -34,7 +34,6 @@
 | 400 | `REGION_INVALID` | 존재하지 않거나 비활성·상위 그룹 단계라 신규 선택할 수 없는 여행권역 |
 | 404 | `REGION_NOT_FOUND` | 기존 데이터가 참조한 지역을 조회할 수 없음 |
 | 429 | `REGION_CHANGE_TOO_SOON` | 지역은 30일에 한 번 |
-| 409 | `GUEST_SETUP_REQUIRED` | Guest 최초 설정 전에 의뢰서 작성 등 프로필이 필요한 API 호출 [BE 추가] |
 | 409 | `SETUP_ALREADY_DONE` | 첫 정보 설정을 이미 마친 계정이 다시 설정 [BE 추가] |
 | 409 | `TRIAL_ALREADY_USED` | 무료 체험은 계정(해시)당 1회 |
 

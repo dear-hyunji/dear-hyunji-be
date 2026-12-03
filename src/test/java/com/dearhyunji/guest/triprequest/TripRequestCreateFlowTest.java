@@ -92,12 +92,26 @@ class TripRequestCreateFlowTest {
     }
 
     @Test
+    void AI_되묻기_답은_받기만_하고_아직_저장하지_않는다() throws Exception {
+        MockHttpSession session = loginWithSetup("req-clarify");
+        String body = body(zone(zoneIds.get(0), base, base), 1, 0, "[\"관광\"]", 0, "[]", "");
+        String withClarifications = body.substring(0, body.length() - 1)
+                + ",\"clarifications\":[{\"questionId\":\"spicy\",\"answer\":\"신라면 정도는 괜찮아요\"}]}";
+
+        mockMvc.perform(withCsrf(post("/api/trip-requests").session(session))
+                        .contentType(MediaType.APPLICATION_JSON).content(withClarifications))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
     void 권역_입력_규칙을_어기면_400() throws Exception {
         MockHttpSession session = loginWithSetup("req-zone");
         String ok = "[\"관광\"]";
 
         expectError(session, body("", 1, 0, ok, 0, "[]", ""), "REGION_REQUIRED");
         expectError(session, body(zone(null, base, base), 1, 0, ok, 0, "[]", ""), "REGION_REQUIRED");
+        // 배열 안에 null만 와도 500이 아니라 400.
+        expectError(session, body("null", 1, 0, ok, 0, "[]", ""), "REGION_REQUIRED");
         expectError(session, body(
                 zone(zoneIds.get(0), base, base) + "," + zone(zoneIds.get(1), base.plusDays(1), base.plusDays(1)) + ","
                         + zone(zoneIds.get(2), base.plusDays(2), base.plusDays(2)) + ","
@@ -153,6 +167,8 @@ class TripRequestCreateFlowTest {
         expectError(session, body(z, 1, 0, "[]", 0, "[]", ""), "NO_PURPOSE");
         expectError(session, body(z, 1, 0, "[\"캠핑\"]", 0, "[]", ""), "INVALID_PURPOSE");
         expectError(session, body(z, 1, 0, "[\"관광\",\"관광\"]", 0, "[]", ""), "INVALID_PURPOSE");
+        expectError(session, body(z, 1, 0, "[null]", 0, "[]", ""), "INVALID_PURPOSE");
+        expectError(session, body(z, 1, 0, "[\"관광\"]", 0, "[null]", ""), "INVALID_TRANSPORT");
         expectError(session, body(z, 1, 0, "[\"관광\"]", -1, "[]", ""), "INVALID_BUDGET");
         expectError(session, body(z, 1, 0, "[\"관광\"]", 0, "[\"순간이동\"]", ""), "INVALID_TRANSPORT");
         expectError(session, body(z, 1, 0, "[\"관광\"]", 0, "[]", "가".repeat(1001)), "NOTES_TOO_LONG");
@@ -168,7 +184,7 @@ class TripRequestCreateFlowTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body(zone(zoneIds.get(0), base, base), 1, 0, "[\"관광\"]", 0, "[]", "")))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("GUEST_SETUP_REQUIRED"));
+                .andExpect(jsonPath("$.code").value("SETUP_REQUIRED"));
     }
 
     @Test

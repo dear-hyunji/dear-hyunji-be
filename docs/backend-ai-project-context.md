@@ -199,8 +199,8 @@ Review → Proposal, Unlock
 
 | 내부 계약 | Owner | Consumer | 최소 반환·규칙 |
 |---|---|---|---|
-| `canPropose(requestId, plannerId)` | 조석래 / TripRequest | 홍정현 / Proposal | 화면·제출 전 사전 조회용. `allowed`, `reason`, `requestStatus`; OPEN 상태, 자기 요청, 중복 제안 검증. 이 조회 결과만으로 제출 경합을 보장하지 않음 |
-| `checkAndLockForProposalSubmission(requestId, plannerId)` | 조석래 / TripRequest | 홍정현 / Proposal | 실제 제안 제출 트랜잭션 전용. TripRequest 행 잠금 또는 `status=OPEN` 조건부 갱신으로 자동 마감과 직렬화. 마감이 먼저면 409 `REQUEST_CLOSED`, 제출이 먼저면 제안 저장 커밋 후 마감. `(requestId, plannerId)` UNIQUE로 중복 제안 방지 |
+| `canPropose(tripRequestRegionId, plannerId)` | 조석래 / TripRequest | 홍정현 / Proposal | 화면·제출 전 사전 조회용. `allowed`, `reason`, `requestStatus`; 상위 의뢰서 OPEN 상태, 자기 요청, 같은 권역 줄 중복 제안 검증. 이 조회 결과만으로 제출 경합을 보장하지 않음 |
+| `checkAndLockForProposalSubmission(tripRequestRegionId, plannerId)` | 조석래 / TripRequest | 홍정현 / Proposal | 실제 제안 제출 트랜잭션 전용. 권역 줄의 상위 `trip_requests` 행 잠금 또는 `status=OPEN` 조건부 갱신으로 자동 마감과 직렬화(마감 상태는 의뢰서 전체에 하나). 마감이 먼저면 409 `REQUEST_CLOSED`, 제출이 먼저면 제안 저장 커밋 후 마감. `UNIQUE (trip_request_region_id, planner_id)`로 중복 제안 방지 |
 | `getSubscriptionSnapshot(plannerId)` | 홍정현 / Subscription | 조석래 / Unlock, 홍정현 / Proposal | `plan`, `status`, `periodEndAt`, `feeRateBps`; Unlock은 열람 트랜잭션에서 스냅샷을 저장하고 boolean 하나로 축약하지 않음 |
 | `getProposalBasePrice(proposalId, slotId?)` | 홍정현 / Proposal | 조석래 / Unlock | 원래 전체·슬롯 가격만 반환. Unlock의 `quoteUnlock`이 전체 열기 금액을 `max(0, fullPriceOriginal - 기존 개별 열람 slot priceSnapshot의 중복 없는 합계)`로 계산 |
 | `getUnlockedSlotIds(guestProfileId, proposalId)` | 조석래 / Unlock | 홍정현 / Proposal | 열람된 slot ID를 일괄 반환; 반복 호출 금지 |

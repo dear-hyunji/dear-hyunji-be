@@ -23,7 +23,7 @@
 - 수정·삭제는 `OPEN` 이면서 제안이 0건일 때만. 1건이라도 오면 마감과 “이 의뢰서로 새로 쓰기”만 돼요.
 - 자동 마감 순간에 제안이 들어오는 경우(5-1장 17번): 제안 저장 트랜잭션에서 `status = 'OPEN'` 조건으로 확인해요.
 - `auto_close_at`은 timezone이 포함된 시각으로 계산하고 API에서는 ISO-8601 `autoCloseAt`으로 반환해요.
-- `canPropose`는 사전 조회에만 사용해요. 실제 제출은 `checkAndLockForProposalSubmission`이 TripRequest 행 잠금 또는 `status = 'OPEN'` 조건부 갱신을 수행한 같은 트랜잭션에서 처리해요. 마감이 먼저면 409 `REQUEST_CLOSED`, 제출이 먼저면 제안 저장 후 마감돼요.
+- `canPropose(tripRequestRegionId, plannerId)`는 사전 조회에만 사용해요. 실제 제출은 `checkAndLockForProposalSubmission(tripRequestRegionId, plannerId)`이 상위 TripRequest 행 잠금 또는 `status = 'OPEN'` 조건부 갱신을 수행한 같은 트랜잭션에서 처리해요. 마감이 먼저면 409 `REQUEST_CLOSED`, 제출이 먼저면 제안 저장 후 마감돼요.
 
 ## 2. 제안서 `ProposalStatus`
 
@@ -40,7 +40,7 @@
 | `SUBMITTED` | `LOCKED` | 열람 트랜잭션 | 첫 열람 원장 행과 같은 트랜잭션 |
 | `SUBMITTED`, `LOCKED` | `EXPIRED` | 배치 | 의뢰서가 `TRAVELED`가 됨 |
 
-- 의뢰서 하나에 현지 한 명은 제안서 하나: `UNIQUE (trip_request_id, planner_id)`.
+- 의뢰서의 권역 한 줄에 현지 한 명은 제안서 하나: `UNIQUE (trip_request_region_id, planner_id)`.
 
 ## 3. 현지 요금제 `PlanType` / 구독 `SubscriptionStatus`
 

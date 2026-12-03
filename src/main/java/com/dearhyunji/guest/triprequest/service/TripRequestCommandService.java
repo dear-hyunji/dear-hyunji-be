@@ -47,7 +47,7 @@ public class TripRequestCommandService {
     public long create(long accountId, TripRequestInput input) {
         // 주인은 요청 본문이 아니라 세션 계정으로 정한다 → 남의 프로필로 의뢰서를 못 만든다.
         GuestProfile profile = guestProfileRepository.findByAccountId(accountId)
-                .orElseThrow(() -> new ApiException(GuestProfileErrorCode.GUEST_SETUP_REQUIRED));
+                .orElseThrow(() -> new ApiException(GuestProfileErrorCode.SETUP_REQUIRED));
 
         TripRequest request = TripRequest.open(
                 profile.getId(),
@@ -70,9 +70,15 @@ public class TripRequestCommandService {
         if (regions.size() > TripRequest.MAX_REGIONS) {
             throw new ApiException(TripRequestErrorCode.TOO_MANY_REGIONS);
         }
-        return regions.stream()
-                .map(region -> new TripLeg(selectableRegionId(region.regionId()), region.startDate(), region.endDate()))
-                .toList();
+        return regions.stream().map(this::leg).toList();
+    }
+
+    // regions: [null]처럼 빈 칸이 오면 권역을 안 고른 것과 같게 400 (NPE로 500이 나지 않게).
+    private TripLeg leg(TripRegionInput region) {
+        if (region == null) {
+            throw new ApiException(TripRequestErrorCode.REGION_REQUIRED);
+        }
+        return new TripLeg(selectableRegionId(region.regionId()), region.startDate(), region.endDate());
     }
 
     // 여행권역 검증은 Region Owner(홍정현) Port로. 상위 그룹·비활성 권역이면 400 REGION_INVALID.

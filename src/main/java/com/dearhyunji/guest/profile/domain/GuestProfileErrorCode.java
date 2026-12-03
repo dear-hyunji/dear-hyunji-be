@@ -10,7 +10,7 @@ public enum GuestProfileErrorCode implements ErrorCode {
     REQUIRED_TERMS_NOT_AGREED(HttpStatus.BAD_REQUEST, "만 14세 이상 확인과 필수 약관에 모두 동의해 주세요."),
     // 로그인은 했지만 첫 정보 설정 전. 프로필이 없으면 의뢰서·지갑 주인을 정할 수 없어서 막는다.
     // 권한 문제가 아니라 상태 문제라 409. Planner 온보딩의 같은 코드와 이름·상태를 맞춤.
-    GUEST_SETUP_REQUIRED(HttpStatus.CONFLICT, "여행자 최초 설정을 먼저 완료해 주세요."),
+    SETUP_REQUIRED(HttpStatus.CONFLICT, "여행자 최초 설정을 먼저 완료해 주세요."),
     // 설정 두 번 → 409. 새로고침·더블 클릭으로 두 번 들어와도 프로필 1개.
     SETUP_ALREADY_DONE(HttpStatus.CONFLICT, "이미 첫 정보 설정을 마쳤어요.");
 
