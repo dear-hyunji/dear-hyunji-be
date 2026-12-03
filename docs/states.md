@@ -72,7 +72,7 @@
 | `REQUESTED` | `CONFIRMED` | PG 서버 조회로 금액·상태 확인 → 같은 트랜잭션에서 원장 `CHARGE`(+`BONUS`) 기록 |
 | `REQUESTED` | `FAILED` | PG 실패 또는 금액 불일치 |
 
-도장 사용은 보너스 잔액을 먼저, 유료 잔액을 나중에 차감해요. 열람 원장에는 `bonus_spent`, `paid_spent`를 저장하고 정정 `REVERSAL`은 같은 재원으로 복원해요. 복원한 보너스는 원래 만료일을 유지하며 MVP에는 현금 환불을 포함하지 않아요.
+도장 사용은 보너스 잔액을 먼저, 유료 잔액을 나중에 차감해요. 열람 원장에는 `bonus_spent`, `paid_spent`를 저장하고 정정 `REVERSAL`은 같은 재원으로 복원해요. MVP 보너스 도장은 만료되지 않으며 현금 환불은 포함하지 않아요.
 
 - 개별 칸 열람 후 전체 열기의 추가 차감액은 `max(0, full_price_original - 기존 개별 열람 slot price_snapshot의 중복 없는 합계)`예요.
 - Unlock의 `quoteUnlock`이 누적 차감과 0도장 하한을 계산하고 Proposal은 원래 전체·슬롯 가격만 제공해요.

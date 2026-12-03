@@ -38,8 +38,8 @@ public final class LoginUser implements OAuth2User, Serializable {
         return provider;
     }
 
-    @Override
     // 제공자 원본 정보(이메일·이름 등)는 안 들고 다닌다.
+    @Override
     public Map<String, Object> getAttributes() {
         return Map.of();
     }

@@ -38,7 +38,7 @@ export interface RegionGroup extends RegionOption {
 
 | 주소 | 본문 |
 |---|---|
-| `POST /api/me/setup` | `{ nickname: string, regionId: string, marketing: boolean }` |
+| `POST /api/me/setup` | `{ nickname: string, regionId: string, ageOver14: boolean, serviceTerms: boolean, privacyPolicy: boolean, marketing: boolean }` (필수 3개는 `true`만 허용) |
 | `PATCH /api/me/nickname` | `{ nickname: string }` |
 | `PATCH /api/me/region` | `{ regionId: string }` |
 | `POST /api/trip-requests/clarify` | `{ notes: string }` |
