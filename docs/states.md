@@ -16,7 +16,7 @@
 | 출발 | 도착 | 누가 | 조건 |
 |---|---|---|---|
 | `OPEN` | `CLOSED` | 유빈이 | 의뢰서 주인만 (`POST /api/trip-requests/{id}/close`) |
-| `OPEN` | `CLOSED` | 배치 | `auto_close_at` 도달: 출발일 전날 00:00(Asia/Seoul) |
+| `OPEN` | `CLOSED` | 배치 | `auto_close_at` 도달: 마지막 권역 종료일 23:59(Asia/Seoul). 여행 중에도 남은 일정 제안을 받기 위해 |
 | `CLOSED` | `TRAVELED` | 배치 | `end_date` 다음 날 |
 | `TRAVELED` | `ENDED` | 배치 | `TRAVELED`가 된 지 14일 |
 

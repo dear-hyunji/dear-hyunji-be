@@ -32,7 +32,7 @@
 | GET | `/api/regions` | `regions` | `RegionGroup[]` | 인증 불필요 |
 | GET | `/api/trip-requests?regionId={regionId}&sort={views,latest}&cursor={cursor?}&limit={1..100}` | `feed` | `CursorPage<TripRequestCard>` |  |
 | POST | `/api/trip-requests/clarify` | `clarify` | `ClarifyQuestion[]` |  |
-| POST | `/api/trip-requests` | `createRequest` | `{ id: string }` |  |
+| POST | `/api/trip-requests` | `createRequest` | `201 { id: string }` |  |
 | GET | `/api/me/trip-requests` | `myRequests` | `MyTripRequest[]` |  |
 | GET | `/api/trip-requests/{id}` | `request` | `TripRequestDetail` |  |
 | POST | `/api/trip-requests/{id}/close` | `closeRequest` | `TripRequestDetail` |  |

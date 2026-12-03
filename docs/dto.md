@@ -102,21 +102,30 @@ export interface TripRequestDetail extends TripRequestCard {
   excludedTransports: string[]
   notes: string
   confirmedConditions: string[]
-  // 출발일 전날 00:00 Asia/Seoul
+  // 마지막 권역 종료일 23:59 Asia/Seoul. 유빈이가 직접 마감하면 그 전에 닫힘
   autoCloseAt: string
   editable: boolean
 }
 
-export interface TripRequestInput {
+// 권역 1~3개, 권역별 기간. 기간끼리 겹치면 안 되고 방문 순서는 서버가 날짜순으로 매긴다.
+export interface TripRegionInput {
+  regionId: string
   startDate: string
   endDate: string
-  regionId: string
+}
+
+export interface TripRequestInput {
+  regions: TripRegionInput[]
   women: number
   men: number
+  // 고른 순서 = 순위. 관광·덕질·쇼핑·효도·힐링·데이트·먹거리·호캉스·액티비티
   purposes: string[]
   budgetPerPersonWon: number
+  // 대중교통·비행기·배·자차·렌터카·택시·도보·자전거
   excludedTransports: string[]
+  // 1000자까지
   notes: string
+  // F-REQ-02(AI 되묻기)에서 저장. 지금은 보내도 무시
   clarifications: ClarifyAnswer[]
 }
 

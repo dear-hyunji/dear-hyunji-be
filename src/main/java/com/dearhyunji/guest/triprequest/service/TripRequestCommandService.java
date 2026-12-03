@@ -1,0 +1,107 @@
+package com.dearhyunji.guest.triprequest.service;
+
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.guest.profile.domain.GuestProfile;
+import com.dearhyunji.guest.profile.domain.GuestProfileErrorCode;
+import com.dearhyunji.guest.profile.repository.GuestProfileRepository;
+import com.dearhyunji.guest.triprequest.domain.Transport;
+import com.dearhyunji.guest.triprequest.domain.TripLeg;
+import com.dearhyunji.guest.triprequest.domain.TripPurpose;
+import com.dearhyunji.guest.triprequest.domain.TripRequest;
+import com.dearhyunji.guest.triprequest.domain.TripRequestErrorCode;
+import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
+import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
+import com.dearhyunji.guest.triprequest.repository.TripRequestRepository;
+import com.dearhyunji.region.service.RegionErrorCode;
+import com.dearhyunji.region.service.port.RegionReader;
+
+// 의뢰서 쓰기. 여기서는 JSON 값을 도메인 값으로 바꾸는 일만 하고, 규칙 판단은 TripRequest.open()이 한다.
+@Service
+public class TripRequestCommandService {
+
+    private final TripRequestRepository tripRequestRepository;
+    private final GuestProfileRepository guestProfileRepository;
+    private final RegionReader regionReader;
+    private final Clock clock;
+
+    public TripRequestCommandService(TripRequestRepository tripRequestRepository,
+            GuestProfileRepository guestProfileRepository,
+            RegionReader regionReader,
+            Clock clock) {
+        this.tripRequestRepository = tripRequestRepository;
+        this.guestProfileRepository = guestProfileRepository;
+        this.regionReader = regionReader;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public long create(long accountId, TripRequestInput input) {
+        // 주인은 요청 본문이 아니라 세션 계정으로 정한다 → 남의 프로필로 의뢰서를 못 만든다.
+        GuestProfile profile = guestProfileRepository.findByAccountId(accountId)
+                .orElseThrow(() -> new ApiException(GuestProfileErrorCode.GUEST_SETUP_REQUIRED));
+
+        TripRequest request = TripRequest.open(
+                profile.getId(),
+                legs(input.regions()),
+                input.women(),
+                input.men(),
+                input.budgetPerPersonWon(),
+                purposes(input.purposes()),
+                excludedTransports(input.excludedTransports()),
+                input.notes(),
+                LocalDateTime.now(clock));
+        return tripRequestRepository.save(request).getId();
+    }
+
+    private List<TripLeg> legs(List<TripRegionInput> regions) {
+        if (regions == null || regions.isEmpty()) {
+            throw new ApiException(TripRequestErrorCode.REGION_REQUIRED);
+        }
+        // 개수부터 본다: 4개 이상이면 지역 조회를 돌릴 필요도 없다.
+        if (regions.size() > TripRequest.MAX_REGIONS) {
+            throw new ApiException(TripRequestErrorCode.TOO_MANY_REGIONS);
+        }
+        return regions.stream()
+                .map(region -> new TripLeg(selectableRegionId(region.regionId()), region.startDate(), region.endDate()))
+                .toList();
+    }
+
+    // 여행권역 검증은 Region Owner(홍정현) Port로. 상위 그룹·비활성 권역이면 400 REGION_INVALID.
+    private long selectableRegionId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new ApiException(TripRequestErrorCode.REGION_REQUIRED);
+        }
+        long regionId;
+        try {
+            regionId = Long.parseLong(raw.strip());
+        } catch (NumberFormatException e) {
+            throw new ApiException(RegionErrorCode.REGION_INVALID);
+        }
+        return regionReader.getSelectableRegion(regionId).id();
+    }
+
+    private static List<TripPurpose> purposes(List<String> labels) {
+        if (labels == null) {
+            return List.of();
+        }
+        return labels.stream().map(TripPurpose::fromLabel).toList();
+    }
+
+    private static Set<Transport> excludedTransports(List<String> labels) {
+        if (labels == null) {
+            return Set.of();
+        }
+        Set<Transport> transports = new LinkedHashSet<>();
+        labels.forEach(label -> transports.add(Transport.fromLabel(label)));
+        return transports;
+    }
+}

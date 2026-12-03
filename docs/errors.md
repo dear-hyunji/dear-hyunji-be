@@ -34,6 +34,7 @@
 | 400 | `REGION_INVALID` | 존재하지 않거나 비활성·상위 그룹 단계라 신규 선택할 수 없는 여행권역 |
 | 404 | `REGION_NOT_FOUND` | 기존 데이터가 참조한 지역을 조회할 수 없음 |
 | 429 | `REGION_CHANGE_TOO_SOON` | 지역은 30일에 한 번 |
+| 409 | `GUEST_SETUP_REQUIRED` | Guest 최초 설정 전에 의뢰서 작성 등 프로필이 필요한 API 호출 [BE 추가] |
 | 409 | `SETUP_ALREADY_DONE` | 첫 정보 설정을 이미 마친 계정이 다시 설정 [BE 추가] |
 | 409 | `TRIAL_ALREADY_USED` | 무료 체험은 계정(해시)당 1회 |
 
@@ -41,9 +42,19 @@
 
 | HTTP | code | 언제 |
 |---|---|---|
-| 400 | `INVALID_DATES` | 오는 날 < 가는 날 |
+| 400 | `REGION_REQUIRED` | 권역 0개 또는 regionId 빈 값 |
+| 400 | `TOO_MANY_REGIONS` | 권역 4개 이상 [BE 추가] |
+| 400 | `DUPLICATE_REGION` | 같은 권역 두 번 [BE 추가] |
+| 400 | `REGION_INVALID` | 상위 그룹·비활성 권역, 숫자가 아닌 regionId |
+| 400 | `INVALID_DATES` | 오는 날 < 가는 날 (권역별) |
+| 400 | `OVERLAPPING_REGION_DATES` | 권역끼리 기간이 겹침. 앞 권역 마지막 날 = 뒤 권역 첫날(이동일)과 사이 빈 날은 허용 [BE 추가] |
+| 400 | `PAST_DATE` | 첫 권역 시작일이 오늘보다 전. 오늘 출발·여행 중 새 의뢰는 허용 [BE 추가] |
 | 400 | `NO_PEOPLE` | 인원 0명 |
 | 400 | `NO_PURPOSE` | 여행 목적 0개 |
+| 400 | `INVALID_PURPOSE` | 목록에 없는 목적이거나 같은 목적 두 번 [BE 추가] |
+| 400 | `INVALID_TRANSPORT` | 목록에 없는 이동수단 [BE 추가] |
+| 400 | `INVALID_BUDGET` | 인당 경비 없음 또는 0 미만 [BE 추가] |
+| 400 | `NOTES_TOO_LONG` | 요청사항 1000자 초과 [BE 추가] |
 | 409 | `REQUEST_NOT_EDITABLE` | 제안이 1건 이상 와서 수정·삭제 불가 [BE 추가] |
 
 ## 도장·열람·결제 (돈)
