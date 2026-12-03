@@ -10,11 +10,13 @@ import com.dearhyunji.guest.profile.domain.GuestProfile;
 import com.dearhyunji.guest.profile.dto.MeResponse;
 import com.dearhyunji.guest.profile.dto.RegionResponse;
 import com.dearhyunji.guest.profile.repository.GuestProfileRepository;
+import com.dearhyunji.guest.profile.service.port.GuestProfileReader;
+import com.dearhyunji.guest.profile.service.port.GuestProfileSnapshot;
 import com.dearhyunji.region.service.port.RegionReader;
 import com.dearhyunji.region.service.port.RegionSnapshot;
 
 @Service
-public class MeQueryService {
+public class MeQueryService implements GuestProfileReader {
 
     private final GuestProfileRepository profileRepository;
     private final RegionReader regionReader;
@@ -33,6 +35,18 @@ public class MeQueryService {
         return profileRepository.findByAccountId(accountId)
                 .map(this::toResponse)
                 .orElseGet(MeResponse::beforeSetup);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Optional<GuestProfileSnapshot> findByAccountId(long accountId) {
+        return profileRepository.findByAccountId(accountId)
+                .map(profile -> new GuestProfileSnapshot(
+                        profile.getId(),
+                        profile.getAccountId(),
+                        profile.getNickname(),
+                        profile.getRegionId()
+                ));
     }
 
     private MeResponse toResponse(GuestProfile profile) {
