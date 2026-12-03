@@ -122,6 +122,8 @@ class TripRequestCreateFlowTest {
                 1, 0, ok, 0, "[]", ""), "DUPLICATE_REGION");
         expectError(session, body(zone(guestFixture.regionGroupId(), base, base), 1, 0, ok, 0, "[]", ""),
                 "REGION_INVALID");
+        expectError(session, body(zone(Long.MAX_VALUE, base, base), 1, 0, ok, 0, "[]", ""),
+                "REGION_INVALID");
         expectError(session, body(zone(zoneIds.get(0), base.plusDays(2), base), 1, 0, ok, 0, "[]", ""),
                 "INVALID_DATES");
         expectError(session, body(

@@ -68,6 +68,14 @@ class RegionQueryServiceIntegrationTest {
     }
 
     @Test
+    void reportsMissingSelectableRegionAsInvalidInput() {
+        assertThatExceptionOfType(ApiException.class)
+                .isThrownBy(() -> regionQueryService.getSelectableRegion(Long.MAX_VALUE))
+                .satisfies(exception -> assertThat(exception.errorCode())
+                        .isEqualTo(RegionErrorCode.REGION_INVALID));
+    }
+
+    @Test
     void reportsMissingRegionWithOwnedErrorCode() {
         assertThatExceptionOfType(ApiException.class)
                 .isThrownBy(() -> regionQueryService.getRegion(Long.MAX_VALUE))

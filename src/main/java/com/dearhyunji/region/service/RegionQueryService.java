@@ -63,7 +63,8 @@ public class RegionQueryService implements RegionReader {
 
     @Override
     public RegionSnapshot getSelectableRegion(long regionId) {
-        Region region = findRegion(regionId);
+        Region region = regionRepository.findWithParentById(regionId)
+                .orElseThrow(() -> new ApiException(RegionErrorCode.REGION_INVALID));
         Region parent = region.getParent();
         if (!region.isActive()
                 || region.getType() != RegionType.TRAVEL_ZONE
