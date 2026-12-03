@@ -62,3 +62,5 @@ app:
   auth:
     allowed-redirect-origins: ${AUTH_ALLOWED_REDIRECT_ORIGINS:http://localhost:5173,http://localhost:5174}
     trial-subject-pepper: ${TRIAL_SUBJECT_PEPPER}
+  cursor:
+    secret: ${CURSOR_SECRET}

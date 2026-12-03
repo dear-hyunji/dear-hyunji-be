@@ -26,6 +26,7 @@ import jakarta.persistence.OrderBy;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.annotations.ListIndexBase;
 
 import com.dearhyunji.common.exception.ApiException;
@@ -84,6 +85,10 @@ public class TripRequest {
     @Column(name = "closed_at")
     private LocalDateTime closedAt;
 
+    // 인기순 정렬용. 엔티티로 +1 하지 않고 UPDATE 한 줄로 올린다(동시 조회에도 안 잃어버리게).
+    @Column(name = "view_count", nullable = false, insertable = false, updatable = false)
+    private long viewCount;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -91,6 +96,8 @@ public class TripRequest {
     private LocalDateTime updatedAt;
 
     // 목적은 순서가 곧 순위. priority 1이 가장 중요한 목적이다.
+    // 목록에서 의뢰서 여러 개를 읽을 때 컬렉션을 IN 한 번으로 모아 읽는다(1+N 방지).
+    @BatchSize(size = 100)
     @ElementCollection
     @CollectionTable(name = "trip_request_purposes", joinColumns = @JoinColumn(name = "trip_request_id"))
     @OrderColumn(name = "priority")
@@ -100,12 +107,14 @@ public class TripRequest {
     private List<TripPurpose> purposes = new ArrayList<>();
 
     // 안 탈 수단은 순서가 없다. 같은 값이 두 번 와도 한 번만 저장.
+    @BatchSize(size = 100)
     @ElementCollection
     @CollectionTable(name = "trip_request_excluded_transports", joinColumns = @JoinColumn(name = "trip_request_id"))
     @Enumerated(EnumType.STRING)
     @Column(name = "transport", nullable = false, length = 30)
     private Set<Transport> excludedTransports = new HashSet<>();
 
+    @BatchSize(size = 100)
     @OneToMany(mappedBy = "tripRequest", cascade = CascadeType.PERSIST)
     @OrderBy("visitOrder ASC")
     private List<TripRequestRegion> regions = new ArrayList<>();
@@ -250,6 +259,14 @@ public class TripRequest {
 
     public LocalDateTime getAutoCloseAt() {
         return autoCloseAt;
+    }
+
+    public long getViewCount() {
+        return viewCount;
+    }
+
+    public boolean isOwnedBy(Long guestProfileId) {
+        return this.guestProfileId.equals(guestProfileId);
     }
 
     public LocalDateTime getClosedAt() {

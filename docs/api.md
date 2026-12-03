@@ -30,7 +30,7 @@
 | PATCH | `/api/me/nickname` | `changeNickname` | `Me` |  |
 | PATCH | `/api/me/region` | `changeRegion` | `Me` |  |
 | GET | `/api/regions` | `regions` | `RegionGroup[]` | 인증 불필요 |
-| GET | `/api/trip-requests?regionId={regionId}&sort={views,latest}&cursor={cursor?}&limit={1..100}` | `feed` | `CursorPage<TripRequestCard>` |  |
+| GET | `/api/trip-requests?regionId={regionId?}&sort={views,latest}&cursor={cursor?}&limit={1..100}` | `feed` | `CursorPage<TripRequestCard>` | 인증 불필요. 모집 중 먼저, 그다음 마감. 여행 완료·종료는 제외. sort 기본 `views`, regionId 없으면 전체 |
 | POST | `/api/trip-requests/clarify` | `clarify` | `ClarifyQuestion[]` |  |
 | POST | `/api/trip-requests` | `createRequest` | `201 { id: string }` |  |
 | GET | `/api/me/trip-requests` | `myRequests` | `MyTripRequest[]` |  |

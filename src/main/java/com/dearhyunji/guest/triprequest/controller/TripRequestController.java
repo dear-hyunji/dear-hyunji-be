@@ -1,5 +1,7 @@
 package com.dearhyunji.guest.triprequest.controller;
 
+import java.util.List;
+
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -9,30 +11,43 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.dearhyunji.auth.security.LoginUser;
+import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.common.exception.CommonErrorCode;
+import com.dearhyunji.common.pagination.CursorPage;
+import com.dearhyunji.guest.triprequest.dto.MyTripRequestResponse;
+import com.dearhyunji.guest.triprequest.dto.TripRequestCardResponse;
 import com.dearhyunji.guest.triprequest.dto.TripRequestCreatedResponse;
+import com.dearhyunji.guest.triprequest.dto.TripRequestDetailResponse;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
+import com.dearhyunji.guest.triprequest.service.TripRequestQueryService;
+import com.dearhyunji.guest.triprequest.service.TripRequestQueryService.FeedSort;
+import com.dearhyunji.region.service.RegionErrorCode;
 
 @RestController
-@RequestMapping("/api/trip-requests")
-@Tag(name = "Trip Request", description = "여행자 의뢰서 작성")
+@Tag(name = "Trip Request", description = "여행자 의뢰서 작성과 홈 피드·상세·내 의뢰서 조회")
 public class TripRequestController {
 
     private final TripRequestCommandService tripRequestCommandService;
+    private final TripRequestQueryService tripRequestQueryService;
 
-    public TripRequestController(TripRequestCommandService tripRequestCommandService) {
+    public TripRequestController(TripRequestCommandService tripRequestCommandService,
+            TripRequestQueryService tripRequestQueryService) {
         this.tripRequestCommandService = tripRequestCommandService;
+        this.tripRequestQueryService = tripRequestQueryService;
     }
 
     // 새 자원이 생기므로 201. 본문은 id만 → 상세 정보는 GET /api/trip-requests/{id}(F-REQ-04)로 확인.
-    @PostMapping
+    @PostMapping("/api/trip-requests")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(
             summary = "의뢰서 작성",
@@ -54,5 +69,81 @@ public class TripRequestController {
             @RequestBody TripRequestInput input) {
         long id = tripRequestCommandService.create(loginUser.accountId(), input);
         return new TripRequestCreatedResponse(String.valueOf(id));
+    }
+
+    // 홈 피드. 로그인 없이 둘러볼 수 있는 공개 GET. regionId가 없으면 전체 권역.
+    @GetMapping("/api/trip-requests")
+    @Operation(
+            summary = "의뢰서 홈 피드",
+            description = "로그인 없이 볼 수 있는 의뢰서 카드 목록입니다. 모집 중(OPEN)을 먼저, 그다음 마감(CLOSED)을 보여주고 "
+                    + "여행 중·종료 의뢰서는 숨깁니다. 응답의 nextCursor를 다음 요청의 cursor로 넘기면 이어서 조회하며, "
+                    + "null이면 마지막 페이지입니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "피드 조회 성공"),
+            @ApiResponse(responseCode = "400", description = "잘못된 권역 (REGION_INVALID), 정렬·limit 오류 (BAD_REQUEST), "
+                    + "변조됐거나 다른 정렬·권역의 cursor (INVALID_CURSOR)")
+    })
+    CursorPage<TripRequestCardResponse> feed(
+            @Parameter(description = "여행권역 id. 없으면 전체 권역") @RequestParam(required = false) String regionId,
+            @Parameter(description = "views(조회수순, 기본) 또는 latest(최신순)") @RequestParam(required = false) String sort,
+            @Parameter(description = "이전 응답의 nextCursor") @RequestParam(required = false) String cursor,
+            @Parameter(description = "한 번에 가져올 개수 1~100, 기본 20") @RequestParam(required = false) Integer limit) {
+        return tripRequestQueryService.feed(parseRegionId(regionId), FeedSort.from(sort), cursor, limit);
+    }
+
+    @GetMapping("/api/trip-requests/{id}")
+    @Operation(
+            summary = "의뢰서 상세",
+            description = "의뢰서 한 건의 상세 정보를 반환합니다. 작성자가 아닌 사람이 보면 조회수가 1 올라갑니다. "
+                    + "editable은 작성자 본인이고 모집 중이며 받은 제안이 없을 때만 true입니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "상세 조회 성공"),
+            @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
+            @ApiResponse(responseCode = "404", description = "없는 의뢰서 (NOT_FOUND)")
+    })
+    @SecurityRequirement(name = "sessionCookie")
+    TripRequestDetailResponse detail(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable String id) {
+        Long tripRequestId = parseId(id);
+        if (tripRequestId == null) {
+            throw new ApiException(CommonErrorCode.NOT_FOUND);
+        }
+        return tripRequestQueryService.detail(loginUser.accountId(), tripRequestId);
+    }
+
+    @GetMapping("/api/me/trip-requests")
+    @Operation(summary = "내 의뢰서 목록", description = "로그인한 여행자가 작성한 의뢰서를 최신순으로 반환합니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "내 의뢰서 목록 조회 성공"),
+            @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
+            @ApiResponse(responseCode = "409", description = "여행자 최초 설정 필요 (SETUP_REQUIRED)")
+    })
+    @SecurityRequirement(name = "sessionCookie")
+    List<MyTripRequestResponse> myRequests(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser) {
+        return tripRequestQueryService.myRequests(loginUser.accountId());
+    }
+
+    // 필터 값이 숫자가 아니면 없는 권역과 같은 400 REGION_INVALID.
+    private static Long parseRegionId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(raw.strip());
+        } catch (NumberFormatException e) {
+            throw new ApiException(RegionErrorCode.REGION_INVALID);
+        }
+    }
+
+    // 공개 JSON의 ID는 문자열(ADR-0003). 숫자가 아니면 없는 것과 같게 본다.
+    private static Long parseId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(raw.strip());
+        } catch (NumberFormatException e) {
+            throw new ApiException(CommonErrorCode.NOT_FOUND);
+        }
     }
 }
