@@ -1,5 +1,7 @@
 package com.dearhyunji.common.security;
 
+import java.util.List;
+
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -10,7 +12,6 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 
 import com.dearhyunji.auth.security.AccountOAuth2UserService;
@@ -18,8 +19,6 @@ import com.dearhyunji.auth.security.LoginRedirectPolicy;
 import com.dearhyunji.auth.security.OAuthLoginFailureHandler;
 import com.dearhyunji.auth.security.OAuthLoginSuccessHandler;
 import com.dearhyunji.auth.security.RedirectSavingAuthorizationRequestResolver;
-import com.dearhyunji.planner.profile.security.PlannerOnboardingFilter;
-import com.dearhyunji.planner.profile.service.port.PlannerProfileReader;
 
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
@@ -34,7 +33,7 @@ public class SecurityConfig {
             AccountOAuth2UserService accountOAuth2UserService,
             OAuthLoginSuccessHandler oauthLoginSuccessHandler,
             OAuthLoginFailureHandler oauthLoginFailureHandler,
-            PlannerProfileReader plannerProfileReader) throws Exception {
+            List<ApiSecurityCustomizer> securityCustomizers) throws Exception {
 
         http.authorizeHttpRequests(
             authorize -> authorize
@@ -97,12 +96,15 @@ public class SecurityConfig {
                     .logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT))
                     .deleteCookies("JSESSIONID")
             )
-            .addFilterBefore(new PlannerOnboardingFilter(plannerProfileReader), AuthorizationFilter.class)
             // 이메일 비밀번호 로그인 x
             // 브라우저 기본 로그인 팝업 해제
             .httpBasic(AbstractHttpConfigurer::disable)
             // 스프링 기본 로그인 페이지 해제
             .formLogin(AbstractHttpConfigurer::disable);
+
+        for (ApiSecurityCustomizer customizer : securityCustomizers) {
+            customizer.customize(http);
+        }
 
         return http.build();
     }

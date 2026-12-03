@@ -64,7 +64,7 @@
 - 운영 쿠키: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`
 - 변경 요청은 CSRF 검증. 로그인 사용자는 SecurityContext에서 식별
 - `GET /api/csrf`는 `permitAll`로 `XSRF-TOKEN` 쿠키를 발급하고 로그인·로그아웃 뒤 재발급
-- `GET /api/planner/me`, `POST /api/planner/me/onboarding`은 로그인만 확인하고 그 밖의 `/api/planner/me/**`는 온보딩 완료까지 확인
+- `GET /api/planner/me`, `POST /api/planner/me/onboarding`은 로그인만 확인하고 그 밖의 `/api/planner/**`는 온보딩 완료까지 확인
 - 로컬 OAuth callback은 `localhost:8080/login/oauth2/code/{provider}`, 성공 redirect는 5173·5174 허용 목록만 사용
 - 소유자 조건을 Repository 쿼리에 포함해 IDOR 방지
 - 장소 내용은 해당 슬롯을 열람한 요청 작성자만 조회 가능

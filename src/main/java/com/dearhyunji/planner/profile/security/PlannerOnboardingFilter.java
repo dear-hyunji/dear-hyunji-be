@@ -18,6 +18,7 @@ import com.dearhyunji.planner.profile.service.port.PlannerProfileReader;
 
 public class PlannerOnboardingFilter extends OncePerRequestFilter {
 
+    private static final String PLANNER_PATH_PREFIX = "/api/planner/";
     private static final String PLANNER_ME_PATH = "/api/planner/me";
     private static final String ONBOARDING_PATH = "/api/planner/me/onboarding";
 
@@ -30,10 +31,12 @@ public class PlannerOnboardingFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        if (!path.startsWith(PLANNER_ME_PATH + "/")) {
+        if (!path.startsWith(PLANNER_PATH_PREFIX)) {
             return true;
         }
-        return path.equals(ONBOARDING_PATH) && HttpMethod.POST.matches(request.getMethod());
+        boolean profileLookup = path.equals(PLANNER_ME_PATH) && HttpMethod.GET.matches(request.getMethod());
+        boolean onboarding = path.equals(ONBOARDING_PATH) && HttpMethod.POST.matches(request.getMethod());
+        return profileLookup || onboarding;
     }
 
     @Override

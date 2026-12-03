@@ -1,6 +1,7 @@
 package com.dearhyunji.guest.profile.service;
 
 import java.time.OffsetDateTime;
+import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,7 +40,7 @@ public class MeQueryService implements GuestProfileReader {
 
     @Override
     @Transactional(readOnly = true)
-    public java.util.Optional<GuestProfileSnapshot> findByAccountId(long accountId) {
+    public Optional<GuestProfileSnapshot> findByAccountId(long accountId) {
         return profileRepository.findByAccountId(accountId)
                 .map(profile -> new GuestProfileSnapshot(
                         profile.getId(),

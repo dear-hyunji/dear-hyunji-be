@@ -55,7 +55,7 @@ public class PlannerMeController {
             @ApiResponse(responseCode = "200", description = "플래너 온보딩 성공"),
             @ApiResponse(responseCode = "400", description = "활동 여행권역 누락 또는 잘못된 권역"),
             @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
-            @ApiResponse(responseCode = "409", description = "Guest 최초 설정 필요, 중복 온보딩 또는 무료체험 재사용")
+            @ApiResponse(responseCode = "409", description = "Guest 최초 설정 필요 (SETUP_REQUIRED), 중복 온보딩 또는 무료체험 재사용")
     })
     @SecurityRequirement(name = "sessionCookie")
     @SecurityRequirement(name = "csrfHeader")

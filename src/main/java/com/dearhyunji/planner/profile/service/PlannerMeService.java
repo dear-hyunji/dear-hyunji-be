@@ -49,7 +49,7 @@ public class PlannerMeService {
     @Transactional
     public PlannerMeResponse onboard(long accountId, PlannerOnboardingRequest request) {
         GuestProfileSnapshot guest = guestProfileReader.findByAccountId(accountId)
-                .orElseThrow(() -> new ApiException(PlannerProfileErrorCode.GUEST_SETUP_REQUIRED));
+                .orElseThrow(() -> new ApiException(PlannerProfileErrorCode.SETUP_REQUIRED));
         long regionId = parseRegionId(request == null ? null : request.regionId());
         PlannerProfileSnapshot planner = plannerProfileService.onboard(accountId, regionId);
         if (Boolean.TRUE.equals(request.startTrial())) {

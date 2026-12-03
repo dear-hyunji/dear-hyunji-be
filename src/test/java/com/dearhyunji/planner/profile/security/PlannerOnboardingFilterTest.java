@@ -58,6 +58,15 @@ class PlannerOnboardingFilterTest {
     }
 
     @Test
+    void blocksPlannerPathOutsideMeBeforeOnboarding() throws Exception {
+        long accountId = account();
+
+        mockMvc.perform(get("/api/planner/security-test").with(login(accountId)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
     void allowsPlannerSubPathAfterOnboarding() throws Exception {
         long accountId = account();
         long regionId = Long.parseLong(regionQueryService.getActiveRegionTree()
@@ -81,7 +90,7 @@ class PlannerOnboardingFilterTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"regionId\":\"" + regionId + "\",\"startTrial\":false}"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("GUEST_SETUP_REQUIRED"));
+                .andExpect(jsonPath("$.code").value("SETUP_REQUIRED"));
     }
 
     private long account() {
@@ -95,7 +104,7 @@ class PlannerOnboardingFilterTest {
     }
 
     @RestController
-    @RequestMapping("/api/planner/me/security-test")
+    @RequestMapping({"/api/planner/me/security-test", "/api/planner/security-test"})
     static class PlannerSecurityTestController {
 
         @GetMapping

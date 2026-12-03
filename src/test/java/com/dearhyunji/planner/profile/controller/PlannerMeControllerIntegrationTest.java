@@ -138,7 +138,7 @@ class PlannerMeControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"regionId\":\"" + regions()[0].id() + "\",\"startTrial\":false}"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("GUEST_SETUP_REQUIRED"));
+                .andExpect(jsonPath("$.code").value("SETUP_REQUIRED"));
     }
 
     @Test
