@@ -63,7 +63,9 @@ public class RegionQueryService implements RegionReader {
 
     @Override
     public RegionSnapshot getSelectableRegion(long regionId) {
-        Region region = findRegion(regionId);
+        // 선택 검증용이라 없는 id도 잘못된 입력으로 본다(400). 기존 데이터 조회는 getRegion의 404.
+        Region region = regionRepository.findWithParentById(regionId)
+                .orElseThrow(() -> new ApiException(RegionErrorCode.REGION_INVALID));
         Region parent = region.getParent();
         if (!region.isActive()
                 || region.getType() != RegionType.TRAVEL_ZONE

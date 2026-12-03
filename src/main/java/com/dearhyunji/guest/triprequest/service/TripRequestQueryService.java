@@ -31,7 +31,6 @@ import com.dearhyunji.guest.triprequest.dto.TripRegionResponse;
 import com.dearhyunji.guest.triprequest.dto.TripRequestCardResponse;
 import com.dearhyunji.guest.triprequest.dto.TripRequestDetailResponse;
 import com.dearhyunji.guest.triprequest.repository.TripRequestRepository;
-import com.dearhyunji.region.service.RegionErrorCode;
 import com.dearhyunji.region.service.port.RegionReader;
 import com.dearhyunji.region.service.port.RegionSnapshot;
 
@@ -67,8 +66,9 @@ public class TripRequestQueryService {
         if (size < 1 || size > MAX_LIMIT) {
             throw new ApiException(CommonErrorCode.BAD_REQUEST);
         }
+        // 없는 권역·상위 그룹으로 거르면 빈 목록이 아니라 400. 작성 화면과 같은 기준(Region Port).
         if (regionId != null) {
-            requireSelectableRegion(regionId);
+            regionReader.getSelectableRegion(regionId);
         }
         // scope에 정렬·지역을 넣어 서명 → 다른 정렬·지역의 cursor를 들고 오면 400.
         String scope = FEED_SCOPE + ":" + sort.name() + ":" + (regionId == null ? "all" : regionId);
@@ -93,19 +93,6 @@ public class TripRequestQueryService {
         List<TripRequestCardResponse> items = requests.stream().map(r -> card(r, regions)).toList();
         String next = hasNext ? cursorCodec.encode(scope, FeedPosition.after(requests.getLast(), sort).encode()) : null;
         return new CursorPage<>(items, next);
-    }
-
-    // 없는 권역·상위 그룹으로 거르면 빈 목록이 아니라 400. 작성 화면과 같은 기준(Region Port).
-    // 없는 id는 Port가 404를 주지만, 필터 값이 잘못된 것이라 400 REGION_INVALID로 맞춘다.
-    private void requireSelectableRegion(long regionId) {
-        try {
-            regionReader.getSelectableRegion(regionId);
-        } catch (ApiException e) {
-            if (e.errorCode() == RegionErrorCode.REGION_NOT_FOUND) {
-                throw new ApiException(RegionErrorCode.REGION_INVALID);
-            }
-            throw e;
-        }
     }
 
     // 조회수는 남이 볼 때만 +1: 내가 내 의뢰서를 새로고침해서 인기순이 올라가면 안 되니까.

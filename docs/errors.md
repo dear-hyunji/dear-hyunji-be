@@ -47,7 +47,7 @@
 | 400 | `REGION_REQUIRED` | 권역 0개 또는 regionId 빈 값 |
 | 400 | `TOO_MANY_REGIONS` | 권역 4개 이상 [BE 추가] |
 | 400 | `DUPLICATE_REGION` | 같은 권역 두 번 [BE 추가] |
-| 400 | `REGION_INVALID` | 상위 그룹·비활성 권역, 숫자가 아닌 regionId |
+| 400 | `REGION_INVALID` | 없는 권역·상위 그룹·비활성 권역, 숫자가 아닌 regionId |
 | 400 | `INVALID_DATES` | 오는 날 < 가는 날 (권역별) |
 | 400 | `OVERLAPPING_REGION_DATES` | 권역끼리 기간이 겹침. 앞 권역 마지막 날 = 뒤 권역 첫날(이동일)과 사이 빈 날은 허용 [BE 추가] |
 | 400 | `PAST_DATE` | 첫 권역 시작일이 오늘보다 전. 오늘 출발·여행 중 새 의뢰는 허용 [BE 추가] |
