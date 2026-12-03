@@ -14,6 +14,7 @@ import com.dearhyunji.guest.profile.service.port.GuestProfileSnapshot;
 import com.dearhyunji.planner.profile.domain.PlannerProfileErrorCode;
 import com.dearhyunji.planner.profile.dto.PlannerMeResponse;
 import com.dearhyunji.planner.profile.dto.PlannerOnboardingRequest;
+import com.dearhyunji.planner.profile.dto.PlannerRegionChangeRequest;
 import com.dearhyunji.planner.profile.dto.PlannerRegionResponse;
 import com.dearhyunji.planner.profile.service.port.PlannerProfileSnapshot;
 import com.dearhyunji.planner.profile.service.port.RegisteredRegionSnapshot;
@@ -56,6 +57,13 @@ public class PlannerMeService {
         }
         SubscriptionSnapshot subscription = subscriptionService.getSnapshot(planner.plannerId(), accountId);
         return response(guest.nickname(), Optional.of(planner), subscription);
+    }
+
+    @Transactional
+    public PlannerMeResponse changeRegion(long accountId, PlannerRegionChangeRequest request) {
+        long regionId = parseRegionId(request == null ? null : request.regionId());
+        plannerProfileService.changeRegion(accountId, regionId);
+        return me(accountId);
     }
 
     private PlannerMeResponse response(String nickname,

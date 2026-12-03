@@ -10,6 +10,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 
 import com.dearhyunji.auth.security.AccountOAuth2UserService;
@@ -17,6 +18,8 @@ import com.dearhyunji.auth.security.LoginRedirectPolicy;
 import com.dearhyunji.auth.security.OAuthLoginFailureHandler;
 import com.dearhyunji.auth.security.OAuthLoginSuccessHandler;
 import com.dearhyunji.auth.security.RedirectSavingAuthorizationRequestResolver;
+import com.dearhyunji.planner.profile.security.PlannerOnboardingFilter;
+import com.dearhyunji.planner.profile.service.port.PlannerProfileReader;
 
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
@@ -30,7 +33,8 @@ public class SecurityConfig {
             LoginRedirectPolicy loginRedirectPolicy,
             AccountOAuth2UserService accountOAuth2UserService,
             OAuthLoginSuccessHandler oauthLoginSuccessHandler,
-            OAuthLoginFailureHandler oauthLoginFailureHandler) throws Exception {
+            OAuthLoginFailureHandler oauthLoginFailureHandler,
+            PlannerProfileReader plannerProfileReader) throws Exception {
 
         http.authorizeHttpRequests(
             authorize -> authorize
@@ -93,6 +97,7 @@ public class SecurityConfig {
                     .logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT))
                     .deleteCookies("JSESSIONID")
             )
+            .addFilterBefore(new PlannerOnboardingFilter(plannerProfileReader), AuthorizationFilter.class)
             // 이메일 비밀번호 로그인 x
             // 브라우저 기본 로그인 팝업 해제
             .httpBasic(AbstractHttpConfigurer::disable)
