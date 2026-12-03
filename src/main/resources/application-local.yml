@@ -11,6 +11,8 @@ server:
         secure: ${SESSION_COOKIE_SECURE:false}
 
 app:
+  auth:
+    trial-subject-pepper: ${TRIAL_SUBJECT_PEPPER:local-trial-subject-pepper-change-me}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174}
 
