@@ -26,8 +26,8 @@
 
 다음 계약으로 도메인 간 직접 참조를 막습니다.
 
-- 조석래 TripRequest → 홍정현 Proposal: `canPropose(requestId, plannerId)`
-- 조석래 TripRequest → 홍정현 Proposal: `checkAndLockForProposalSubmission(requestId, plannerId)`
+- 조석래 TripRequest → 홍정현 Proposal: `canPropose(tripRequestRegionId, plannerId)`
+- 조석래 TripRequest → 홍정현 Proposal: `checkAndLockForProposalSubmission(tripRequestRegionId, plannerId)`
 - 홍정현 Subscription → 조석래 Unlock·홍정현 Proposal: `getSubscriptionSnapshot(plannerId)`
 - 홍정현 Proposal → 조석래 Unlock: `getProposalBasePrice(proposalId, slotId?)`
 - 조석래 Unlock → 홍정현 Proposal: `getUnlockedSlotIds(guestProfileId, proposalId)`
@@ -42,7 +42,8 @@
 
 정산 원천의 누락·중복과 스냅샷 계약 테스트는 Unlock Owner, 수수료·지급액 계산과 중복 정산 방지는 Settlement Owner가 담당합니다. 원장과 정산의 대사 차이 0원 통합 테스트는 두 Owner가 공동으로 관리합니다.
 
-- `canPropose`는 사전 조회이며 실제 제출은 `checkAndLockForProposalSubmission`을 같은 트랜잭션에서 호출하여 자동 마감과 직렬화합니다.
+- 제안 대상은 의뢰서의 권역 한 줄(`trip_request_regions.id`)입니다. 현지 한 명은 권역 한 줄에 제안서 하나만 낼 수 있습니다: `UNIQUE (trip_request_region_id, planner_id)` (2026-12-03 변경, 기존: 의뢰서 단위).
+- `canPropose`는 사전 조회이며 실제 제출은 `checkAndLockForProposalSubmission`을 같은 트랜잭션에서 호출하여 자동 마감과 직렬화합니다. 잠금은 권역 행이 아니라 상위 `trip_requests` 행에 겁니다. 마감 상태가 의뢰서 전체에 하나이기 때문입니다.
 - 전체 열기의 추가 차감액은 `max(0, fullPriceOriginal - 기존 개별 열람 slot priceSnapshot의 중복 없는 합계)`입니다.
 - 보너스로 열람한 금액도 플래너 매출에 포함하며 `grossRevenueWon=(paidSpent+bonusSpent)×100`으로 고정합니다. 보너스 사용분은 플랫폼 프로모션 부담입니다.
 

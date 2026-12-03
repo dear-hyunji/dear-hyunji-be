@@ -41,7 +41,7 @@
 | `trip_request_regions` | INDEX `(region_id, trip_request_id)` | 플래너 피드: 자기 권역 행만 조회 |
 | 요청 | 권역 수 1~3개(D5), 권역 기간끼리 겹치지 않음, 사이 빈 날은 허용(D8) | Service 검증 (DB CHECK로는 행 간 비교 불가) |
 
-- 자동 마감: 첫 권역 출발 전날 00:00. 여행 완료: 마지막 권역 종료일이 지난 후 (D6).
+- 자동 마감: 마지막 권역 종료일 23:59. 여행 완료: 마지막 권역 종료일이 지난 후 (D6, 2026-12-03 변경).
 
 - Proposal 대상이 `trip_request_id` → `trip_request_region_id`로 바뀐다 (Proposal Owner 홍정현). UNIQUE `(trip_request_region_id, planner_id)`.
 - 내부 Port `canPropose`, `checkAndLockForProposalSubmission`의 인자가 `tripRequestRegionId`로 바뀐다. 잠금은 상위 `trip_requests` 행 기준(자동 마감과 직렬화).
@@ -107,6 +107,6 @@
 - **D3.** 교차 참조는 ID만 저장하지 않고 실제 FK로 건다. 삭제 정책은 CASCADE가 아니라 RESTRICT. `guest_profiles.region_id → regions.id`는 바로 연결하고, `unlocks.proposal_id → proposals.id`, `unlocks.proposal_slot_id → proposal_slots.id`는 홍정현이 Proposal 테이블을 만든 뒤 연결한다.
 - **D4.** Flyway 파일명은 `VyyyyMMddHHmmss__` 규칙을 유지한다.
 - **D5.** 여행 요청 하나에 고를 수 있는 권역은 최대 3개.
-- **D6.** 마감·여행 완료 상태는 요청 전체에 하나. 자동 마감은 첫 권역 출발 전날 00:00, 여행 완료는 마지막 권역 종료일이 지난 후.
+- **D6.** 마감·여행 완료 상태는 요청 전체에 하나. 자동 마감은 마지막 권역 종료일 23:59(2026-12-03 변경: 여행 중에도 새 제안을 받기 위해), 여행 완료는 마지막 권역 종료일이 지난 후.
 - **D7.** 같은 권역을 떨어진 날짜로 다시 넣는 경우(강릉 → 평창 → 강릉)는 MVP에서 불허. 필요해지면 이후 확장.
 - **D8.** 권역 기간 사이의 빈 날(이동일·휴식일)은 허용하고, 권역 기간끼리 겹치는 것만 막는다. 요청 전체 기간은 가장 빠른 권역 시작일부터 가장 늦은 권역 종료일까지로 계산한다.

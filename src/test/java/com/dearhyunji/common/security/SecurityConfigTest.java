@@ -58,7 +58,9 @@ class SecurityConfigTest {
     @Test
     void publicReadEndpointsDoNotRequireLogin() throws Exception {
         mockMvc.perform(get("/api/regions")).andExpect(status().isOk());
-        mockMvc.perform(get("/api/trip-requests")).andExpect(status().isNotFound());
+        // POST만 있는 지금은 401만 아니면 통과로 본다. 목록 GET은 F-REQ-04에서 200으로 바꾼다.
+        mockMvc.perform(get("/api/trip-requests"))
+                .andExpect(result -> assertThat(result.getResponse().getStatus()).isNotEqualTo(401));
         mockMvc.perform(get("/api/charge-packages")).andExpect(status().isNotFound());
     }
 
