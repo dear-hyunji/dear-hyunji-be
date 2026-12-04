@@ -68,7 +68,9 @@ export interface RegionGroup extends RegionOption {
 
 ```ts
 
+// regionId는 내 여행권역 id. 피드 regionId 필터 기본값·지역 선택 미리 채우기용
 export interface Region {
+  regionId: string
   group: string
   travelZone: string
 }

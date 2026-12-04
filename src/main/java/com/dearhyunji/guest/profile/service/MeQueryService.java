@@ -58,7 +58,7 @@ public class MeQueryService implements GuestProfileReader {
                 .atZone(TimeConfig.BUSINESS_ZONE)
                 .toOffsetDateTime();
         return MeResponse.setUp(profile.getNickname(),
-                new RegionResponse(region.parentName(), region.name()),
+                new RegionResponse(String.valueOf(region.id()), region.parentName(), region.name()),
                 regionChangedAt);
     }
 }
