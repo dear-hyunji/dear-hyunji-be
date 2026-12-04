@@ -55,8 +55,8 @@ export interface RegionGroup extends RegionOption {
 |---|---|
 | `POST /api/planner/me/onboarding` | `{ regionId: string, startTrial: boolean }` |
 | `PATCH /api/planner/me/region` | `{ regionId: string }` |
-| `POST /api/planner/me/library-places` | `{ placeToken: string, memo: string, closedDays: ClosedDay[] }` |
-| `PATCH /api/planner/me/library-places/{id}` | `{ memo: string, closedDays: ClosedDay[] }` |
+| `POST /api/planner/me/library-places` | `{ placeToken: string, memo: string, closedDays: ClosedDay[], operatingInfoConfirmed: boolean }` |
+| `PATCH /api/planner/me/library-places/{id}` | `{ memo: string, closedDays: ClosedDay[], operatingInfoConfirmed: boolean }` |
 | `PUT /api/planner/me/proposals/draft?requestId=` | `ProposalDraft` |
 | `POST /api/planner/me/proposals/validate` | `ProposalDraft` |
 | `POST /api/planner/me/proposals/ai-picks` | `{ requestId: string }` |
@@ -64,6 +64,8 @@ export interface RegionGroup extends RegionOption {
 | `POST /api/planner/me/proposals` | `ProposalDraft` (서버가 다시 검증) |
 | `POST /api/planner/me/subscription` | `{ plan: 'PREMIUM' }` |
 | `PATCH /api/planner/me/subscription` | `{ autoRenew: boolean }` |
+
+`operatingInfoConfirmed=false`이면 `closedDays`는 빈 배열이어야 하며 장소함 저장은 허용합니다. `true`이면 플래너가 카카오맵 장소 페이지 또는 매장 공식 채널에서 최신 운영 정보를 확인했다는 뜻이며, 빈 배열은 `정기 휴무 없음`을 확인한 것으로 처리합니다.
 
 ## 응답 타입: 현지에게 (유빈이)
 
@@ -374,10 +376,12 @@ export interface LibraryPlace {
   category: PlaceCategory
   memo: string
   closedDays: ClosedDay[]
-  status: 'OPEN' | 'SUSPECT_CLOSED'
+  status: 'OPEN' | 'SUSPECT_CLOSED' | 'CLOSED'
   verificationStatus: 'KAKAO_ONLY' | 'PUBLIC_DATA_VERIFIED'
+  closedDaysSource: 'UNCONFIRMED' | 'PLANNER_CONFIRMED'
   publicDataCheckedAt: string | null
-  closedDaysCheckedAt: string
+  closedDaysCheckedAt: string | null
+  placeUrl: string
 }
 
 export interface LibraryPlaceList {

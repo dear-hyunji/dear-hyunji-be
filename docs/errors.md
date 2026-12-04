@@ -92,7 +92,7 @@
 | 400 | `MAP_PLACE_REQUIRED` | 지도(카카오)에서 고르지 않은 장소 |
 | 400 | `INVALID_PLACE_TOKEN` | 장소 선택 토큰 형식·서명·내용이 잘못됨 |
 | 400 | `PLACE_TOKEN_EXPIRED` | 장소 선택 토큰의 10분 유효기간 만료 |
-| 400 | `INVALID_CLOSED_DAYS` | 정기 휴무 요일 형식 오류 |
+| 400 | `INVALID_CLOSED_DAYS` | 정기 휴무 요일 형식 오류 또는 운영 정보 미확인 상태에서 휴무 요일 전달 |
 | 400 | `MEMO_TOO_LONG` | 장소 메모 1000자 초과 |
 | 404 | `LIBRARY_PLACE_NOT_FOUND` | 현재 플래너가 보유한 활성 장소가 아님 |
 | 422 | `PLACE_CLOSED` | 공공데이터에서 이미 폐업한 장소로 확인됨 |

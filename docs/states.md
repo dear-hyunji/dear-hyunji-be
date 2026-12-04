@@ -85,10 +85,11 @@
 |---|---|---|
 | `LedgerKind` | `CHARGE`, `BONUS`, `UNLOCK_ALL`, `UNLOCK_SLOT`, `REVERSAL` | 원장. `REVERSAL`은 사용 당시 재원으로 되돌리는 정정 역거래 |
 | `UnlockScope` | `ALL`, `SLOT` | 열람 요청 |
-| `LibraryPlaceStatus` | `OPEN`, `SUSPECT_CLOSED` | 카카오 장소는 `OPEN`으로 등록. 이후 공공데이터에서 폐업이 확인되면 `SUSPECT_CLOSED`, 정상 재확인 시 `OPEN`. 외부 장애·단순 미매칭만으로 상태를 바꾸지 않아요 |
+| `LibraryPlaceStatus` | `OPEN`, `SUSPECT_CLOSED`, `CLOSED` | 카카오 장소는 `OPEN`으로 등록. 폐업 의심은 `SUSPECT_CLOSED`, 폐업이 명확하면 `CLOSED`, 정상 재확인 시 `OPEN`. 외부 장애·단순 미매칭만으로 상태를 바꾸지 않아요 |
 | `PlaceVerificationStatus` | `KAKAO_ONLY`, `PUBLIC_DATA_VERIFIED` | 공공데이터 미매칭·장애여도 `KAKAO_ONLY`로 등록. 정상 영업 사업장과 매칭되면 `PUBLIC_DATA_VERIFIED` |
 | `PlaceCategory` | `식당`, `카페`, `숙소`, `볼거리`, `즐길거리`, `쇼핑` | DB 코드: `RESTAURANT`, `CAFE`, `ACCOMMODATION`, `ATTRACTION`, `ACTIVITY`, `SHOPPING` |
-| `ClosedDay` | 월~일 | DB 코드: `MONDAY`, `TUESDAY`, `WEDNESDAY`, `THURSDAY`, `FRIDAY`, `SATURDAY`, `SUNDAY`. 행이 없으면 정기 휴무 없음. 플래너가 등록·수정할 때 `closedDaysCheckedAt`을 갱신 |
+| `ClosedDaysSource` | `UNCONFIRMED`, `PLANNER_CONFIRMED` | 미확인 장소도 장소함 저장 가능. 플래너가 카카오맵 또는 매장 공식 채널에서 확인 완료하면 확인 시각을 기록 |
+| `ClosedDay` | 월~일 | DB 코드: `MONDAY`, `TUESDAY`, `WEDNESDAY`, `THURSDAY`, `FRIDAY`, `SATURDAY`, `SUNDAY`. `PLANNER_CONFIRMED`인데 행이 없으면 정기 휴무 없음 확인 |
 | `BadgeKind` | `PASS`, `CHECK`, `VIOLATION` | 검증 배지. `VIOLATION`이 하나라도 있으면 제출 불가 |
 | `BadgeSource` | `PUBLIC_DATA`, `AI`, `RULE` | 배지 근거 출처 |
 | `AuthProvider` | `GOOGLE`, `NAVER` | 계정 구분 |
