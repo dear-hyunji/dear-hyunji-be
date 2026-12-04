@@ -85,8 +85,9 @@
 |---|---|---|
 | `LedgerKind` | `CHARGE`, `BONUS`, `UNLOCK_ALL`, `UNLOCK_SLOT`, `REVERSAL` | 원장. `REVERSAL`은 사용 당시 재원으로 되돌리는 정정 역거래 |
 | `UnlockScope` | `ALL`, `SLOT` | 열람 요청 |
-| `LibraryPlaceStatus` | `OPEN`, `SUSPECT_CLOSED` | 공공데이터 적재 배치가 폐업 의심이면 바꿔요 |
+| `LibraryPlaceStatus` | `OPEN`, `SUSPECT_CLOSED` | 등록 시 공공데이터 정상 영업 확인이 필수. 이후 배치에서 폐업 확인 시 `SUSPECT_CLOSED`, 정상 재확인 시 `OPEN`. 외부 장애·단순 미매칭만으로 상태를 바꾸지 않아요 |
 | `PlaceCategory` | `식당`, `카페`, `숙소`, `볼거리`, `즐길거리`, `쇼핑` | DB 코드: `RESTAURANT`, `CAFE`, `ACCOMMODATION`, `ATTRACTION`, `ACTIVITY`, `SHOPPING` |
+| `ClosedDay` | 월~일 | DB 코드: `MONDAY`, `TUESDAY`, `WEDNESDAY`, `THURSDAY`, `FRIDAY`, `SATURDAY`, `SUNDAY`. 행이 없으면 정기 휴무 없음 |
 | `BadgeKind` | `PASS`, `CHECK`, `VIOLATION` | 검증 배지. `VIOLATION`이 하나라도 있으면 제출 불가 |
 | `BadgeSource` | `PUBLIC_DATA`, `AI`, `RULE` | 배지 근거 출처 |
 | `AuthProvider` | `GOOGLE`, `NAVER` | 계정 구분 |

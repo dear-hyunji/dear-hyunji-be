@@ -55,7 +55,8 @@ export interface RegionGroup extends RegionOption {
 |---|---|
 | `POST /api/planner/me/onboarding` | `{ regionId: string, startTrial: boolean }` |
 | `PATCH /api/planner/me/region` | `{ regionId: string }` |
-| `POST /api/planner/me/library-places` | `{ kakaoId: string, memo: string, closedDays: string[] }` |
+| `POST /api/planner/me/library-places` | `{ placeToken: string, memo: string, closedDays: ClosedDay[] }` |
+| `PATCH /api/planner/me/library-places/{id}` | `{ memo: string, closedDays: ClosedDay[] }` |
 | `PUT /api/planner/me/proposals/draft?requestId=` | `ProposalDraft` |
 | `POST /api/planner/me/proposals/validate` | `ProposalDraft` |
 | `POST /api/planner/me/proposals/ai-picks` | `{ requestId: string }` |
@@ -356,14 +357,31 @@ export interface FeedSummary {
 export type PlaceCategory = '식당' | '카페' | '숙소' | '볼거리' | '즐길거리' | '쇼핑'
 export const CATEGORIES: PlaceCategory[] = ['식당', '카페', '숙소', '볼거리', '즐길거리', '쇼핑']
 
+export type ClosedDay =
+  | 'MONDAY'
+  | 'TUESDAY'
+  | 'WEDNESDAY'
+  | 'THURSDAY'
+  | 'FRIDAY'
+  | 'SATURDAY'
+  | 'SUNDAY'
+
 export interface LibraryPlace {
   id: string
+  kakaoId: string
   name: string
   area: string
   category: PlaceCategory
   memo: string
-  closedDays: string[]
+  closedDays: ClosedDay[]
   status: 'OPEN' | 'SUSPECT_CLOSED'
+  publicDataCheckedAt: string
+}
+
+export interface LibraryPlaceList {
+  items: LibraryPlace[]
+  totalCount: number
+  capacity: 300
 }
 
 // 카카오 장소 검색 결과. 직접 입력은 받지 않는다.
@@ -373,6 +391,20 @@ export interface MapPlace {
   area: string
   kind: string
   category: PlaceCategory
+  addressName: string
+  roadAddressName: string | null
+  phone: string | null
+  latitude: number
+  longitude: number
+  placeUrl: string
+  // 백엔드가 확인한 카카오 검색 결과임을 증명하는 10분 유효 opaque 서명 토큰
+  placeToken: string
+}
+
+export interface PlaceSearchResult {
+  items: MapPlace[]
+  page: number
+  isEnd: boolean
 }
 
 export type BadgeKind = 'PASS' | 'CHECK' | 'VIOLATION'

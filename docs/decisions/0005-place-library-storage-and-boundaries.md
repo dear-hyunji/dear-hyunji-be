@@ -1,0 +1,143 @@
+# ADR 0005: PlaceLibrary 저장 정책과 장소 데이터 경계
+
+- 상태: 확정
+- 결정일: 2026-12-04
+- Owner: 홍정현 / PlaceLibrary·Proposal
+- 필수 Reviewer: 조석래 / Guest API·Unlock·MyPlan
+
+## 배경
+
+플래너는 카카오 장소를 검색해 개인 장소 라이브러리에 보관하거나 제안서에서 한 번만 사용할 수 있습니다. Guest는 카카오 장소를 직접 검색하지 않고, Proposal에서 공개되었거나 Unlock으로 연 장소를 조회하고 MyPlan에 조합합니다.
+
+카카오 장소 검색 결과를 프론트가 다시 보내게 하면 장소명·주소·좌표를 변조할 수 있습니다. 또한 카카오 장소 검색은 키워드 검색이며 `kakaoPlaceId` 하나만으로 장소 전체를 다시 조회하는 단건 API를 전제로 할 수 없습니다. 따라서 백엔드가 확인한 검색 결과임을 증명하는 서명 토큰이 필요합니다.
+
+## 결정
+
+### 1. 장소 선택 토큰
+
+- 백엔드가 카카오 장소를 검색하고 각 결과에 HMAC-SHA256 서명 `placeToken`을 발급합니다.
+- 토큰은 opaque 문자열이며 유효기간은 10분입니다.
+- 서명 비밀값은 32바이트 이상의 운영 환경변수 `PLACE_TOKEN_SECRET`로 주입하고 저장소에 커밋하지 않습니다.
+- 토큰에는 버전, 카카오 장소 ID, 장소명, 서비스·카카오 카테고리, 주소, 전화번호, 좌표, 카카오맵 URL, 발급·만료 시각을 포함합니다.
+- 프론트는 토큰을 해석하지 않고 PlaceLibrary 등록 또는 Proposal의 `KAKAO_DIRECT` 장소 추가 요청에 그대로 반환합니다.
+- 토큰 원문이나 카카오 원본 JSON은 DB에 임시 저장하지 않습니다.
+- 서명·내용 오류는 400 `INVALID_PLACE_TOKEN`, 만료는 400 `PLACE_TOKEN_EXPIRED`입니다.
+
+### 2. 카카오 검색과 저장 범위
+
+- 카카오 장소 검색은 Planner API에서만 제공합니다. Guest는 ProposalSlot에 저장된 장소만 사용합니다.
+- 검색 주소는 `GET /api/planner/places/search`입니다.
+- PlaceLibrary에는 서비스에 필요한 정규화 스냅샷만 저장하며 카카오 원본 응답 전체는 저장하지 않습니다.
+- 서비스 카테고리는 `RESTAURANT`, `CAFE`, `ACCOMMODATION`, `ATTRACTION`, `ACTIVITY`, `SHOPPING`입니다.
+- 분류할 수 없는 장소는 422 `UNSUPPORTED_PLACE_CATEGORY`로 등록을 거절합니다.
+
+### 3. 공공데이터 영업 확인
+
+- PlaceLibrary 등록에는 공공데이터 정상 영업 확인이 필수입니다.
+- 미매칭·복수 후보로 특정 불가는 422 `NO_PUBLIC_DATA`, 이미 폐업은 422 `PLACE_CLOSED`입니다.
+- 공공데이터 장애·시간 초과는 장소 없음으로 취급하지 않고 503·504로 구분합니다.
+- 공공데이터를 찾지 못한 카카오 장소도 Proposal에서 `KAKAO_DIRECT`로 이번만 사용하는 것은 허용합니다.
+- 등록 뒤 배치에서 폐업이 확인되면 `SUSPECT_CLOSED`로 바꾸되 자동 삭제하지 않습니다. 단순 미매칭이나 외부 장애만으로 상태를 바꾸지 않습니다.
+
+공공데이터 공급자와 매칭 알고리즘은 `BusinessStatusVerifier` Port 뒤에 격리합니다. 공급자가 바뀌어도 PlaceLibrary Domain Service와 공개 API 계약은 유지합니다.
+
+### 4. 메모·휴무일·삭제
+
+- `memo`는 플래너 내부 메모이며 최대 1000자입니다. Proposal의 Guest 공개 추천 문구로 자동 복사하지 않습니다.
+- 정기 휴무는 월~일 Enum을 `place_library_closed_days` 자식 테이블에 저장합니다. 자식 행이 없으면 정기 휴무 없음입니다.
+- 장소함 제거는 물리 삭제 대신 `archived_at`을 기록합니다. 기존 ProposalSlot은 영향을 받지 않습니다.
+- 같은 카카오 장소를 다시 등록하면 기존 archived 항목을 검증 후 복원합니다.
+
+### 5. 중복·용량·경합
+
+- 플래너별 같은 카카오 장소는 하나만 유지하며 `UNIQUE (planner_id, kakao_place_id)`를 적용합니다.
+- 활성 장소는 플래너당 최대 300개입니다.
+- PlaceLibrary가 PlannerProfile Repository를 직접 참조하지 않도록 `lockForLibraryRegistration(plannerId)` Port를 사용합니다.
+- 등록 트랜잭션에서 위 Port로 PlannerProfile 행을 `PESSIMISTIC_WRITE` 잠근 뒤 활성 개수를 확인하여 동시 요청에도 300개를 넘지 않게 합니다.
+- 카카오·공공데이터 외부 호출은 DB 트랜잭션과 행 잠금을 시작하기 전에 끝냅니다.
+- 장소 수정에는 낙관적 버전(`version`)을 사용합니다.
+
+### 6. Entity와 Flyway
+
+`place_library_items`의 확정 컬럼은 다음과 같습니다.
+
+| 컬럼 | 타입 | 규칙 |
+|---|---|---|
+| `id` | `BIGINT` | PK, AUTO_INCREMENT |
+| `planner_id` | `BIGINT` | `planner_profiles.id` FK, NOT NULL |
+| `kakao_place_id` | `VARCHAR(50)` | NOT NULL |
+| `name` | `VARCHAR(200)` | NOT NULL |
+| `category` | `VARCHAR(30)` | 서비스 카테고리 CHECK |
+| `kakao_category_name` | `VARCHAR(255)` | NOT NULL |
+| `phone` | `VARCHAR(30)` | NULL 허용 |
+| `address_name` | `VARCHAR(255)` | NOT NULL |
+| `road_address_name` | `VARCHAR(255)` | NULL 허용 |
+| `longitude` | `DECIMAL(11,8)` | NOT NULL |
+| `latitude` | `DECIMAL(10,8)` | NOT NULL |
+| `place_url` | `VARCHAR(500)` | NOT NULL |
+| `memo` | `VARCHAR(1000)` | NOT NULL |
+| `status` | `VARCHAR(30)` | `OPEN`, `SUSPECT_CLOSED` CHECK |
+| `public_data_source` | `VARCHAR(50)` | NOT NULL |
+| `public_data_id` | `VARCHAR(100)` | NOT NULL |
+| `public_data_checked_at` | `DATETIME(6)` | NOT NULL |
+| `kakao_refreshed_at` | `DATETIME(6)` | NOT NULL |
+| `archived_at` | `DATETIME(6)` | NULL이면 활성 |
+| `created_at`, `updated_at` | `DATETIME(6)` | NOT NULL |
+| `version` | `BIGINT` | 낙관적 잠금, 기본 0 |
+
+`place_library_closed_days`는 `(place_library_item_id, day_of_week)` 복합 PK를 사용합니다.
+
+제약과 인덱스는 다음으로 고정합니다.
+
+- `UNIQUE (planner_id, kakao_place_id)`
+- `place_library_closed_days.place_library_item_id` → `place_library_items.id` FK
+- 모든 FK 삭제 정책은 RESTRICT
+- `(planner_id, archived_at, category, id)` 활성 카테고리 조회 인덱스
+- `(planner_id, archived_at, status, id)` 활성 상태 조회 인덱스
+- `(status, public_data_checked_at, id)` 영업 상태 재검증 인덱스
+
+실제 Flyway 버전은 구현 시작 시 최신 migration을 확인한 후 예약합니다. 이미 적용된 migration은 수정하지 않으며 JPA는 계속 `ddl-auto=validate`를 사용합니다.
+
+### 7. 공개 API
+
+| 메서드 | 주소 | 책임 |
+|---|---|---|
+| GET | `/api/planner/places/search` | 카카오 검색과 `placeToken` 발급 |
+| GET | `/api/planner/me/library-places` | 활성 장소 목록·총 개수·300개 용량 반환 |
+| POST | `/api/planner/me/library-places` | 토큰·공공데이터 검증 후 등록 또는 복원 |
+| PATCH | `/api/planner/me/library-places/{id}` | 메모·정기 휴무 수정 |
+| DELETE | `/api/planner/me/library-places/{id}` | 보관 해제 |
+
+모든 API는 로그인·Planner 온보딩 완료가 필요합니다. `plannerId`는 요청에서 받지 않고 세션 Account에서 결정합니다.
+
+### 8. 내부 Port
+
+`PlaceSelectionVerifier.verify(placeToken)`은 서명·만료를 검증하고 정규화한 카카오 장소 snapshot을 반환합니다.
+
+`BusinessStatusVerifier.verify(kakaoPlaceSnapshot)`은 `VERIFIED_OPEN`, `NO_MATCH`, `AMBIGUOUS`, `CLOSED` 중 하나를 반환합니다.
+
+`lockForLibraryRegistration(plannerId)`은 PlannerProfile Owner가 제공하며 장소 등록 트랜잭션의 용량 확인을 직렬화합니다. PlaceLibrary는 PlannerProfile Entity·Repository를 직접 참조하지 않습니다.
+
+Proposal은 PlaceLibrary Entity·Repository를 직접 참조하지 않고 다음 Port만 사용합니다.
+
+```text
+getOwnedActivePlaces(plannerId, libraryPlaceIds)
+```
+
+반환값은 장소함 ID, 카카오 ID, 장소명, 카테고리, 주소, 좌표, 전화번호, 카카오맵 URL, 휴무 요일, 상태, 공공데이터 확인 시각입니다. 플래너 내부 메모는 반환하지 않습니다. 요청 순서를 보존하고 하나라도 타인 소유·보관 해제·누락이면 전체 요청을 실패시킵니다.
+
+### 9. Proposal·Unlock·MyPlan 경계
+
+- Proposal은 라이브러리 장소를 가져오더라도 제출 시 ProposalSlot에 장소 스냅샷을 저장합니다.
+- `KAKAO_DIRECT`는 PlaceLibrary를 만들지 않고 ProposalSlot에만 스냅샷을 저장합니다.
+- Guest 제안서 조회는 잠긴 장소에 실제 장소명·카카오 ID·정확한 주소·정확한 좌표를 반환하지 않습니다. 미리 위치는 정확한 좌표와 분리된 결정적 흐림 좌표를 사용합니다.
+- Unlock 이후 또는 공개 슬롯만 정확한 장소 내용을 반환합니다.
+- MyPlan은 카카오를 검색하거나 PlaceLibrary를 읽지 않고, 접근 가능한 ProposalSlot ID와 일정 순서만 저장합니다.
+- PlaceLibrary 수정·보관 해제는 이미 제출된 Proposal과 저장된 MyPlan을 변경하지 않습니다.
+
+## 결과
+
+- 카카오 검색 결과 변조를 막으면서 별도 임시 검색 캐시를 운영하지 않습니다.
+- 외부 장소 데이터, 플래너 내부 데이터, Guest 공개 데이터의 소유 경계가 분리됩니다.
+- PlaceLibrary를 먼저 구현해도 Proposal·Unlock·MyPlan의 Entity나 Repository에 직접 의존하지 않습니다.
+- 기존 `/api/places/search`와 `kakaoId` 단독 등록 계약이 바뀌므로 Planner 프론트의 API 함수·타입·Mock은 연결된 프론트 PR에서 함께 변경합니다.

@@ -210,6 +210,8 @@ Review → Proposal, Unlock
 | `GuestProfileReader.findByAccountId(accountId)` | 조석래 / GuestProfile | 홍정현 / PlannerProfile | Planner 온보딩·내 정보 응답용 `guestProfileId`, `accountId`, `nickname`, `regionId` snapshot. Guest Entity·Repository는 노출하지 않음 |
 | `getTrialSubjectKey(accountId)` | 조석래 / Auth | 홍정현 / Subscription | 무료 체험 중복 방지용 `sha256(provider + ':' + provider_id + pepper)`만 반환. 원본 OAuth 식별자는 Subscription에 노출하지 않음 |
 | `getRegisteredRegion(plannerId)` | 홍정현 / PlannerProfile | 홍정현 / Planner Feed·Proposal | 플래너가 등록한 활동 여행권역을 반환. `plannerId`, `regionId`, `regionCode`, `regionName`, `groupId`, `groupCode`, `groupName`; 실제 거주 인증을 의미하지 않음 |
+| `lockForLibraryRegistration(plannerId)` | 홍정현 / PlannerProfile | 홍정현 / PlaceLibrary | 장소 등록 트랜잭션에서 해당 PlannerProfile 행을 `PESSIMISTIC_WRITE`로 잠그고 존재·온보딩 상태를 검증. 잠금 뒤 활성 장소 수를 확인하여 300개 제한 직렬화 |
+| `getOwnedActivePlaces(plannerId, libraryPlaceIds)` | 홍정현 / PlaceLibrary | 홍정현 / Proposal | 요청 순서를 보존한 장소 snapshot 일괄 반환. `libraryPlaceId`, `kakaoPlaceId`, `name`, `category`, 주소, 좌표, 전화번호, `placeUrl`, `closedDays`, `status`, `publicDataCheckedAt`; 플래너 내부 `memo`는 제외. 하나라도 타인 소유·보관 해제·누락이면 전체 실패 |
 | `getSettlementSourceEntries(plannerId, settlementDate, cursor, size)` | 조석래 / Unlock | 홍정현 / Settlement | Asia/Seoul 일자 기준 `SettlementSourcePage(items, nextCursor)` 반환. 각 원천은 `sourceEntryId`, `unlockId`, `occurredAt`, `paidSpent`, `bonusSpent`, `grossRevenueWon`, `planAtUnlock`, `feeRateBps`, `entryType`, `reversalOfSourceEntryId` 포함. `grossRevenueWon=(paidSpent+bonusSpent)×100`; 보너스도 플래너 매출에 포함. UNLOCK은 양수, REVERSAL은 음수 |
 
 - Settlement는 Unlock Entity·Repository나 일반 WalletLedger를 직접 참조하지 않고 위 정산 전용 Port만 사용합니다.
@@ -235,6 +237,7 @@ Proposal 1 ─ N ProposalDay 1 ─ N ProposalSlot
 GuestProfile 1 ─ 1 Wallet 1 ─ N WalletLedger
 GuestProfile 1 ─ N Unlock ─ 1 Proposal/ProposalSlot
 PlannerProfile 1 ─ N PlaceLibraryItem
+PlaceLibraryItem 1 ─ N PlaceLibraryClosedDay
 GuestProfile 1 ─ N MyPlan
 Proposal 1 ─ N Review
 PlannerProfile 1 ─ N SubscriptionHistory
