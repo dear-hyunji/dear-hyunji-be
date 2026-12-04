@@ -31,6 +31,7 @@
 - 홍정현 Subscription → 조석래 Unlock·홍정현 Proposal: `getSubscriptionSnapshot(plannerId)`
 - 홍정현 Proposal → 조석래 Unlock: `getProposalBasePrice(proposalId, slotId?)`
 - 조석래 Unlock → 홍정현 Proposal: `getUnlockedSlotIds(guestProfileId, proposalId)`
+- 홍정현 Proposal → 조석래 Unlock·MyPlan: `getSlotPlaces(slotIds)`
 - 조석래 Unlock → 홍정현 Settlement: `getSettlementSourceEntries(plannerId, settlementDate, cursor, size)`
 - 조석래 Review → 홍정현 Proposal: `getLocalScores(plannerIds)`
 - 홍정현 Region → 조석래 GuestProfile·TripRequest: `getRegion(regionId)`

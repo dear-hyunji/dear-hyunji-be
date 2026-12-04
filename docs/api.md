@@ -37,8 +37,8 @@
 | GET | `/api/trip-requests/{id}` | `request` | `TripRequestDetail` |  |
 | POST | `/api/trip-requests/{id}/close` | `closeRequest` | `TripRequestDetail` |  |
 | GET | `/api/trip-requests/{id}/proposals?sort={sort}` | `proposalsOf` | `ProposalSummary[]` |  |
-| GET | `/api/proposals/{id}` | `proposal` | `Proposal` |  |
-| GET | `/api/proposals/{proposalId}/slots/{slotId}/content` | `slotContent` | `SlotContent` |  |
+| GET | `/api/proposals/{id}` | `proposal` | `Proposal` | 잠긴 칸은 실제 좌표 대신 0~100 상대좌표 `mapPos`만 반환 |
+| GET | `/api/proposals/{proposalId}/slots/{slotId}/content` | `slotContent` | `SlotContent` | 공개 칸 또는 열람 권한 확인 후 제출 당시 장소 snapshot 반환 |
 | POST | `/api/proposals/{proposalId}/unlocks` | `unlock` | `UnlockResult` | Idempotency-Key |
 | GET | `/api/me/wallet` | `wallet` | `Wallet` |  |
 | GET | `/api/me/ledger?cursor={cursor?}&limit={1..100}` | `ledger` | `CursorPage<LedgerItem>` |  |
@@ -62,15 +62,17 @@
 | PATCH | `/api/planner/me/region` | `changeRegion` | `PlannerMe` |  |
 | GET | `/api/regions` | `regions` | `RegionGroup[]` | 인증 불필요 |
 | GET | `/api/planner/me/feed?sort={sort}&hideProposed={hideProposed}&cursor={cursor?}&limit={1..100}` | `feed` | `FeedSummary` |  |
-| GET | `/api/planner/me/library-places?category={category}` | `library` | `LibraryPlace[]` |  |
-| GET | `/api/places/search?q=${encodeURIComponent(q)}` | `searchMap` | `MapPlace[]` |  |
-| POST | `/api/planner/me/library-places` | `addPlace` | `LibraryPlace` |  |
+| GET | `/api/planner/places/search?q={q}&page={1..45}&size={1..15}` | `searchMap` | `PlaceSearchResult` | Planner 전용 카카오 장소 검색. `placeToken` 유효기간 10분 |
+| GET | `/api/planner/me/library-places?category={category?}&status={status?}` | `library` | `LibraryPlaceList` | 활성 장소만 조회, 최대 300곳 |
+| POST | `/api/planner/me/library-places` | `addPlace` | `201 LibraryPlace` | 유효한 `placeToken` 필수. 운영 정보 미확인 등록 허용, 공공데이터 미매칭은 `KAKAO_ONLY` |
+| PATCH | `/api/planner/me/library-places/{id}` | `updatePlace` | `LibraryPlace` | 메모·정기 휴무·운영 정보 확인 여부 수정. 확인 완료 시 확인 시각 갱신 |
+| DELETE | `/api/planner/me/library-places/{id}` | `removePlace` | `204 No Content` | 물리 삭제가 아니라 보관 해제 |
 | GET | `/api/planner/me/proposals/draft?requestId={requestId}` | `draft` | `ProposalDraft` |  |
-| PUT | `/api/planner/me/proposals/draft?requestId={requestId}` | `saveDraft` | `ProposalDraft` |  |
-| POST | `/api/planner/me/proposals/validate` | `validate` | `ValidationResult` |  |
+| PUT | `/api/planner/me/proposals/draft?requestId={requestId}` | `saveDraft` | `ProposalDraft` | `KAKAO_DIRECT`는 `placeToken`을 즉시 검증해 snapshot 저장. 미확인 운영 정보도 임시저장 허용 |
+| POST | `/api/planner/me/proposals/validate` | `validate` | `ValidationResult` | 장소함·`KAKAO_DIRECT` 모두 휴무 중복·미확인·확인 후 30일 초과 검증 |
 | POST | `/api/planner/me/proposals/ai-picks` | `aiPicks` | `AiPick[]` |  |
 | POST | `/api/planner/me/proposals/route` | `route` | `RouteResult[]` |  |
-| POST | `/api/planner/me/proposals` | `submit` | `{ proposalId: string }` |  |
+| POST | `/api/planner/me/proposals` | `submit` | `{ proposalId: string }` | 검증 `VIOLATION`이 있으면 제출 불가 |
 | GET | `/api/planner/me/proposals` | `myProposals` | `MyProposalRow[]` |  |
 | POST | `/api/planner/me/subscription` | `startPremium` | `PlannerMe` |  |
 | PATCH | `/api/planner/me/subscription` | `setAutoRenew` | `PlannerMe` |  |

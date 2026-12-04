@@ -55,7 +55,8 @@ export interface RegionGroup extends RegionOption {
 |---|---|
 | `POST /api/planner/me/onboarding` | `{ regionId: string, startTrial: boolean }` |
 | `PATCH /api/planner/me/region` | `{ regionId: string }` |
-| `POST /api/planner/me/library-places` | `{ kakaoId: string, memo: string, closedDays: string[] }` |
+| `POST /api/planner/me/library-places` | `{ placeToken: string, memo: string, closedDays: ClosedDay[], operatingInfoConfirmed: boolean }` |
+| `PATCH /api/planner/me/library-places/{id}` | `{ memo: string, closedDays: ClosedDay[], operatingInfoConfirmed: boolean }` |
 | `PUT /api/planner/me/proposals/draft?requestId=` | `ProposalDraft` |
 | `POST /api/planner/me/proposals/validate` | `ProposalDraft` |
 | `POST /api/planner/me/proposals/ai-picks` | `{ requestId: string }` |
@@ -63,6 +64,8 @@ export interface RegionGroup extends RegionOption {
 | `POST /api/planner/me/proposals` | `ProposalDraft` (서버가 다시 검증) |
 | `POST /api/planner/me/subscription` | `{ plan: 'PREMIUM' }` |
 | `PATCH /api/planner/me/subscription` | `{ autoRenew: boolean }` |
+
+`operatingInfoConfirmed=false`이면 `closedDays`는 빈 배열이어야 하며 장소함 저장은 허용합니다. `true`이면 플래너가 카카오맵 장소 페이지 또는 매장 공식 채널에서 최신 운영 정보를 확인했다는 뜻이며, 빈 배열은 `정기 휴무 없음`을 확인한 것으로 처리합니다.
 
 ## 응답 타입: 현지에게 (유빈이)
 
@@ -208,6 +211,13 @@ export interface ProposalSlot {
 
 export interface SlotContent {
   name: string
+  category: PlaceCategory
+  addressName: string
+  roadAddressName: string | null
+  latitude: number
+  longitude: number
+  phone: string | null
+  placeUrl: string
   note: string
 }
 
@@ -358,14 +368,35 @@ export interface FeedSummary {
 export type PlaceCategory = '식당' | '카페' | '숙소' | '볼거리' | '즐길거리' | '쇼핑'
 export const CATEGORIES: PlaceCategory[] = ['식당', '카페', '숙소', '볼거리', '즐길거리', '쇼핑']
 
+export type ClosedDay =
+  | 'MONDAY'
+  | 'TUESDAY'
+  | 'WEDNESDAY'
+  | 'THURSDAY'
+  | 'FRIDAY'
+  | 'SATURDAY'
+  | 'SUNDAY'
+
 export interface LibraryPlace {
   id: string
+  kakaoId: string
   name: string
   area: string
   category: PlaceCategory
   memo: string
-  closedDays: string[]
-  status: 'OPEN' | 'SUSPECT_CLOSED'
+  closedDays: ClosedDay[]
+  status: 'OPEN' | 'SUSPECT_CLOSED' | 'CLOSED'
+  verificationStatus: 'KAKAO_ONLY' | 'PUBLIC_DATA_VERIFIED'
+  closedDaysSource: 'UNCONFIRMED' | 'PLANNER_CONFIRMED'
+  publicDataCheckedAt: string | null
+  closedDaysCheckedAt: string | null
+  placeUrl: string
+}
+
+export interface LibraryPlaceList {
+  items: LibraryPlace[]
+  totalCount: number
+  capacity: 300
 }
 
 // 카카오 장소 검색 결과. 직접 입력은 받지 않는다.
@@ -375,13 +406,30 @@ export interface MapPlace {
   area: string
   kind: string
   category: PlaceCategory
+  addressName: string
+  roadAddressName: string | null
+  phone: string | null
+  latitude: number
+  longitude: number
+  placeUrl: string
+  // 백엔드가 확인한 카카오 검색 결과임을 증명하는 10분 유효 opaque 서명 토큰
+  placeToken: string
+}
+
+export interface PlaceSearchResult {
+  items: MapPlace[]
+  page: number
+  isEnd: boolean
 }
 
 export type BadgeKind = 'PASS' | 'CHECK' | 'VIOLATION'
 
 export interface DraftItem {
   id: string
+  source: 'LIBRARY' | 'KAKAO_DIRECT'
   placeId: string | null
+  // KAKAO_DIRECT 입력 시에만 전달하며 백엔드가 즉시 검증한 뒤 원문을 저장하지 않는다.
+  placeToken?: string | null
   kakaoId: string | null
   name: string
   category: PlaceCategory
@@ -393,6 +441,8 @@ export interface DraftItem {
   price: number
   hint: string
   response: string
+  closedDays: ClosedDay[]
+  operatingInfoConfirmed: boolean
 }
 
 export interface DraftDay {
