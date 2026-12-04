@@ -209,6 +209,13 @@ export interface ProposalSlot {
 
 export interface SlotContent {
   name: string
+  category: PlaceCategory
+  addressName: string
+  roadAddressName: string | null
+  latitude: number
+  longitude: number
+  phone: string | null
+  placeUrl: string
   note: string
 }
 
@@ -417,7 +424,10 @@ export type BadgeKind = 'PASS' | 'CHECK' | 'VIOLATION'
 
 export interface DraftItem {
   id: string
+  source: 'LIBRARY' | 'KAKAO_DIRECT'
   placeId: string | null
+  // KAKAO_DIRECT 입력 시에만 전달하며 백엔드가 즉시 검증한 뒤 원문을 저장하지 않는다.
+  placeToken?: string | null
   kakaoId: string | null
   name: string
   category: PlaceCategory
@@ -429,6 +439,8 @@ export interface DraftItem {
   price: number
   hint: string
   response: string
+  closedDays: ClosedDay[]
+  operatingInfoConfirmed: boolean
 }
 
 export interface DraftDay {

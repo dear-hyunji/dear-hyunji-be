@@ -21,7 +21,8 @@
 - 토큰에는 버전, 카카오 장소 ID, 장소명, 서비스·카카오 카테고리, 주소, 전화번호, 좌표, 카카오맵 URL, 발급·만료 시각을 포함합니다.
 - 프론트는 토큰을 해석하지 않고 PlaceLibrary 등록 또는 Proposal의 `KAKAO_DIRECT` 장소 추가 요청에 그대로 반환합니다.
 - 토큰 원문이나 카카오 원본 JSON은 DB에 임시 저장하지 않습니다.
-- 서명·내용 오류는 400 `INVALID_PLACE_TOKEN`, 만료는 400 `PLACE_TOKEN_EXPIRED`입니다.
+- 지도 검색 결과나 장소함 장소를 선택하지 않아 `placeToken`과 장소함 `placeId`가 모두 없으면 400 `MAP_PLACE_REQUIRED`입니다.
+- `placeToken`은 전달됐지만 형식·서명·내용이 잘못됐으면 400 `INVALID_PLACE_TOKEN`, 유효한 형식이지만 10분이 지났으면 400 `PLACE_TOKEN_EXPIRED`입니다.
 
 ### 2. 카카오 검색과 저장 범위
 
@@ -52,14 +53,14 @@
 - API가 임시휴무와 향후 예외 운영을 완전히 보장하지 않으므로 Guest에게 필요한 경우 `방문 전 운영시간 확인` 안내를 표시할 수 있습니다.
 - 한국관광공사 TourAPI 연동은 첫 구현 범위에서 제외합니다. 이후 관광지 휴무 문구를 추천값으로 제공할 수 있지만 플래너 최종 확인을 대체하지 않습니다. Google Places는 과금·저장·표시 정책 검토 전에는 연동하지 않습니다.
 - 장소함 제거는 물리 삭제 대신 `archived_at`을 기록합니다. 기존 ProposalSlot은 영향을 받지 않습니다.
-- 같은 카카오 장소를 다시 등록하면 기존 archived 항목을 검증 후 복원합니다.
+- 같은 카카오 장소를 다시 등록하면 기존 archived 항목을 검증 후 복원합니다. 복원도 활성 장소 수를 증가시키므로 신규 등록과 동일한 용량 잠금을 거칩니다.
 
 ### 5. 중복·용량·경합
 
 - 플래너별 같은 카카오 장소는 하나만 유지하며 `UNIQUE (planner_id, kakao_place_id)`를 적용합니다.
 - 활성 장소는 플래너당 최대 300개입니다.
 - PlaceLibrary가 PlannerProfile Repository를 직접 참조하지 않도록 `lockForLibraryRegistration(plannerId)` Port를 사용합니다.
-- 등록 트랜잭션에서 위 Port로 PlannerProfile 행을 `PESSIMISTIC_WRITE` 잠근 뒤 활성 개수를 확인하여 동시 요청에도 300개를 넘지 않게 합니다.
+- 신규 등록과 archived 항목 복원 트랜잭션 모두 위 Port로 PlannerProfile 행을 `PESSIMISTIC_WRITE` 잠근 뒤 활성 개수를 확인하여 동시 요청에도 300개를 넘지 않게 합니다. 활성 장소가 이미 300개이면 복원도 409 `LIBRARY_FULL`로 실패합니다.
 - 카카오·공공데이터 외부 호출은 DB 트랜잭션과 행 잠금을 시작하기 전에 끝냅니다. 공공데이터 실패는 등록 실패가 아니라 `KAKAO_ONLY`로 대체합니다.
 - 장소 수정에는 낙관적 버전(`version`)을 사용합니다.
 
@@ -135,12 +136,21 @@ getOwnedActivePlaces(plannerId, libraryPlaceIds)
 
 반환값은 장소함 ID, 카카오 ID, 장소명, 카테고리, 주소, 좌표, 전화번호, 카카오맵 URL, 휴무 요일·출처·확인 시각, 상태, 검증 상태, 공공데이터 확인 시각입니다. 플래너 내부 메모는 반환하지 않습니다. 요청 순서를 보존하고 하나라도 타인 소유·보관 해제·누락이면 전체 요청을 실패시킵니다.
 
+Unlock·MyPlan은 열람 가능한 장소 내용을 위해 Proposal Owner의 다음 Port를 사용합니다.
+
+```text
+getSlotPlaces(slotIds)
+```
+
+요청 순서를 보존하여 `slotId`, `proposalId`, `requestId`, `blind`, `name`, `category`, `addressName`, `roadAddressName`, `latitude`, `longitude`, `phone`, `placeUrl`, Guest 공개 추천 문구 `note`를 제출 당시 ProposalSlot 스냅샷에서 일괄 반환합니다. 제출된 제안서의 슬롯만 허용하며 하나라도 없거나 임시저장 슬롯이면 전체 실패합니다. 플래너 내부 `memo`는 반환하지 않고 칸별 반복 조회를 금지합니다. Unlock·MyPlan Consumer가 공개 슬롯 여부 또는 `getUnlockedSlotIds` 결과로 열람 권한을 확인한 뒤 사용합니다.
+
 ### 9. Proposal·Unlock·MyPlan 경계
 
 - Proposal은 라이브러리 장소를 가져오더라도 제출 시 ProposalSlot에 장소 스냅샷을 저장합니다.
-- `KAKAO_DIRECT`는 PlaceLibrary를 만들지 않고 ProposalSlot에만 스냅샷을 저장합니다.
-- Guest 제안서 조회는 잠긴 장소에 실제 장소명·카카오 ID·정확한 주소·정확한 좌표를 반환하지 않습니다. 미리 위치는 정확한 좌표와 분리된 결정적 흐림 좌표를 사용합니다.
-- Unlock 이후 또는 공개 슬롯만 정확한 장소 내용을 반환합니다.
+- `KAKAO_DIRECT`는 PlaceLibrary를 만들지 않습니다. 초안 슬롯에 넣을 때 `placeToken`을 즉시 검증해 장소 스냅샷과 `closedDays`, `closedDaysSource`, `closedDaysCheckedAt`을 초안에 저장하며, 만료될 토큰 원문을 제출 시까지 보관하지 않습니다.
+- `KAKAO_DIRECT`도 장소함 장소와 동일하게 운영 정보 미확인, 확인 후 30일 초과, 방문일과 정기 휴무 중복이면 `VIOLATION`으로 제출을 막습니다. 미확인 상태의 임시저장은 허용하며 슬롯 입력에서 `closedDays`와 `operatingInfoConfirmed`를 받습니다.
+- Guest 제안서 조회는 잠긴 장소에 실제 장소명·카카오 ID·정확한 주소·정확한 좌표를 반환하지 않습니다. 잠긴 칸은 기존 Guest DTO 계약대로 Proposal이 생성한 0~100 범위 상대좌표 `mapPos {x, y}`만 반환하며 흐린 위도·경도를 새로 노출하지 않습니다.
+- Unlock 이후 또는 공개 슬롯만 `getSlotPlaces`가 제공하는 정확한 장소 내용을 응답에 포함합니다.
 - MyPlan은 카카오를 검색하거나 PlaceLibrary를 읽지 않고, 접근 가능한 ProposalSlot ID와 일정 순서만 저장합니다.
 - PlaceLibrary 수정·보관 해제는 이미 제출된 Proposal과 저장된 MyPlan을 변경하지 않습니다.
 
