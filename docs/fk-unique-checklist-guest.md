@@ -69,7 +69,7 @@
 | `payments` | UNIQUE `pg_payment_key` (nullable) | 같은 PG 거래로 두 번 충전 방지. 지금은 FakePaymentGateway 값 |
 | `payments` | `request_hash` 저장 | 같은 키 + 다른 본문이면 409 `IDEMPOTENCY_KEY_REUSED` |
 | `wallet_ledger_entries` | FK `payment_id → payments` (nullable), UNIQUE `(payment_id, kind)` | 결제 1건당 `CHARGE`·`BONUS` 각 1행만 |
-| `charge_packages` | PK, 가격은 seed 데이터 | 하드코딩 금지 |
+| `charge_packages` | PK, 가격은 seed 데이터, CHECK `price_won = stamps * 100` | 하드코딩 금지 |
 
 ## 6. Unlock (guest/proposal)
 

@@ -1,0 +1,201 @@
+package com.dearhyunji.guest.payment;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+
+import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.common.exception.ErrorCode;
+import com.dearhyunji.common.idempotency.IdempotencyErrorCode;
+import com.dearhyunji.common.idempotency.IdempotencyKey;
+import com.dearhyunji.guest.payment.domain.PaymentErrorCode;
+import com.dearhyunji.guest.payment.dto.PaymentResponse;
+import com.dearhyunji.guest.payment.gateway.PaymentApproval;
+import com.dearhyunji.guest.payment.gateway.PaymentGateway;
+import com.dearhyunji.guest.payment.service.PaymentService;
+import com.dearhyunji.guest.wallet.service.WalletBalance;
+import com.dearhyunji.guest.wallet.service.WalletLedgerService;
+import com.dearhyunji.support.GuestFixture;
+
+@ActiveProfiles("test")
+@SpringBootTest
+class PaymentServiceTest {
+
+    @Autowired
+    PaymentService paymentService;
+
+    @Autowired
+    WalletLedgerService walletLedgerService;
+
+    @Autowired
+    GuestFixture guestFixture;
+
+    @Autowired
+    JdbcTemplate jdbcTemplate;
+
+    @MockitoSpyBean
+    PaymentGateway paymentGateway;
+
+    private String packageId;
+
+    @BeforeEach
+    void setUp() {
+        packageId = String.valueOf(jdbcTemplate.queryForObject(
+                "select min(id) from charge_packages where active = true and stamps = 100", Long.class));
+    }
+
+    @Test
+    void pgRejectionFailsPaymentWithoutLedger() {
+        Guest guest = guest("pay-svc-rejected");
+        doReturn(PaymentApproval.rejected()).when(paymentGateway).approve(anyString(), anyLong());
+        IdempotencyKey key = newKey();
+
+        expectError(() -> paymentService.pay(guest.accountId(), key, packageId), PaymentErrorCode.PAYMENT_FAILED);
+
+        assertThat(statusOf(guest, key)).isEqualTo("FAILED");
+        assertThat(ledgerCount(guest)).isZero();
+        assertThat(walletLedgerService.balance(guest.profileId())).isEqualTo(new WalletBalance(0, 0));
+    }
+
+    @Test
+    void amountMismatchFailsPayment() {
+        Guest guest = guest("pay-svc-mismatch");
+        doReturn(PaymentApproval.approved("pg-mismatch", 100)).when(paymentGateway).approve(anyString(), anyLong());
+        IdempotencyKey key = newKey();
+
+        expectError(() -> paymentService.pay(guest.accountId(), key, packageId), PaymentErrorCode.PAYMENT_FAILED);
+
+        assertThat(statusOf(guest, key)).isEqualTo("FAILED");
+        assertThat(ledgerCount(guest)).isZero();
+    }
+
+    @Test
+    void gatewayErrorFailsPayment() {
+        Guest guest = guest("pay-svc-error");
+        doThrow(new IllegalStateException("timeout")).when(paymentGateway).approve(anyString(), anyLong());
+        IdempotencyKey key = newKey();
+
+        expectError(() -> paymentService.pay(guest.accountId(), key, packageId), PaymentErrorCode.PAYMENT_FAILED);
+
+        assertThat(statusOf(guest, key)).isEqualTo("FAILED");
+    }
+
+    @Test
+    void failedKeyKeepsFailingWithoutCallingPgAgain() {
+        Guest guest = guest("pay-svc-failed-replay");
+        doReturn(PaymentApproval.rejected()).when(paymentGateway).approve(anyString(), anyLong());
+        IdempotencyKey key = newKey();
+        expectError(() -> paymentService.pay(guest.accountId(), key, packageId), PaymentErrorCode.PAYMENT_FAILED);
+
+        doReturn(PaymentApproval.approved("pg-late", 10000)).when(paymentGateway).approve(anyString(), anyLong());
+        expectError(() -> paymentService.pay(guest.accountId(), key, packageId), PaymentErrorCode.PAYMENT_FAILED);
+
+        verify(paymentGateway, times(1)).approve(anyString(), anyLong());
+        assertThat(ledgerCount(guest)).isZero();
+        PaymentResponse retried = paymentService.pay(guest.accountId(), newKey(), packageId);
+        assertThat(retried.wallet().paid()).isEqualTo(100);
+    }
+
+    @Test
+    void concurrentRequestsWithSameKeyChargeOnce() throws Exception {
+        Guest guest = guest("pay-svc-race");
+        IdempotencyKey key = newKey();
+
+        int requests = 10;
+        ExecutorService executor = Executors.newFixedThreadPool(requests);
+        CountDownLatch start = new CountDownLatch(1);
+        Set<String> paymentIds = ConcurrentHashMap.newKeySet();
+        AtomicInteger success = new AtomicInteger();
+        AtomicInteger inProgress = new AtomicInteger();
+        List<Future<?>> futures = new ArrayList<>();
+        try {
+            for (int i = 0; i < requests; i++) {
+                futures.add(executor.submit(() -> {
+                    start.await();
+                    try {
+                        paymentIds.add(paymentService.pay(guest.accountId(), key, packageId).paymentId());
+                        success.incrementAndGet();
+                    } catch (ApiException e) {
+                        if (e.errorCode() == IdempotencyErrorCode.IDEMPOTENCY_IN_PROGRESS) {
+                            inProgress.incrementAndGet();
+                        } else {
+                            throw e;
+                        }
+                    }
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (Future<?> future : futures) {
+                future.get();
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(paymentIds).hasSize(1);
+        assertThat(success.get() + inProgress.get()).isEqualTo(requests);
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from payments where guest_profile_id = ?", Integer.class, guest.profileId()))
+                .isEqualTo(1);
+        assertThat(ledgerCount(guest)).isEqualTo(2);
+        assertThat(walletLedgerService.balance(guest.profileId())).isEqualTo(new WalletBalance(100, 10));
+    }
+
+    private Guest guest(String providerId) {
+        long profileId = guestFixture.guestProfile(providerId);
+        long accountId = jdbcTemplate.queryForObject(
+                "select account_id from guest_profiles where id = ?", Long.class, profileId);
+        return new Guest(accountId, profileId);
+    }
+
+    private String statusOf(Guest guest, IdempotencyKey key) {
+        return jdbcTemplate.queryForObject(
+                "select status from payments where guest_profile_id = ? and idempotency_key = ?",
+                String.class, guest.profileId(), key.value());
+    }
+
+    private int ledgerCount(Guest guest) {
+        return jdbcTemplate.queryForObject(
+                "select count(*) from wallet_ledger_entries e join wallets w on w.id = e.wallet_id "
+                        + "where w.guest_profile_id = ?",
+                Integer.class, guest.profileId());
+    }
+
+    private static IdempotencyKey newKey() {
+        return IdempotencyKey.from(UUID.randomUUID().toString());
+    }
+
+    private static void expectError(Runnable call, ErrorCode code) {
+        assertThatThrownBy(call::run)
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).errorCode()).isEqualTo(code));
+    }
+
+    private record Guest(long accountId, long profileId) {
+    }
+}

@@ -18,7 +18,8 @@ Dear Hyunji의 Guest·Planner 프론트가 함께 사용하는 단일 Spring Boo
 | 완료 | Security 401·403·CSRF 오류 JSON 응답 | [errors.md](docs/errors.md) |
 | 완료 | 여행자 최초 정보 설정·약관 동의 이력 | `POST /api/me/setup` |
 | 완료 | 지갑 원장 (적립·차감·취소, 동시 차감 잠금) | 서비스 계층만, API는 결제·열람에서 연결 |
-| 다음 | 여행 의뢰서 작성 (여행 구역 최대 3개, 구역별 날짜) | F-REQ-01 |
+| 완료 | 여행 의뢰서 작성·홈 피드·상세·내 의뢰서 | F-REQ-01, F-REQ-04 |
+| 완료 | 도장 충전 상품·충전 결제 (멱등성, 가짜 PG) | `GET /api/charge-packages`, `POST /api/payments` |
 | 예정 | 제안 작성·조회, 칸 열람(도장 차감) | 의뢰서 이후 |
 
 ## 기술 기준선
