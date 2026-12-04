@@ -59,7 +59,7 @@ class SecurityConfigTest {
     void publicReadEndpointsDoNotRequireLogin() throws Exception {
         mockMvc.perform(get("/api/regions")).andExpect(status().isOk());
         mockMvc.perform(get("/api/trip-requests")).andExpect(status().isOk());
-        mockMvc.perform(get("/api/charge-packages")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/charge-packages")).andExpect(status().isOk());
     }
 
     // 3. 로그인 안 하고 보호 API 호출 → 401 LOGIN_REQUIRED JSON
