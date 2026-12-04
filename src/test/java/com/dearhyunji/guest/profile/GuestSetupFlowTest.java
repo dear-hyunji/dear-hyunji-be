@@ -47,12 +47,14 @@ class GuestSetupFlowTest {
                 .andExpect(jsonPath("$.loggedIn").value(true))
                 .andExpect(jsonPath("$.setupDone").value(true))
                 .andExpect(jsonPath("$.nickname").value("바다보는유빈"))
+                .andExpect(jsonPath("$.region.regionId").value(String.valueOf(zoneId)))
                 .andExpect(jsonPath("$.region.group").isNotEmpty())
                 .andExpect(jsonPath("$.region.travelZone").isNotEmpty())
                 .andExpect(jsonPath("$.regionChangedAt").isNotEmpty());
 
         mockMvc.perform(get("/api/me").session(session))
-                .andExpect(jsonPath("$.setupDone").value(true));
+                .andExpect(jsonPath("$.setupDone").value(true))
+                .andExpect(jsonPath("$.region.regionId").value(String.valueOf(zoneId)));
 
         Long profileId = jdbcTemplate.queryForObject(
                 "select p.id from guest_profiles p where p.nickname = '바다보는유빈'", Long.class);
