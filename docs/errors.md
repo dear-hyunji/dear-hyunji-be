@@ -95,7 +95,6 @@
 | 400 | `INVALID_CLOSED_DAYS` | 정기 휴무 요일 형식 오류 |
 | 400 | `MEMO_TOO_LONG` | 장소 메모 1000자 초과 |
 | 404 | `LIBRARY_PLACE_NOT_FOUND` | 현재 플래너가 보유한 활성 장소가 아님 |
-| 422 | `NO_PUBLIC_DATA` | 공공데이터에서 영업 정보를 못 찾아 라이브러리 등록 불가 |
 | 422 | `PLACE_CLOSED` | 공공데이터에서 이미 폐업한 장소로 확인됨 |
 | 422 | `UNSUPPORTED_PLACE_CATEGORY` | 서비스 카테고리로 분류할 수 없는 카카오 장소 |
 | 409 | `LIBRARY_FULL` | 라이브러리 300곳 초과 |
@@ -104,8 +103,6 @@
 | 502 | `KAKAO_PLACE_API_ERROR` | 카카오 장소 API 비정상 응답 |
 | 503 | `KAKAO_PLACE_API_UNAVAILABLE` | 카카오 장소 API 사용 불가 |
 | 504 | `KAKAO_PLACE_API_TIMEOUT` | 카카오 장소 API 응답 시간 초과 |
-| 503 | `PUBLIC_DATA_UNAVAILABLE` | 공공데이터 서비스 사용 불가 |
-| 504 | `PUBLIC_DATA_TIMEOUT` | 공공데이터 서비스 응답 시간 초과 |
 | 422 | `VALIDATION_FAILED` | 제출 시 코드 검증에 위반 있음. message는 첫 번째 문제 |
 | 409 | `PROPOSAL_LOCKED` | 열람된 제안서 수정 |
 | 409 | `REQUEST_CLOSED` | 마감된 의뢰서에 제출 [BE 추가] |

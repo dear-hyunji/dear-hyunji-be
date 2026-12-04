@@ -64,8 +64,8 @@
 | GET | `/api/planner/me/feed?sort={sort}&hideProposed={hideProposed}&cursor={cursor?}&limit={1..100}` | `feed` | `FeedSummary` |  |
 | GET | `/api/planner/places/search?q={q}&page={1..45}&size={1..15}` | `searchMap` | `PlaceSearchResult` | Planner 전용 카카오 장소 검색. `placeToken` 유효기간 10분 |
 | GET | `/api/planner/me/library-places?category={category?}&status={status?}` | `library` | `LibraryPlaceList` | 활성 장소만 조회, 최대 300곳 |
-| POST | `/api/planner/me/library-places` | `addPlace` | `201 LibraryPlace` | `placeToken`과 공공데이터 영업 확인 필수 |
-| PATCH | `/api/planner/me/library-places/{id}` | `updatePlace` | `LibraryPlace` | 메모·정기 휴무 요일만 수정 |
+| POST | `/api/planner/me/library-places` | `addPlace` | `201 LibraryPlace` | 유효한 `placeToken` 필수. 공공데이터 미매칭은 `KAKAO_ONLY`로 등록 |
+| PATCH | `/api/planner/me/library-places/{id}` | `updatePlace` | `LibraryPlace` | 메모·정기 휴무 요일 수정 및 휴무 정보 확인 시각 갱신 |
 | DELETE | `/api/planner/me/library-places/{id}` | `removePlace` | `204 No Content` | 물리 삭제가 아니라 보관 해제 |
 | GET | `/api/planner/me/proposals/draft?requestId={requestId}` | `draft` | `ProposalDraft` |  |
 | PUT | `/api/planner/me/proposals/draft?requestId={requestId}` | `saveDraft` | `ProposalDraft` |  |

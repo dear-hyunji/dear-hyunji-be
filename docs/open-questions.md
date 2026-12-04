@@ -10,11 +10,11 @@
 ### PlaceLibrary 영업 확인 공공데이터 공급자와 매칭 기준
 
 - 결정 항목: 식당·카페뿐 아니라 숙소·볼거리·즐길거리·쇼핑까지 정상 영업·폐업을 판별할 공공데이터 공급자와 카카오 장소 매칭 기준
-- 확정된 경계: PlaceLibrary 등록은 정상 영업 확인 필수, 미매칭은 422 `NO_PUBLIC_DATA`, 폐업은 422 `PLACE_CLOSED`, 외부 장애는 503·504로 구분. Proposal의 `KAKAO_DIRECT` 일회성 사용은 미매칭이어도 허용
+- 확정된 경계: 유효한 카카오 장소는 공공데이터 미매칭·장애여도 `KAKAO_ONLY`로 PlaceLibrary에 등록. 정상 사업장 매칭은 `PUBLIC_DATA_VERIFIED`, 명시적 폐업은 신규 등록 시 422 `PLACE_CLOSED`, 기존 장소는 `SUSPECT_CLOSED`
 - 선택 시 확인할 것: 지원 업종 범위, 갱신 주기, 사업장 식별자, 도로명·지번 주소와 상호명 정규화, 복수 후보 처리, 호출 쿼터·이용 조건
 - Owner / Reviewer: 홍정현 / 조석래
 - 영향: `BusinessStatusVerifier` 구현체, 운영 환경변수, 외부 장애 테스트, 폐업 재검증 배치
-- 상태: 공급자와 매칭 기준 확정 전에는 외부 연동 구현을 시작하지 않음. PlaceLibrary 계약은 `decisions/0005-place-library-storage-and-boundaries.md`를 따름
+- 상태: 공급자와 매칭 기준 확정 전에는 공공데이터 보강·폐업 재검증 구현만 시작하지 않음. 카카오 검색·`KAKAO_ONLY` PlaceLibrary 구현은 진행 가능. PlaceLibrary 계약은 `decisions/0005-place-library-storage-and-boundaries.md`를 따름
 
 Region은 공식 시·군·구가 아닌 서비스 여행권역과 ID 기반 선택 계약을 사용하며 `decisions/0004-service-travel-region-policy.md`에 확정했습니다.
 

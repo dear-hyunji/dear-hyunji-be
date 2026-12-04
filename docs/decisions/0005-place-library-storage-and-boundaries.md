@@ -33,10 +33,10 @@
 
 ### 3. 공공데이터 영업 확인
 
-- PlaceLibrary 등록에는 공공데이터 정상 영업 확인이 필수입니다.
-- 미매칭·복수 후보로 특정 불가는 422 `NO_PUBLIC_DATA`, 이미 폐업은 422 `PLACE_CLOSED`입니다.
-- 공공데이터 장애·시간 초과는 장소 없음으로 취급하지 않고 503·504로 구분합니다.
-- 공공데이터를 찾지 못한 카카오 장소도 Proposal에서 `KAKAO_DIRECT`로 이번만 사용하는 것은 허용합니다.
+- 유효한 카카오 장소는 공공데이터 미매칭·복수 후보·외부 장애여도 PlaceLibrary에 등록합니다.
+- 미매칭·외부 장애 장소는 `KAKAO_ONLY`, 정상 영업 사업장과 매칭되면 `PUBLIC_DATA_VERIFIED`입니다.
+- 공공데이터에서 이미 폐업한 장소로 명확히 확인되면 신규 등록은 422 `PLACE_CLOSED`로 거절합니다.
+- 공원·해변·산책로처럼 사업장이 아닌 장소가 공공데이터에 없는 것은 정상이며 `KAKAO_ONLY`로 저장합니다.
 - 등록 뒤 배치에서 폐업이 확인되면 `SUSPECT_CLOSED`로 바꾸되 자동 삭제하지 않습니다. 단순 미매칭이나 외부 장애만으로 상태를 바꾸지 않습니다.
 
 공공데이터 공급자와 매칭 알고리즘은 `BusinessStatusVerifier` Port 뒤에 격리합니다. 공급자가 바뀌어도 PlaceLibrary Domain Service와 공개 API 계약은 유지합니다.
@@ -45,6 +45,8 @@
 
 - `memo`는 플래너 내부 메모이며 최대 1000자입니다. Proposal의 Guest 공개 추천 문구로 자동 복사하지 않습니다.
 - 정기 휴무는 월~일 Enum을 `place_library_closed_days` 자식 테이블에 저장합니다. 자식 행이 없으면 정기 휴무 없음입니다.
+- 정기 휴무는 플래너 확인 정보이며 등록·수정 시 `closed_days_checked_at`을 갱신합니다. 사업장 공공데이터는 주소·업종·영업 상태 중심이라 정기 휴무를 항상 보장하지 않습니다.
+- Proposal 검증은 여행 날짜가 `closedDays`와 겹치면 `VIOLATION`, 마지막 휴무 확인 후 30일이 넘으면 `CHECK`를 반환합니다. 플래너가 다시 확인해 PATCH하면 확인 시각이 갱신됩니다.
 - 장소함 제거는 물리 삭제 대신 `archived_at`을 기록합니다. 기존 ProposalSlot은 영향을 받지 않습니다.
 - 같은 카카오 장소를 다시 등록하면 기존 archived 항목을 검증 후 복원합니다.
 
@@ -54,7 +56,7 @@
 - 활성 장소는 플래너당 최대 300개입니다.
 - PlaceLibrary가 PlannerProfile Repository를 직접 참조하지 않도록 `lockForLibraryRegistration(plannerId)` Port를 사용합니다.
 - 등록 트랜잭션에서 위 Port로 PlannerProfile 행을 `PESSIMISTIC_WRITE` 잠근 뒤 활성 개수를 확인하여 동시 요청에도 300개를 넘지 않게 합니다.
-- 카카오·공공데이터 외부 호출은 DB 트랜잭션과 행 잠금을 시작하기 전에 끝냅니다.
+- 카카오·공공데이터 외부 호출은 DB 트랜잭션과 행 잠금을 시작하기 전에 끝냅니다. 공공데이터 실패는 등록 실패가 아니라 `KAKAO_ONLY`로 대체합니다.
 - 장소 수정에는 낙관적 버전(`version`)을 사용합니다.
 
 ### 6. Entity와 Flyway
@@ -77,9 +79,11 @@
 | `place_url` | `VARCHAR(500)` | NOT NULL |
 | `memo` | `VARCHAR(1000)` | NOT NULL |
 | `status` | `VARCHAR(30)` | `OPEN`, `SUSPECT_CLOSED` CHECK |
-| `public_data_source` | `VARCHAR(50)` | NOT NULL |
-| `public_data_id` | `VARCHAR(100)` | NOT NULL |
-| `public_data_checked_at` | `DATETIME(6)` | NOT NULL |
+| `verification_status` | `VARCHAR(30)` | `KAKAO_ONLY`, `PUBLIC_DATA_VERIFIED` CHECK |
+| `public_data_source` | `VARCHAR(50)` | NULL 허용 |
+| `public_data_id` | `VARCHAR(100)` | NULL 허용 |
+| `public_data_checked_at` | `DATETIME(6)` | NULL 허용 |
+| `closed_days_checked_at` | `DATETIME(6)` | 플래너가 휴무일을 확인한 시각, NOT NULL |
 | `kakao_refreshed_at` | `DATETIME(6)` | NOT NULL |
 | `archived_at` | `DATETIME(6)` | NULL이면 활성 |
 | `created_at`, `updated_at` | `DATETIME(6)` | NOT NULL |
@@ -104,8 +108,8 @@
 |---|---|---|
 | GET | `/api/planner/places/search` | 카카오 검색과 `placeToken` 발급 |
 | GET | `/api/planner/me/library-places` | 활성 장소 목록·총 개수·300개 용량 반환 |
-| POST | `/api/planner/me/library-places` | 토큰·공공데이터 검증 후 등록 또는 복원 |
-| PATCH | `/api/planner/me/library-places/{id}` | 메모·정기 휴무 수정 |
+| POST | `/api/planner/me/library-places` | 토큰 검증 후 등록 또는 복원. 공공데이터 미확인은 `KAKAO_ONLY` |
+| PATCH | `/api/planner/me/library-places/{id}` | 메모·정기 휴무 수정 및 휴무 확인 시각 갱신 |
 | DELETE | `/api/planner/me/library-places/{id}` | 보관 해제 |
 
 모든 API는 로그인·Planner 온보딩 완료가 필요합니다. `plannerId`는 요청에서 받지 않고 세션 Account에서 결정합니다.
@@ -114,7 +118,7 @@
 
 `PlaceSelectionVerifier.verify(placeToken)`은 서명·만료를 검증하고 정규화한 카카오 장소 snapshot을 반환합니다.
 
-`BusinessStatusVerifier.verify(kakaoPlaceSnapshot)`은 `VERIFIED_OPEN`, `NO_MATCH`, `AMBIGUOUS`, `CLOSED` 중 하나를 반환합니다.
+`BusinessStatusVerifier.verify(kakaoPlaceSnapshot)`은 `VERIFIED_OPEN`, `NO_MATCH`, `AMBIGUOUS`, `CLOSED`, `UNAVAILABLE` 중 하나를 반환합니다. `NO_MATCH`, `AMBIGUOUS`, `UNAVAILABLE`은 등록을 막지 않고 `KAKAO_ONLY`로 처리합니다.
 
 `lockForLibraryRegistration(plannerId)`은 PlannerProfile Owner가 제공하며 장소 등록 트랜잭션의 용량 확인을 직렬화합니다. PlaceLibrary는 PlannerProfile Entity·Repository를 직접 참조하지 않습니다.
 
@@ -124,7 +128,7 @@ Proposal은 PlaceLibrary Entity·Repository를 직접 참조하지 않고 다음
 getOwnedActivePlaces(plannerId, libraryPlaceIds)
 ```
 
-반환값은 장소함 ID, 카카오 ID, 장소명, 카테고리, 주소, 좌표, 전화번호, 카카오맵 URL, 휴무 요일, 상태, 공공데이터 확인 시각입니다. 플래너 내부 메모는 반환하지 않습니다. 요청 순서를 보존하고 하나라도 타인 소유·보관 해제·누락이면 전체 요청을 실패시킵니다.
+반환값은 장소함 ID, 카카오 ID, 장소명, 카테고리, 주소, 좌표, 전화번호, 카카오맵 URL, 휴무 요일·확인 시각, 상태, 검증 상태, 공공데이터 확인 시각입니다. 플래너 내부 메모는 반환하지 않습니다. 요청 순서를 보존하고 하나라도 타인 소유·보관 해제·누락이면 전체 요청을 실패시킵니다.
 
 ### 9. Proposal·Unlock·MyPlan 경계
 

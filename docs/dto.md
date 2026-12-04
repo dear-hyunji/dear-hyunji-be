@@ -375,7 +375,9 @@ export interface LibraryPlace {
   memo: string
   closedDays: ClosedDay[]
   status: 'OPEN' | 'SUSPECT_CLOSED'
-  publicDataCheckedAt: string
+  verificationStatus: 'KAKAO_ONLY' | 'PUBLIC_DATA_VERIFIED'
+  publicDataCheckedAt: string | null
+  closedDaysCheckedAt: string
 }
 
 export interface LibraryPlaceList {
