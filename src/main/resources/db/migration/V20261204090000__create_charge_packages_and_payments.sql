@@ -44,7 +44,7 @@ CREATE TABLE payments
     CONSTRAINT fk_payments_charge_package FOREIGN KEY (charge_package_id) REFERENCES charge_packages (id),
     CONSTRAINT uk_payments_guest_idempotency_key UNIQUE (guest_profile_id, idempotency_key),
     CONSTRAINT uk_payments_pg_payment_key UNIQUE (pg_payment_key),
-    CONSTRAINT chk_payments_status CHECK (status IN ('REQUESTED', 'CONFIRMED', 'FAILED')),
+    CONSTRAINT chk_payments_status CHECK (status IN ('REQUESTED', 'UNKNOWN', 'CONFIRMED', 'FAILED')),
     CONSTRAINT chk_payments_amounts CHECK (amount_won > 0 AND stamps > 0 AND bonus_stamps >= 0),
     CONSTRAINT chk_payments_confirmed CHECK (
         (status = 'CONFIRMED' AND pg_payment_key IS NOT NULL AND confirmed_at IS NOT NULL)

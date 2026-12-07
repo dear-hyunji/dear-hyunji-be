@@ -94,14 +94,96 @@ class PaymentServiceTest {
     }
 
     @Test
-    void gatewayErrorFailsPayment() {
+    void gatewayErrorLeavesPaymentUnknown() {
         Guest guest = guest("pay-svc-error");
         doThrow(new IllegalStateException("timeout")).when(paymentGateway).approve(anyString(), anyLong());
         IdempotencyKey key = newKey();
 
+        expectError(() -> paymentService.pay(guest.accountId(), key, packageId),
+                PaymentErrorCode.PAYMENT_RESULT_UNKNOWN);
+
+        assertThat(statusOf(guest, key)).isEqualTo("UNKNOWN");
+        assertThat(ledgerCount(guest)).isZero();
+    }
+
+    @Test
+    void unknownPaymentIsConfirmedByPgInquiryOnSameKeyRetry() {
+        Guest guest = guest("pay-svc-unknown-approved");
+        doThrow(new IllegalStateException("timeout")).when(paymentGateway).approve(anyString(), anyLong());
+        IdempotencyKey key = newKey();
+        expectError(() -> paymentService.pay(guest.accountId(), key, packageId),
+                PaymentErrorCode.PAYMENT_RESULT_UNKNOWN);
+
+        doReturn(PaymentApproval.approved("pg-after-timeout", 10000)).when(paymentGateway).inquire(anyString());
+        PaymentResponse retried = paymentService.pay(guest.accountId(), key, packageId);
+
+        verify(paymentGateway, times(1)).approve(anyString(), anyLong());
+        assertThat(statusOf(guest, key)).isEqualTo("CONFIRMED");
+        assertThat(retried.wallet().paid()).isEqualTo(100);
+        assertThat(ledgerCount(guest)).isEqualTo(2);
+    }
+
+    @Test
+    void unknownPaymentFailsWhenPgHasNoApproval() {
+        Guest guest = guest("pay-svc-unknown-rejected");
+        doThrow(new IllegalStateException("timeout")).when(paymentGateway).approve(anyString(), anyLong());
+        IdempotencyKey key = newKey();
+        expectError(() -> paymentService.pay(guest.accountId(), key, packageId),
+                PaymentErrorCode.PAYMENT_RESULT_UNKNOWN);
+
+        doReturn(PaymentApproval.rejected()).when(paymentGateway).inquire(anyString());
         expectError(() -> paymentService.pay(guest.accountId(), key, packageId), PaymentErrorCode.PAYMENT_FAILED);
 
         assertThat(statusOf(guest, key)).isEqualTo("FAILED");
+        assertThat(ledgerCount(guest)).isZero();
+    }
+
+    @Test
+    void unknownPaymentStaysUnknownWhenInquiryAlsoFails() {
+        Guest guest = guest("pay-svc-unknown-again");
+        doThrow(new IllegalStateException("timeout")).when(paymentGateway).approve(anyString(), anyLong());
+        doThrow(new IllegalStateException("timeout")).when(paymentGateway).inquire(anyString());
+        IdempotencyKey key = newKey();
+        expectError(() -> paymentService.pay(guest.accountId(), key, packageId),
+                PaymentErrorCode.PAYMENT_RESULT_UNKNOWN);
+
+        expectError(() -> paymentService.pay(guest.accountId(), key, packageId),
+                PaymentErrorCode.PAYMENT_RESULT_UNKNOWN);
+
+        assertThat(statusOf(guest, key)).isEqualTo("UNKNOWN");
+        assertThat(ledgerCount(guest)).isZero();
+    }
+
+    @Test
+    void concurrentRetriesOfUnknownPaymentCreditOnce() throws Exception {
+        Guest guest = guest("pay-svc-unknown-race");
+        doThrow(new IllegalStateException("timeout")).when(paymentGateway).approve(anyString(), anyLong());
+        IdempotencyKey key = newKey();
+        expectError(() -> paymentService.pay(guest.accountId(), key, packageId),
+                PaymentErrorCode.PAYMENT_RESULT_UNKNOWN);
+        doReturn(PaymentApproval.approved("pg-unknown-race", 10000)).when(paymentGateway).inquire(anyString());
+
+        int requests = 5;
+        ExecutorService executor = Executors.newFixedThreadPool(requests);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<PaymentResponse>> futures = new ArrayList<>();
+        try {
+            for (int i = 0; i < requests; i++) {
+                futures.add(executor.submit(() -> {
+                    start.await();
+                    return paymentService.pay(guest.accountId(), key, packageId);
+                }));
+            }
+            start.countDown();
+            for (Future<PaymentResponse> future : futures) {
+                assertThat(future.get().wallet().paid()).isEqualTo(100);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(ledgerCount(guest)).isEqualTo(2);
+        assertThat(walletLedgerService.balance(guest.profileId())).isEqualTo(new WalletBalance(100, 10));
     }
 
     @Test

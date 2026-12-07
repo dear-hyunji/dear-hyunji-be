@@ -21,7 +21,8 @@ import com.dearhyunji.guest.payment.gateway.PaymentGateway;
 import com.dearhyunji.guest.payment.repository.ChargePackageRepository;
 import com.dearhyunji.guest.payment.repository.PaymentRepository;
 import com.dearhyunji.guest.profile.domain.GuestProfileErrorCode;
-import com.dearhyunji.guest.profile.repository.GuestProfileRepository;
+import com.dearhyunji.guest.profile.service.port.GuestProfileReader;
+import com.dearhyunji.guest.profile.service.port.GuestProfileSnapshot;
 import com.dearhyunji.guest.wallet.domain.LedgerKind;
 import com.dearhyunji.guest.wallet.dto.WalletResponse;
 import com.dearhyunji.guest.wallet.service.WalletLedgerService;
@@ -31,7 +32,7 @@ public class PaymentService {
 
     private final PaymentRepository paymentRepository;
     private final ChargePackageRepository chargePackageRepository;
-    private final GuestProfileRepository guestProfileRepository;
+    private final GuestProfileReader guestProfileReader;
     private final WalletLedgerService walletLedgerService;
     private final PaymentGateway paymentGateway;
     private final TransactionTemplate readTransaction;
@@ -40,14 +41,14 @@ public class PaymentService {
 
     public PaymentService(PaymentRepository paymentRepository,
             ChargePackageRepository chargePackageRepository,
-            GuestProfileRepository guestProfileRepository,
+            GuestProfileReader guestProfileReader,
             WalletLedgerService walletLedgerService,
             PaymentGateway paymentGateway,
             PlatformTransactionManager transactionManager,
             Clock clock) {
         this.paymentRepository = paymentRepository;
         this.chargePackageRepository = chargePackageRepository;
-        this.guestProfileRepository = guestProfileRepository;
+        this.guestProfileReader = guestProfileReader;
         this.walletLedgerService = walletLedgerService;
         this.paymentGateway = paymentGateway;
         this.readTransaction = new TransactionTemplate(transactionManager);
@@ -76,18 +77,13 @@ public class PaymentService {
             return replay(raced, requestHash);
         }
 
-        PaymentApproval approval = approve(requested);
-        PaymentStatus status = writeTransaction.execute(tx -> settle(requested.getId(), approval));
-        if (status != PaymentStatus.CONFIRMED) {
-            throw new ApiException(PaymentErrorCode.PAYMENT_FAILED);
-        }
-        return result(requested);
+        return finish(requested, approve(requested));
     }
 
     private long guestProfileId(long accountId) {
-        return readTransaction.execute(status -> guestProfileRepository.findByAccountId(accountId)
-                .orElseThrow(() -> new ApiException(GuestProfileErrorCode.SETUP_REQUIRED))
-                .getId());
+        return guestProfileReader.findByAccountId(accountId)
+                .map(GuestProfileSnapshot::guestProfileId)
+                .orElseThrow(() -> new ApiException(GuestProfileErrorCode.SETUP_REQUIRED));
     }
 
     private Payment find(long guestProfileId, IdempotencyKey key) {
@@ -115,15 +111,43 @@ public class PaymentService {
 
     private PaymentApproval approve(Payment payment) {
         try {
-            return paymentGateway.approve("pay-" + payment.getId(), payment.getAmountWon());
+            return paymentGateway.approve(orderId(payment), payment.getAmountWon());
         } catch (RuntimeException e) {
-            return PaymentApproval.rejected();
+            return null;
         }
+    }
+
+    private PaymentApproval inquire(Payment payment) {
+        try {
+            return paymentGateway.inquire(orderId(payment));
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static String orderId(Payment payment) {
+        return "pay-" + payment.getId();
+    }
+
+    private PaymentResponse finish(Payment payment, PaymentApproval approval) {
+        PaymentStatus status = writeTransaction.execute(tx -> settle(payment.getId(), approval));
+        return switch (status) {
+            case CONFIRMED -> result(payment);
+            case FAILED -> throw new ApiException(PaymentErrorCode.PAYMENT_FAILED);
+            case UNKNOWN -> throw new ApiException(PaymentErrorCode.PAYMENT_RESULT_UNKNOWN);
+            case REQUESTED -> throw new ApiException(IdempotencyErrorCode.IDEMPOTENCY_IN_PROGRESS);
+        };
     }
 
     private PaymentStatus settle(long paymentId, PaymentApproval approval) {
         Payment payment = paymentRepository.findByIdForUpdate(paymentId).orElseThrow();
-        if (payment.getStatus() != PaymentStatus.REQUESTED) {
+        if (!payment.isOpen()) {
+            return payment.getStatus();
+        }
+        if (approval == null) {
+            if (payment.getStatus() == PaymentStatus.REQUESTED) {
+                payment.markUnknown(now());
+            }
             return payment.getStatus();
         }
         if (!approval.approved() || approval.approvedAmountWon() != payment.getAmountWon()) {
@@ -147,6 +171,7 @@ public class PaymentService {
             case CONFIRMED -> result(payment);
             case FAILED -> throw new ApiException(PaymentErrorCode.PAYMENT_FAILED);
             case REQUESTED -> throw new ApiException(IdempotencyErrorCode.IDEMPOTENCY_IN_PROGRESS);
+            case UNKNOWN -> finish(payment, inquire(payment));
         };
     }
 

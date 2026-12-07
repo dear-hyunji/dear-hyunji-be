@@ -43,7 +43,7 @@
 | GET | `/api/me/wallet` | `wallet` | `Wallet` |  |
 | GET | `/api/me/ledger?cursor={cursor?}&limit={1..100}` | `ledger` | `CursorPage<LedgerItem>` |  |
 | GET | `/api/charge-packages` | `chargePackages` | `ChargePackage[]` | 인증 불필요. 판매 중 상품만 표시 순서대로 |
-| POST | `/api/payments` | `pay` | `PaymentResult` | Idempotency-Key. 200. 같은 키 재요청은 첫 결과 반환. 프로토타입은 FakePaymentGateway로 즉시 승인 |
+| POST | `/api/payments` | `pay` | `PaymentResult` | Idempotency-Key. 200. 같은 키 재요청은 첫 결과 반환. 승인 여부 불명이면 409 `PAYMENT_RESULT_UNKNOWN`, 같은 키 재요청 때 PG 조회로 확정. 프로토타입은 FakePaymentGateway로 즉시 승인 |
 | GET | `/api/proposals/{proposalId}/review-target` | `reviewTarget` | `ReviewTarget` |  |
 | POST | `/api/proposals/{proposalId}/reviews` | `writeReview` | `void` |  |
 | GET | `/api/me/unlocked-proposals` | `unlockedProposals` | `UnlockedProposal[]` |  |

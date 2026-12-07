@@ -83,7 +83,7 @@ public class Payment {
     }
 
     public void confirm(String pgPaymentKey, LocalDateTime now) {
-        requireRequested();
+        requireOpen();
         this.status = PaymentStatus.CONFIRMED;
         this.pgPaymentKey = pgPaymentKey;
         this.confirmedAt = now;
@@ -91,17 +91,27 @@ public class Payment {
     }
 
     public void fail(LocalDateTime now) {
-        requireRequested();
+        requireOpen();
         this.status = PaymentStatus.FAILED;
         this.updatedAt = now;
+    }
+
+    public void markUnknown(LocalDateTime now) {
+        requireOpen();
+        this.status = PaymentStatus.UNKNOWN;
+        this.updatedAt = now;
+    }
+
+    public boolean isOpen() {
+        return status == PaymentStatus.REQUESTED || status == PaymentStatus.UNKNOWN;
     }
 
     public boolean matchesRequest(String requestHash) {
         return this.requestHash.equals(requestHash);
     }
 
-    private void requireRequested() {
-        if (status != PaymentStatus.REQUESTED) {
+    private void requireOpen() {
+        if (!isOpen()) {
             throw new IllegalStateException("payment is already " + status);
         }
     }
