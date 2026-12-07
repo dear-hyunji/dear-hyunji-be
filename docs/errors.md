@@ -63,9 +63,9 @@
 
 | HTTP | code | 언제 |
 |---|---|---|
-| 400 | `IDEMPOTENCY_KEY_REQUIRED` | 열람·결제에 `Idempotency-Key` 없음 |
+| 400 | `IDEMPOTENCY_KEY_REQUIRED` | 열람·결제에 `Idempotency-Key` 없음, 공백, 100자 초과 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 같은 키에 다른 요청 내용 |
-| 409 | `IDEMPOTENCY_IN_PROGRESS` | 같은 키 요청이 아직 처리 중 [BE 추가] |
+| 409 | `IDEMPOTENCY_IN_PROGRESS` | 같은 키 요청이 아직 처리 중. 잠시 후 같은 키로 다시 보내면 결과를 받음 [BE 추가] |
 | 402 | `INSUFFICIENT_STAMPS` | 잔액 부족. message에 모자란 개수 |
 | 409 | `ALREADY_UNLOCKED` | 이미 연 칸 / 이미 전부 엶 |
 | 403 | `NOT_UNLOCKED` | 열람 기록 없는 칸의 내용 요청, 열람 안 한 제안서에 후기, 안 연 칸을 내 일정에 담기 |
@@ -74,8 +74,9 @@
 | 404 | `LEDGER_ENTRY_NOT_FOUND` | 정정 대상 원장 기록 없음 (내부 정정용) [BE 추가] |
 | 409 | `NOT_REVERSIBLE` | 충전·보너스·다른 지갑 기록을 정정하려 함 (내부 정정용) [BE 추가] |
 | 409 | `ALREADY_REVERSED` | 이미 역거래한 기록 (내부 정정용) [BE 추가] |
-| 400 | `UNKNOWN_PACKAGE` | 없는 충전 상품 |
-| 402 | `PAYMENT_FAILED` | PG 실패 또는 PG 금액 ≠ 상품 금액 [BE 추가] |
+| 400 | `UNKNOWN_PACKAGE` | 없는 충전 상품 또는 판매 중지된 상품 |
+| 402 | `PAYMENT_FAILED` | PG 승인 거절 또는 PG 금액 ≠ 상품 금액. 같은 키로 다시 보내도 402, 새 키로 다시 결제 [BE 추가] |
+| 409 | `PAYMENT_RESULT_UNKNOWN` | PG 타임아웃·네트워크 오류로 승인 여부 불명. 새 키 말고 같은 키로 다시 보내면 PG 조회로 확정 [BE 추가] |
 
 ## 후기
 

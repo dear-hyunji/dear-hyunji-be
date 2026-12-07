@@ -69,9 +69,18 @@
 
 | 출발 | 도착 | 조건 |
 |---|---|---|
-| (없음) | `REQUESTED` | 결제 요청 저장 (Idempotency-Key와 함께) |
-| `REQUESTED` | `CONFIRMED` | PG 서버 조회로 금액·상태 확인 → 같은 트랜잭션에서 원장 `CHARGE`(+`BONUS`) 기록 |
-| `REQUESTED` | `FAILED` | PG 실패 또는 금액 불일치 |
+| (없음) | `REQUESTED` | 결제 요청 저장 (Idempotency-Key·요청 해시·상품 금액 스냅샷과 함께) |
+| `REQUESTED` | `CONFIRMED` | PG 승인 응답의 금액·상태 확인 → 같은 트랜잭션에서 원장 `CHARGE`(+`BONUS`) 기록 |
+| `REQUESTED` | `FAILED` | PG의 명시적 승인 거절 또는 승인 금액 불일치. 원장 기록 없음 |
+| `REQUESTED` | `UNKNOWN` | 타임아웃·네트워크 오류처럼 PG 승인 여부를 알 수 없음. 원장 기록 없음 |
+| `UNKNOWN` | `CONFIRMED` | 같은 키 재요청 때 PG 조회로 승인·금액 확인 → 원장 `CHARGE`(+`BONUS`) 기록 |
+| `UNKNOWN` | `FAILED` | 같은 키 재요청 때 PG 조회 결과 승인 없음 또는 금액 불일치 |
+
+- `CONFIRMED`, `FAILED`는 끝 상태예요. 같은 키 재요청은 `CONFIRMED`면 첫 결과, `FAILED`면 402 `PAYMENT_FAILED`, `REQUESTED`면 409 `IDEMPOTENCY_IN_PROGRESS`예요.
+- `UNKNOWN`의 같은 키 재요청은 PG를 다시 승인하지 않고 조회만 해요. 조회도 실패하면 `UNKNOWN`을 유지하고 409 `PAYMENT_RESULT_UNKNOWN`을 줘요. 새 키로 재결제하면 이중 결제가 될 수 있어서 프론트는 같은 키로 다시 확인해요.
+- PG 호출은 DB 트랜잭션 밖에서 하고, 결과 반영은 결제 행을 잠근 뒤 `REQUESTED`·`UNKNOWN`일 때만 해요.
+- 서버가 PG 호출 중 죽어 `REQUESTED`로 남은 결제는 실제 PG 연동 때 만료 정리 배치에서 PG 조회로 확정해요.
+- 프로토타입은 단일 `POST /api/payments` + `FakePaymentGateway`예요. 실제 PG를 붙일 때 2단계(주문 생성 → 승인)로 바꿔요([pg-test-mode-check.md](pg-test-mode-check.md)).
 
 도장 사용은 보너스 잔액을 먼저, 유료 잔액을 나중에 차감해요. 열람 원장에는 `bonus_spent`, `paid_spent`를 저장하고 정정 `REVERSAL`은 같은 재원으로 복원해요. MVP 보너스 도장은 만료되지 않으며 현금 환불은 포함하지 않아요.
 

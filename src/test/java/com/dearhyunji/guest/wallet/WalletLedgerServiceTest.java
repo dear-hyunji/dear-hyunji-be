@@ -53,8 +53,8 @@ class WalletLedgerServiceTest {
     @Test
     void spendAndReverseRestoreTheSameSources() {
         long guest = guestFixture.guestProfile("wallet-reverse");
-        walletLedgerService.credit(guest, LedgerKind.CHARGE, 10, 1001L);
-        walletLedgerService.credit(guest, LedgerKind.BONUS, 2, 1001L);
+        walletLedgerService.credit(guest, LedgerKind.CHARGE, 10, null);
+        walletLedgerService.credit(guest, LedgerKind.BONUS, 2, null);
 
         SpendResult spent = walletLedgerService.spend(guest, LedgerKind.UNLOCK_ALL, 5, 77L);
         assertThat(spent.bonusSpent()).isEqualTo(2);
@@ -72,7 +72,7 @@ class WalletLedgerServiceTest {
     @Test
     void entryCanBeReversedOnlyOnce() {
         long guest = guestFixture.guestProfile("wallet-reverse-once");
-        walletLedgerService.credit(guest, LedgerKind.CHARGE, 5, 1002L);
+        walletLedgerService.credit(guest, LedgerKind.CHARGE, 5, null);
         SpendResult spent = walletLedgerService.spend(guest, LedgerKind.UNLOCK_SLOT, 1, 78L);
         walletLedgerService.reverse(guest, spent.ledgerEntryId());
 
@@ -85,7 +85,7 @@ class WalletLedgerServiceTest {
     @Test
     void creditsCannotBeReversed() {
         long guest = guestFixture.guestProfile("wallet-reverse-credit");
-        long chargeId = walletLedgerService.credit(guest, LedgerKind.CHARGE, 5, 1003L);
+        long chargeId = walletLedgerService.credit(guest, LedgerKind.CHARGE, 5, null);
 
         assertThatThrownBy(() -> walletLedgerService.reverse(guest, chargeId))
                 .isInstanceOf(ApiException.class)
@@ -96,7 +96,7 @@ class WalletLedgerServiceTest {
     void otherGuestsEntryCannotBeReversed() {
         long owner = guestFixture.guestProfile("wallet-owner");
         long other = guestFixture.guestProfile("wallet-other");
-        walletLedgerService.credit(owner, LedgerKind.CHARGE, 5, 1004L);
+        walletLedgerService.credit(owner, LedgerKind.CHARGE, 5, null);
         SpendResult spent = walletLedgerService.spend(owner, LedgerKind.UNLOCK_SLOT, 1, 79L);
 
         assertThatThrownBy(() -> walletLedgerService.reverse(other, spent.ledgerEntryId()))
@@ -107,8 +107,8 @@ class WalletLedgerServiceTest {
     @Test
     void hundredConcurrentSpendsNeverOverspend() throws Exception {
         long guest = guestFixture.guestProfile("wallet-race");
-        walletLedgerService.credit(guest, LedgerKind.CHARGE, 40, 1005L);
-        walletLedgerService.credit(guest, LedgerKind.BONUS, 10, 1005L);
+        walletLedgerService.credit(guest, LedgerKind.CHARGE, 40, null);
+        walletLedgerService.credit(guest, LedgerKind.BONUS, 10, null);
 
         int requests = 100;
         ExecutorService executor = Executors.newFixedThreadPool(32);
