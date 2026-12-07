@@ -23,6 +23,8 @@
 - 수정·삭제는 `OPEN` 이면서 제안이 0건일 때만. 1건이라도 오면 마감과 “이 의뢰서로 새로 쓰기”만 돼요.
 - 자동 마감 순간에 제안이 들어오는 경우(5-1장 17번): 제안 저장 트랜잭션에서 `status = 'OPEN'` 조건으로 확인해요.
 - `auto_close_at`은 timezone이 포함된 시각으로 계산하고 API에서는 ISO-8601 `autoCloseAt`으로 반환해요.
+- 상태 배치는 매분(Asia/Seoul) 조건부 일괄 UPDATE로 `OPEN→CLOSED`, `CLOSED→TRAVELED`(`end_date < 오늘`), `TRAVELED→ENDED`(`end_date < 오늘-14일`) 순서로 돌려요. 같은 시각에 다시 돌려도 결과가 같아서 서버가 여러 대여도 중복 실행을 막지 않아요. 마감을 놓친 채 여행이 끝난 의뢰서는 한 번에 `TRAVELED`까지 가요.
+- Port 구현은 `TripRequestProposalGate`예요. `canPropose`는 `allowed`, `reason`(`ALLOWED`·`REQUEST_NOT_FOUND`·`REQUEST_CLOSED`·`OWN_REQUEST`), `requestStatus`를 돌려주고, `checkAndLockForProposalSubmission`은 호출자 트랜잭션이 없으면 실패(`MANDATORY`)하며 `ProposalTarget(tripRequestId, tripRequestRegionId, regionId, startDate, endDate)`를 돌려줘요. 둘 다 `auto_close_at`이 지났으면 배치 전이라도 마감으로 봐요. 같은 권역 줄 중복 제안은 Proposal의 `UNIQUE (trip_request_region_id, planner_id)`가 막아요.
 - `canPropose(tripRequestRegionId, plannerId)`는 사전 조회에만 사용해요. 실제 제출은 `checkAndLockForProposalSubmission(tripRequestRegionId, plannerId)`이 상위 TripRequest 행 잠금 또는 `status = 'OPEN'` 조건부 갱신을 수행한 같은 트랜잭션에서 처리해요. 마감이 먼저면 409 `REQUEST_CLOSED`, 제출이 먼저면 제안 저장 후 마감돼요.
 
 ## 2. 제안서 `ProposalStatus`

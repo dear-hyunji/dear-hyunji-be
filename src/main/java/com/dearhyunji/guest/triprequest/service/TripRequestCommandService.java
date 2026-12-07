@@ -10,6 +10,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.common.exception.CommonErrorCode;
+import com.dearhyunji.common.security.SecurityErrorCode;
 import com.dearhyunji.guest.profile.domain.GuestProfile;
 import com.dearhyunji.guest.profile.domain.GuestProfileErrorCode;
 import com.dearhyunji.guest.profile.repository.GuestProfileRepository;
@@ -18,6 +20,7 @@ import com.dearhyunji.guest.triprequest.domain.TripLeg;
 import com.dearhyunji.guest.triprequest.domain.TripPurpose;
 import com.dearhyunji.guest.triprequest.domain.TripRequest;
 import com.dearhyunji.guest.triprequest.domain.TripRequestErrorCode;
+import com.dearhyunji.guest.triprequest.domain.TripRequestStatus;
 import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.repository.TripRequestRepository;
@@ -60,6 +63,21 @@ public class TripRequestCommandService {
                 input.notes(),
                 LocalDateTime.now(clock));
         return tripRequestRepository.save(request).getId();
+    }
+
+    @Transactional
+    public void close(long accountId, long tripRequestId) {
+        TripRequest request = tripRequestRepository.findById(tripRequestId)
+                .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
+        Long profileId = guestProfileRepository.findByAccountId(accountId).map(GuestProfile::getId).orElse(null);
+        if (!request.isOwnedBy(profileId)) {
+            throw new ApiException(SecurityErrorCode.FORBIDDEN);
+        }
+        int closed = tripRequestRepository.close(tripRequestId, TripRequestStatus.OPEN, TripRequestStatus.CLOSED,
+                LocalDateTime.now(clock));
+        if (closed == 0) {
+            throw new ApiException(CommonErrorCode.INVALID_TRANSITION);
+        }
     }
 
     private List<TripLeg> legs(List<TripRegionInput> regions) {

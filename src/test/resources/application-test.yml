@@ -19,6 +19,8 @@ server:
         secure: false
 
 app:
+  scheduling:
+    enabled: false
   kakao:
     local:
       base-url: https://dapi.kakao.com
