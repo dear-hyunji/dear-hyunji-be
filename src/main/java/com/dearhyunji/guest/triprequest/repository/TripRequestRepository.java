@@ -1,9 +1,15 @@
 package com.dearhyunji.guest.triprequest.repository;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
+
+import jakarta.persistence.LockModeType;
 
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -47,4 +53,35 @@ public interface TripRequestRepository extends JpaRepository<TripRequest, Long> 
     @Modifying(clearAutomatically = true)
     @Query("update TripRequest r set r.viewCount = r.viewCount + 1 where r.id = :id")
     int increaseViewCount(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from TripRequest r where r.id = :id")
+    Optional<TripRequest> findByIdForUpdate(@Param("id") Long id);
+
+    @Query("select g.tripRequest.id from TripRequestRegion g where g.id = :tripRequestRegionId")
+    Optional<Long> findIdByRegionRowId(@Param("tripRequestRegionId") Long tripRequestRegionId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update TripRequest r set r.status = :to, r.closedAt = :now, r.updatedAt = :now
+            where r.id = :id and r.status = :from
+            """)
+    int close(@Param("id") Long id, @Param("from") TripRequestStatus from, @Param("to") TripRequestStatus to,
+            @Param("now") LocalDateTime now);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update TripRequest r set r.status = :to, r.closedAt = :now, r.updatedAt = :now
+            where r.status = :from and r.autoCloseAt <= :now
+            """)
+    int closeDue(@Param("from") TripRequestStatus from, @Param("to") TripRequestStatus to,
+            @Param("now") LocalDateTime now);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update TripRequest r set r.status = :to, r.updatedAt = :now
+            where r.status = :from and r.endDate < :endBefore
+            """)
+    int moveEndedBefore(@Param("from") TripRequestStatus from, @Param("to") TripRequestStatus to,
+            @Param("endBefore") LocalDate endBefore, @Param("now") LocalDateTime now);
 }

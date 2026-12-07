@@ -35,7 +35,7 @@
 | POST | `/api/trip-requests` | `createRequest` | `201 { id: string }` |  |
 | GET | `/api/me/trip-requests` | `myRequests` | `MyTripRequest[]` |  |
 | GET | `/api/trip-requests/{id}` | `request` | `TripRequestDetail` |  |
-| POST | `/api/trip-requests/{id}/close` | `closeRequest` | `TripRequestDetail` |  |
+| POST | `/api/trip-requests/{id}/close` | `closeRequest` | `TripRequestDetail` | 주인만. `OPEN`이 아니면 409 `INVALID_TRANSITION`, 남의 의뢰서는 403 `FORBIDDEN` |
 | GET | `/api/trip-requests/{id}/proposals?sort={sort}` | `proposalsOf` | `ProposalSummary[]` |  |
 | GET | `/api/proposals/{id}` | `proposal` | `Proposal` | 잠긴 칸은 실제 좌표 대신 0~100 상대좌표 `mapPos`만 반환 |
 | GET | `/api/proposals/{proposalId}/slots/{slotId}/content` | `slotContent` | `SlotContent` | 공개 칸 또는 열람 권한 확인 후 제출 당시 장소 snapshot 반환 |

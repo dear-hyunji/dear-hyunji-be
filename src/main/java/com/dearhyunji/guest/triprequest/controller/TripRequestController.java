@@ -34,7 +34,7 @@ import com.dearhyunji.guest.triprequest.service.TripRequestQueryService.FeedSort
 import com.dearhyunji.region.service.RegionErrorCode;
 
 @RestController
-@Tag(name = "Trip Request", description = "여행자 의뢰서 작성과 홈 피드·상세·내 의뢰서 조회")
+@Tag(name = "Trip Request", description = "여행자 의뢰서 작성·마감과 홈 피드·상세·내 의뢰서 조회")
 public class TripRequestController {
 
     private final TripRequestCommandService tripRequestCommandService;
@@ -108,6 +108,30 @@ public class TripRequestController {
         if (tripRequestId == null) {
             throw new ApiException(CommonErrorCode.NOT_FOUND);
         }
+        return tripRequestQueryService.detail(loginUser.accountId(), tripRequestId);
+    }
+
+    @PostMapping("/api/trip-requests/{id}/close")
+    @Operation(
+            summary = "의뢰서 마감",
+            description = "작성자가 모집 중(OPEN)인 의뢰서를 직접 마감합니다. 마감 뒤에는 새 제안을 받지 않고, "
+                    + "이미 받은 제안의 열람은 계속할 수 있습니다. 응답은 마감된 의뢰서 상세입니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "마감 성공"),
+            @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
+            @ApiResponse(responseCode = "403", description = "내 의뢰서가 아님 (FORBIDDEN)"),
+            @ApiResponse(responseCode = "404", description = "없는 의뢰서 (NOT_FOUND)"),
+            @ApiResponse(responseCode = "409", description = "이미 마감됐거나 여행이 끝난 의뢰서 (INVALID_TRANSITION)")
+    })
+    @SecurityRequirement(name = "sessionCookie")
+    @SecurityRequirement(name = "csrfHeader")
+    TripRequestDetailResponse close(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable String id) {
+        Long tripRequestId = parseId(id);
+        if (tripRequestId == null) {
+            throw new ApiException(CommonErrorCode.NOT_FOUND);
+        }
+        tripRequestCommandService.close(loginUser.accountId(), tripRequestId);
         return tripRequestQueryService.detail(loginUser.accountId(), tripRequestId);
     }
 

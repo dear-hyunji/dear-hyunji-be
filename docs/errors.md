@@ -106,7 +106,8 @@
 | 504 | `KAKAO_PLACE_API_TIMEOUT` | 카카오 장소 API 응답 시간 초과 |
 | 422 | `VALIDATION_FAILED` | 제출 시 코드 검증에 위반 있음. message는 첫 번째 문제 |
 | 409 | `PROPOSAL_LOCKED` | 열람된 제안서 수정 |
-| 409 | `REQUEST_CLOSED` | 마감된 의뢰서에 제출 [BE 추가] |
+| 409 | `REQUEST_CLOSED` | 마감됐거나 마감 시각이 지난 의뢰서에 제출 [BE 추가] |
+| 403 | `SELF_PROPOSAL` | 플래너가 같은 계정으로 쓴 자기 의뢰서에 제출 [BE 추가] |
 | 409 | `ALREADY_PROPOSED` | 같은 의뢰서에 두 번째 제안서 [BE 추가] |
 
 `[BE 추가]` 표시는 프론트 목업에는 아직 없는 코드예요. 화면은 모르는 코드가 오면 message만 보여 주므로 지금 그대로도 깨지지 않아요.
