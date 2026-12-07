@@ -89,10 +89,20 @@
 
 | HTTP | code | 언제 |
 |---|---|---|
-| 400 | `MAP_PLACE_REQUIRED` | 지도(카카오)에서 고르지 않은 장소 |
-| 422 | `NO_PUBLIC_DATA` | 공공데이터에서 영업 정보를 못 찾아 라이브러리 등록 불가 |
-| 409 | `LIBRARY_FULL` | 라이브러리 300곳 초과 |
+| 400 | `MAP_PLACE_REQUIRED` | 지도 검색 결과나 장소함 장소를 선택하지 않아 `placeToken`과 장소함 `placeId`가 모두 없음 |
+| 400 | `INVALID_PLACE_TOKEN` | 전달된 장소 선택 토큰의 형식·서명·내용이 잘못됨 |
+| 400 | `PLACE_TOKEN_EXPIRED` | 장소 선택 토큰의 10분 유효기간 만료 |
+| 400 | `INVALID_CLOSED_DAYS` | 정기 휴무 요일 형식 오류 또는 운영 정보 미확인 상태에서 휴무 요일 전달 |
+| 400 | `MEMO_TOO_LONG` | 장소 메모 1000자 초과 |
+| 404 | `LIBRARY_PLACE_NOT_FOUND` | 현재 플래너가 보유한 활성 장소가 아님 |
+| 422 | `PLACE_CLOSED` | 공공데이터에서 이미 폐업한 장소로 확인됨 |
+| 422 | `UNSUPPORTED_PLACE_CATEGORY` | 서비스 카테고리로 분류할 수 없는 카카오 장소 |
+| 409 | `LIBRARY_FULL` | 신규 등록 또는 archived 장소 복원 시 활성 라이브러리 300곳 초과 |
 | 409 | `DUPLICATE_PLACE` | 같은 카카오 장소 중복 등록 [BE 추가] |
+| 409 | `PLACE_UPDATE_CONFLICT` | 같은 장소를 동시에 수정해 버전 충돌 |
+| 502 | `KAKAO_PLACE_API_ERROR` | 카카오 장소 API 비정상 응답 |
+| 503 | `KAKAO_PLACE_API_UNAVAILABLE` | 카카오 장소 API 사용 불가 |
+| 504 | `KAKAO_PLACE_API_TIMEOUT` | 카카오 장소 API 응답 시간 초과 |
 | 422 | `VALIDATION_FAILED` | 제출 시 코드 검증에 위반 있음. message는 첫 번째 문제 |
 | 409 | `PROPOSAL_LOCKED` | 열람된 제안서 수정 |
 | 409 | `REQUEST_CLOSED` | 마감된 의뢰서에 제출 [BE 추가] |
