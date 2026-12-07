@@ -19,6 +19,8 @@ server:
         secure: false
 
 app:
+  scheduling:
+    enabled: false
   auth:
     trial-subject-pepper: test-trial-subject-pepper
   cursor:
