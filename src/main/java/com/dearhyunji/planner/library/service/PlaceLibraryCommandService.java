@@ -12,9 +12,12 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.planner.library.client.KakaoPlaceSnapshot;
+import com.dearhyunji.planner.library.domain.ClosedDay;
 import com.dearhyunji.planner.library.domain.PlaceLibraryErrorCode;
 import com.dearhyunji.planner.library.domain.PlaceLibraryItem;
 import com.dearhyunji.planner.library.repository.PlaceLibraryItemRepository;
+import com.dearhyunji.planner.library.service.port.PlaceSelectionVerifier;
 import com.dearhyunji.planner.profile.service.port.LibraryRegistrationLocker;
 
 @Service
@@ -24,17 +27,30 @@ public class PlaceLibraryCommandService {
 
     private final PlaceLibraryItemRepository repository;
     private final LibraryRegistrationLocker registrationLocker;
+    private final PlaceSelectionVerifier placeSelectionVerifier;
     private final TransactionTemplate writeTransaction;
     private final Clock clock;
 
     public PlaceLibraryCommandService(PlaceLibraryItemRepository repository,
             LibraryRegistrationLocker registrationLocker,
+            PlaceSelectionVerifier placeSelectionVerifier,
             PlatformTransactionManager transactionManager,
             Clock clock) {
         this.repository = repository;
         this.registrationLocker = registrationLocker;
+        this.placeSelectionVerifier = placeSelectionVerifier;
         this.writeTransaction = new TransactionTemplate(transactionManager);
         this.clock = clock;
+    }
+
+    /** 토큰 검증은 외부 호출 없이 서명만 확인하므로 DB 트랜잭션·용량 잠금 전에 끝난다. */
+    public PlaceLibrarySnapshot register(long plannerId, String placeToken, String memo,
+            Set<ClosedDay> closedDays, boolean operatingInfoConfirmed) {
+        KakaoPlaceSnapshot place = placeSelectionVerifier.verify(placeToken);
+        return register(plannerId, new PlaceRegistrationCommand(
+                place.kakaoPlaceId(), place.name(), place.category(), place.kakaoCategoryName(), place.phone(),
+                place.addressName(), place.roadAddressName(), place.longitude(), place.latitude(), place.placeUrl(),
+                memo, closedDays, operatingInfoConfirmed));
     }
 
     public PlaceLibrarySnapshot register(long plannerId, PlaceRegistrationCommand command) {

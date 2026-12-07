@@ -1,0 +1,295 @@
+package com.dearhyunji.planner.library.controller;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+import com.dearhyunji.auth.domain.AuthProvider;
+import com.dearhyunji.auth.security.LoginUser;
+import com.dearhyunji.auth.service.AccountLinkService;
+import com.dearhyunji.guest.profile.dto.SetupRequest;
+import com.dearhyunji.guest.profile.service.GuestSetupService;
+import com.dearhyunji.planner.library.client.KakaoLocalClient;
+import com.dearhyunji.planner.library.client.KakaoPlaceSearchResult;
+import com.dearhyunji.planner.library.client.KakaoPlaceSnapshot;
+import com.dearhyunji.planner.library.domain.PlaceCategory;
+import com.dearhyunji.planner.profile.service.PlannerProfileService;
+import com.dearhyunji.region.dto.RegionOptionResponse;
+import com.dearhyunji.region.service.RegionQueryService;
+
+import static org.hamcrest.Matchers.endsWith;
+import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@ActiveProfiles("test")
+@SpringBootTest
+@AutoConfigureMockMvc
+class PlannerPlaceLibraryControllerIntegrationTest {
+
+    @Autowired
+    MockMvc mockMvc;
+
+    @Autowired
+    AccountLinkService accountLinkService;
+
+    @Autowired
+    GuestSetupService guestSetupService;
+
+    @Autowired
+    PlannerProfileService plannerProfileService;
+
+    @Autowired
+    RegionQueryService regionQueryService;
+
+    @MockitoBean
+    KakaoLocalClient kakaoLocalClient;
+
+    @Test
+    void searchesWithSignedTokenAndManagesTheLibraryLifecycle() throws Exception {
+        long accountId = onboardedAccount();
+        KakaoPlaceSnapshot place = place("kakao-101");
+        when(kakaoLocalClient.search("강릉 카페", 1, 15))
+                .thenReturn(new KakaoPlaceSearchResult(List.of(place), 1, true));
+
+        String searchBody = mockMvc.perform(get("/api/planner/places/search")
+                        .with(login(accountId)).param("q", "강릉 카페"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].kakaoId").value("kakao-101"))
+                .andExpect(jsonPath("$.items[0].category").value("카페"))
+                .andExpect(jsonPath("$.items[0].placeToken").isNotEmpty())
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.isEnd").value(true))
+                .andReturn().getResponse().getContentAsString();
+        String placeToken = JsonPath.read(searchBody, "$.items[0].placeToken");
+        verify(kakaoLocalClient).search("강릉 카페", 1, 15);
+
+        String createdBody = mockMvc.perform(post("/api/planner/me/library-places")
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"placeToken":"%s","memo":"창가 추천","closedDays":["TUESDAY"],
+                                 "operatingInfoConfirmed":true}
+                                """.formatted(placeToken)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.kakaoId").value("kakao-101"))
+                .andExpect(jsonPath("$.memo").value("창가 추천"))
+                .andExpect(jsonPath("$.closedDays[0]").value("TUESDAY"))
+                .andExpect(jsonPath("$.closedDaysSource").value("PLANNER_CONFIRMED"))
+                .andExpect(jsonPath("$.verificationStatus").value("KAKAO_ONLY"))
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(createdBody, "$.id");
+
+        mockMvc.perform(get("/api/planner/me/library-places")
+                        .with(login(accountId)).param("category", "카페").param("status", "OPEN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(1))
+                .andExpect(jsonPath("$.capacity").value(300))
+                .andExpect(jsonPath("$.items[0].id").value(id));
+
+        mockMvc.perform(patch("/api/planner/me/library-places/{id}", id)
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"memo":"휴무 없음 확인","closedDays":[],"operatingInfoConfirmed":true}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.memo").value("휴무 없음 확인"))
+                .andExpect(jsonPath("$.closedDays").isEmpty());
+
+        mockMvc.perform(delete("/api/planner/me/library-places/{id}", id)
+                        .with(login(accountId)).with(csrf()))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/planner/me/library-places").with(login(accountId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalCount").value(0))
+                .andExpect(jsonPath("$.items").isEmpty());
+    }
+
+    @Test
+    void rejectsInvalidTokenInputAndMissingCsrf() throws Exception {
+        long accountId = onboardedAccount();
+        String body = """
+                {"placeToken":"invalid","memo":"","closedDays":[],"operatingInfoConfirmed":false}
+                """;
+
+        mockMvc.perform(post("/api/planner/me/library-places")
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PLACE_TOKEN"));
+
+        mockMvc.perform(post("/api/planner/me/library-places")
+                        .with(login(accountId))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void returnsSortedClosedDaysAndOffsetTimestamps() throws Exception {
+        long accountId = onboardedAccount();
+
+        mockMvc.perform(post("/api/planner/me/library-places")
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"placeToken":"%s","memo":"","closedDays":["SUNDAY","MONDAY","WEDNESDAY"],
+                                 "operatingInfoConfirmed":true}
+                                """.formatted(searchToken(accountId, "kakao-201"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.closedDays[0]").value("MONDAY"))
+                .andExpect(jsonPath("$.closedDays[1]").value("WEDNESDAY"))
+                .andExpect(jsonPath("$.closedDays[2]").value("SUNDAY"))
+                .andExpect(jsonPath("$.closedDaysCheckedAt").value(endsWith("+09:00")))
+                .andExpect(jsonPath("$.publicDataCheckedAt").value(nullValue()));
+    }
+
+    @Test
+    void mapsClosedDayAndMemoErrorsToContractCodes() throws Exception {
+        long accountId = onboardedAccount();
+        String token = searchToken(accountId, "kakao-301");
+
+        mockMvc.perform(post("/api/planner/me/library-places")
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"placeToken":"%s","memo":"","closedDays":["HOLIDAY"],"operatingInfoConfirmed":true}
+                                """.formatted(token)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_CLOSED_DAYS"));
+
+        mockMvc.perform(post("/api/planner/me/library-places")
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"placeToken":"%s","memo":"","closedDays":["MONDAY"],"operatingInfoConfirmed":false}
+                                """.formatted(token)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_CLOSED_DAYS"));
+
+        mockMvc.perform(post("/api/planner/me/library-places")
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"placeToken":"%s","memo":"%s","closedDays":[],"operatingInfoConfirmed":false}
+                                """.formatted(token, "가".repeat(1001))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MEMO_TOO_LONG"));
+
+        mockMvc.perform(post("/api/planner/me/library-places")
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"placeToken":"%s","memo":"","operatingInfoConfirmed":false}
+                                """.formatted(token)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+
+        mockMvc.perform(patch("/api/planner/me/library-places/{id}", "not-a-number")
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"memo":"","closedDays":[],"operatingInfoConfirmed":false}
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("LIBRARY_PLACE_NOT_FOUND"));
+    }
+
+    @Test
+    void rejectsInvalidSearchAndFilterParametersAsBadRequest() throws Exception {
+        long accountId = onboardedAccount();
+
+        mockMvc.perform(get("/api/planner/places/search").with(login(accountId)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+        mockMvc.perform(get("/api/planner/places/search").with(login(accountId)).param("q", " "))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/planner/places/search").with(login(accountId))
+                        .param("q", "카페").param("page", "46"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/planner/places/search").with(login(accountId))
+                        .param("q", "카페").param("size", "abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+        mockMvc.perform(get("/api/planner/me/library-places").with(login(accountId)).param("category", "병원"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/planner/me/library-places").with(login(accountId)).param("status", "UNKNOWN"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void requiresLoginAndPlannerOnboarding() throws Exception {
+        mockMvc.perform(get("/api/planner/me/library-places"))
+                .andExpect(status().isUnauthorized());
+
+        long accountId = guestAccount();
+        mockMvc.perform(get("/api/planner/me/library-places").with(login(accountId)))
+                .andExpect(status().isForbidden());
+    }
+
+    private String searchToken(long accountId, String kakaoPlaceId) throws Exception {
+        String query = "검색 " + kakaoPlaceId;
+        when(kakaoLocalClient.search(query, 1, 15))
+                .thenReturn(new KakaoPlaceSearchResult(List.of(place(kakaoPlaceId)), 1, true));
+        String body = mockMvc.perform(get("/api/planner/places/search")
+                        .with(login(accountId)).param("q", query))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(body, "$.items[0].placeToken");
+    }
+
+    private long onboardedAccount() {
+        long accountId = guestAccount();
+        plannerProfileService.onboard(accountId, Long.parseLong(region().id()));
+        return accountId;
+    }
+
+    private long guestAccount() {
+        long accountId = accountLinkService.findOrCreateAccount(
+                AuthProvider.GOOGLE, "place-library-api-" + UUID.randomUUID());
+        guestSetupService.setUp(accountId, new SetupRequest(
+                "장소정현", region().id(), true, true, true, false));
+        return accountId;
+    }
+
+    private RegionOptionResponse region() {
+        return regionQueryService.getActiveRegionTree().stream()
+                .flatMap(group -> group.travelZones().stream())
+                .findFirst().orElseThrow();
+    }
+
+    private static KakaoPlaceSnapshot place(String id) {
+        return new KakaoPlaceSnapshot(
+                id, "안목 바다 카페", PlaceCategory.CAFE, "음식점 > 카페", "033-000-0000",
+                "강원 강릉시", "강원 강릉시 해안로 1",
+                new BigDecimal("128.9001"), new BigDecimal("37.7001"),
+                "https://place.map.kakao.com/101");
+    }
+
+    private static RequestPostProcessor login(long accountId) {
+        LoginUser loginUser = new LoginUser(accountId, AuthProvider.GOOGLE);
+        return authentication(new UsernamePasswordAuthenticationToken(
+                loginUser, null, loginUser.getAuthorities()));
+    }
+}
