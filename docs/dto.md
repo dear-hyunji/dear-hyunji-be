@@ -56,7 +56,8 @@ export interface RegionGroup extends RegionOption {
 | `POST /api/planner/me/onboarding` | `{ regionId: string, startTrial: boolean }` |
 | `PATCH /api/planner/me/region` | `{ regionId: string }` |
 | `POST /api/planner/me/library-places` | `{ placeToken: string, memo: string, closedDays: ClosedDay[], operatingInfoConfirmed: boolean }` |
-| `PATCH /api/planner/me/library-places/{id}` | `{ memo: string, closedDays: ClosedDay[], operatingInfoConfirmed: boolean }` |
+| `PATCH /api/planner/me/library-places/{id}` | `{ memo: string, closedDays: ClosedDay[], operatingInfoConfirmed: boolean, version: number }` |
+| `DELETE /api/planner/me/library-places/{id}?version={version}` | 본문 없음 |
 | `PUT /api/planner/me/proposals/draft?requestId=` | `ProposalDraft` |
 | `POST /api/planner/me/proposals/validate` | `ProposalDraft` |
 | `POST /api/planner/me/proposals/ai-picks` | `{ requestId: string }` |
@@ -381,6 +382,7 @@ export interface LibraryPlace {
   id: string
   kakaoId: string
   name: string
+  // 목록 표시용 '시·군·구 동·읍·면' (예: '강릉시 초당동'). 지번 주소에서 시·도와 번지를 뺀 값
   area: string
   category: PlaceCategory
   memo: string
@@ -391,6 +393,8 @@ export interface LibraryPlace {
   publicDataCheckedAt: string | null
   closedDaysCheckedAt: string | null
   placeUrl: string
+  // 낙관적 잠금 버전. PATCH 본문과 DELETE 쿼리에 그대로 보내며, 다르면 409 PLACE_UPDATE_CONFLICT
+  version: number
 }
 
 export interface LibraryPlaceList {
@@ -403,6 +407,7 @@ export interface LibraryPlaceList {
 export interface MapPlace {
   kakaoId: string
   name: string
+  // LibraryPlace.area와 같은 규칙. 전체 주소는 addressName·roadAddressName
   area: string
   kind: string
   category: PlaceCategory

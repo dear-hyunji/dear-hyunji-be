@@ -73,6 +73,37 @@ class KakaoLocalClientTest {
     }
 
     @Test
+    void excludesResultsThatExceedStorageLimitsOrCoordinateRange() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        KakaoLocalClient client = new KakaoLocalClient(builder, properties());
+        String document = """
+                {"id": "%s", "place_name": "%s", "category_name": "음식점 > 카페", "category_group_code": "CE7",
+                 "phone": "%s", "address_name": "%s", "road_address_name": "", "x": "%s", "y": "%s",
+                 "place_url": "%s"}
+                """;
+        String ok = "https://place.map.kakao.com/1";
+        server.expect(requestTo(org.hamcrest.Matchers.startsWith(BASE_URL)))
+                .andRespond(withSuccess("{\"meta\": {\"is_end\": true}, \"documents\": ["
+                        + String.join(",",
+                                document.formatted("ok", "정상 카페", "033-000-0000", "강원 강릉시 견소동 1", "128.9", "37.7", ok),
+                                document.formatted("long-name", "가".repeat(201), "", "강원 강릉시", "128.9", "37.7", ok),
+                                document.formatted("long-phone", "카페", "0".repeat(31), "강원 강릉시", "128.9", "37.7", ok),
+                                document.formatted("long-address", "카페", "", "가".repeat(256), "128.9", "37.7", ok),
+                                document.formatted("long-url", "카페", "", "강원 강릉시", "128.9", "37.7",
+                                        "https://place.map.kakao.com/" + "1".repeat(480)),
+                                document.formatted("bad-longitude", "카페", "", "강원 강릉시", "181", "37.7", ok),
+                                document.formatted("bad-latitude", "카페", "", "강원 강릉시", "128.9", "-91", ok),
+                                document.formatted("x".repeat(51), "카페", "", "강원 강릉시", "128.9", "37.7", ok))
+                        + "]}", MediaType.APPLICATION_JSON));
+
+        assertThat(client.search("카페", 1, 15).items())
+                .extracting(KakaoPlaceSnapshot::kakaoPlaceId)
+                .containsExactly("ok");
+        server.verify();
+    }
+
+    @Test
     void rejectsInvalidSearchParametersBeforeCallingKakao() {
         KakaoLocalClient client = new KakaoLocalClient(
                 RestClient.builder(), properties());

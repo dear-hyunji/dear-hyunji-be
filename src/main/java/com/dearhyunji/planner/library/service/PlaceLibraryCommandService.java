@@ -3,6 +3,7 @@ package com.dearhyunji.planner.library.service;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Locale;
 import java.util.Set;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -24,6 +25,8 @@ import com.dearhyunji.planner.profile.service.port.LibraryRegistrationLocker;
 public class PlaceLibraryCommandService {
 
     public static final long MAX_ACTIVE_PLACES = 300;
+
+    private static final String DUPLICATE_PLACE_CONSTRAINT = "uk_place_library_items_planner_kakao";
 
     private final PlaceLibraryItemRepository repository;
     private final LibraryRegistrationLocker registrationLocker;
@@ -57,16 +60,23 @@ public class PlaceLibraryCommandService {
         validate(command.memo(), command.closedDays(), command.operatingInfoConfirmed());
         try {
             return writeTransaction.execute(status -> registerInTransaction(plannerId, command));
-        } catch (DataIntegrityViolationException duplicated) {
-            throw new ApiException(PlaceLibraryErrorCode.DUPLICATE_PLACE);
+        } catch (DataIntegrityViolationException violation) {
+            if (isDuplicatePlace(violation)) {
+                throw new ApiException(PlaceLibraryErrorCode.DUPLICATE_PLACE);
+            }
+            throw violation;
         }
     }
 
-    public PlaceLibrarySnapshot update(long plannerId, long placeId, PlaceUpdateCommand command) {
+    /**
+     * 클라이언트가 마지막으로 읽은 version과 다르면 다른 탭·기기의 변경을 덮어쓰지 않도록 409로 거절한다.
+     * 확인 직후 다른 트랜잭션이 끼어들면 JPA @Version flush가 같은 409로 막는다.
+     */
+    public PlaceLibrarySnapshot update(long plannerId, long placeId, long expectedVersion, PlaceUpdateCommand command) {
         validate(command.memo(), command.closedDays(), command.operatingInfoConfirmed());
         try {
             return writeTransaction.execute(status -> {
-                PlaceLibraryItem item = activeOwned(placeId, plannerId);
+                PlaceLibraryItem item = activeOwned(placeId, plannerId, expectedVersion);
                 item.updateMemoAndClosedDays(
                         command.memo(), command.closedDays(), command.operatingInfoConfirmed(), now());
                 return PlaceLibrarySnapshot.from(repository.saveAndFlush(item));
@@ -76,10 +86,10 @@ public class PlaceLibraryCommandService {
         }
     }
 
-    public void archive(long plannerId, long placeId) {
+    public void archive(long plannerId, long placeId, long expectedVersion) {
         try {
             writeTransaction.executeWithoutResult(status -> {
-                PlaceLibraryItem item = activeOwned(placeId, plannerId);
+                PlaceLibraryItem item = activeOwned(placeId, plannerId, expectedVersion);
                 item.archive(now());
                 repository.saveAndFlush(item);
             });
@@ -133,9 +143,25 @@ public class PlaceLibraryCommandService {
         }
     }
 
-    private PlaceLibraryItem activeOwned(long placeId, long plannerId) {
-        return repository.findByIdAndPlannerIdAndArchivedAtIsNull(placeId, plannerId)
+    private PlaceLibraryItem activeOwned(long placeId, long plannerId, long expectedVersion) {
+        PlaceLibraryItem item = repository.findByIdAndPlannerIdAndArchivedAtIsNull(placeId, plannerId)
                 .orElseThrow(() -> new ApiException(PlaceLibraryErrorCode.LIBRARY_PLACE_NOT_FOUND));
+        if (item.getVersion() != expectedVersion) {
+            throw new ApiException(PlaceLibraryErrorCode.PLACE_UPDATE_CONFLICT);
+        }
+        return item;
+    }
+
+    /** 장소 중복 UNIQUE 위반만 DUPLICATE_PLACE로 바꾸고, FK·CHECK 위반 등은 숨기지 않고 그대로 올린다. */
+    static boolean isDuplicatePlace(DataIntegrityViolationException exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
+                    && violation.getConstraintName() != null
+                    && violation.getConstraintName().toLowerCase(Locale.ROOT).contains(DUPLICATE_PLACE_CONSTRAINT)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void validate(String memo, Set<?> closedDays, boolean confirmed) {

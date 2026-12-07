@@ -26,6 +26,11 @@ public record LibraryPlaceUpdateRequest(
         @NotNull
         @Schema(description = "운영 정보 확인 완료 여부. true이면 확인 시각(closedDaysCheckedAt)을 현재 시각으로 갱신합니다.",
                 example = "true", requiredMode = Schema.RequiredMode.REQUIRED)
-        Boolean operatingInfoConfirmed
+        Boolean operatingInfoConfirmed,
+
+        @NotNull
+        @Schema(description = "마지막으로 조회한 장소의 version. 그 사이 다른 곳에서 수정됐으면 409 PLACE_UPDATE_CONFLICT",
+                example = "3", requiredMode = Schema.RequiredMode.REQUIRED)
+        Long version
 ) {
 }

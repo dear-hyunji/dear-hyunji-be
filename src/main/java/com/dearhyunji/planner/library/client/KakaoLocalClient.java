@@ -31,6 +31,13 @@ public class KakaoLocalClient {
     public static final int MIN_SIZE = 1;
     public static final int MAX_SIZE = 15;
 
+    // place_library_items 컬럼 길이 (V20261207090000__create_place_library.sql)
+    private static final int MAX_KAKAO_ID_LENGTH = 50;
+    private static final int MAX_NAME_LENGTH = 200;
+    private static final int MAX_PHONE_LENGTH = 30;
+    private static final int MAX_ADDRESS_LENGTH = 255;
+    private static final int MAX_PLACE_URL_LENGTH = 500;
+
     private final RestClient restClient;
 
     @Autowired
@@ -144,6 +151,16 @@ public class KakaoLocalClient {
                     || isBlank(addressName) || x == null || y == null || isBlank(placeUrl)) {
                 return Optional.empty();
             }
+            // 토큰을 발급한 결과는 그대로 등록할 수 있어야 하므로 place_library_items 컬럼 한도를 넘는 결과는 검색에서 뺀다.
+            if (id.length() > MAX_KAKAO_ID_LENGTH || placeName.length() > MAX_NAME_LENGTH
+                    || categoryName.length() > MAX_ADDRESS_LENGTH
+                    || (!isBlank(phone) && phone.length() > MAX_PHONE_LENGTH)
+                    || addressName.length() > MAX_ADDRESS_LENGTH
+                    || (!isBlank(roadAddressName) && roadAddressName.length() > MAX_ADDRESS_LENGTH)
+                    || placeUrl.length() > MAX_PLACE_URL_LENGTH
+                    || !isWithin(x, 180) || !isWithin(y, 90)) {
+                return Optional.empty();
+            }
             return Optional.of(new KakaoPlaceSnapshot(
                     id,
                     placeName,
@@ -191,6 +208,10 @@ public class KakaoLocalClient {
             return Optional.of(PlaceCategory.SHOPPING);
         }
         return Optional.empty();
+    }
+
+    private static boolean isWithin(java.math.BigDecimal coordinate, int limit) {
+        return coordinate.abs().compareTo(java.math.BigDecimal.valueOf(limit)) <= 0;
     }
 
     private static boolean isBlank(String value) {

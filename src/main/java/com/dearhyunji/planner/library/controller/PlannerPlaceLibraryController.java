@@ -27,6 +27,7 @@ import com.dearhyunji.auth.security.LoginUser;
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.CommonErrorCode;
 import com.dearhyunji.planner.library.domain.LibraryPlaceStatus;
+import com.dearhyunji.planner.library.domain.PlaceCategory;
 import com.dearhyunji.planner.library.domain.PlaceLibraryErrorCode;
 import com.dearhyunji.planner.library.dto.ClosedDayValues;
 import com.dearhyunji.planner.library.dto.LibraryPlaceListResponse;
@@ -72,17 +73,18 @@ public class PlannerPlaceLibraryController {
             @RequestParam(required = false) String category,
             @Parameter(description = "OPEN, SUSPECT_CLOSED, CLOSED")
             @RequestParam(required = false) String status) {
-        long plannerId = plannerId(loginUser.accountId());
-        List<LibraryPlaceResponse> items;
+        PlaceCategory parsedCategory;
+        LibraryPlaceStatus parsedStatus;
         try {
-            LibraryPlaceStatus parsedStatus = status == null || status.isBlank()
-                    ? null : LibraryPlaceStatus.valueOf(status);
-            items = queryService.activePlaces(plannerId, PlaceCategoryValue.parse(category), parsedStatus).stream()
-                    .map(LibraryPlaceResponse::from)
-                    .toList();
+            parsedCategory = PlaceCategoryValue.parse(category);
+            parsedStatus = status == null || status.isBlank() ? null : LibraryPlaceStatus.valueOf(status);
         } catch (IllegalArgumentException invalidFilter) {
             throw new ApiException(CommonErrorCode.BAD_REQUEST);
         }
+        long plannerId = plannerId(loginUser.accountId());
+        List<LibraryPlaceResponse> items = queryService.activePlaces(plannerId, parsedCategory, parsedStatus).stream()
+                .map(LibraryPlaceResponse::from)
+                .toList();
         return new LibraryPlaceListResponse(
                 items, queryService.activeCount(plannerId), (int) PlaceLibraryCommandService.MAX_ACTIVE_PLACES);
     }
@@ -112,7 +114,8 @@ public class PlannerPlaceLibraryController {
     }
 
     @PatchMapping("/{id}")
-    @Operation(summary = "장소함 장소 수정", description = "내부 메모와 정기 휴무 정보를 수정합니다. 운영 정보 확인 완료 시 확인 시각도 갱신합니다.")
+    @Operation(summary = "장소함 장소 수정", description = "내부 메모와 정기 휴무 정보를 수정합니다. 운영 정보 확인 완료 시 확인 시각도 갱신합니다. "
+                    + "마지막으로 조회한 version을 함께 보내야 하며, 그 사이 다른 탭·기기에서 바뀌었으면 409로 거절합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "수정 성공"),
             @ApiResponse(responseCode = "400", description = "필수값 누락 (BAD_REQUEST), 휴무 요일 오류 (INVALID_CLOSED_DAYS), "
@@ -120,7 +123,7 @@ public class PlannerPlaceLibraryController {
             @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
             @ApiResponse(responseCode = "403", description = "Planner 온보딩 필요 또는 CSRF 토큰 누락 (FORBIDDEN)"),
             @ApiResponse(responseCode = "404", description = "활성 장소 없음 (LIBRARY_PLACE_NOT_FOUND)"),
-            @ApiResponse(responseCode = "409", description = "동시 수정 충돌 (PLACE_UPDATE_CONFLICT)")
+            @ApiResponse(responseCode = "409", description = "version 불일치 또는 동시 수정 충돌 (PLACE_UPDATE_CONFLICT)")
     })
     @SecurityRequirement(name = "csrfHeader")
     LibraryPlaceResponse update(
@@ -128,24 +131,29 @@ public class PlannerPlaceLibraryController {
             @PathVariable String id,
             @Valid @RequestBody LibraryPlaceUpdateRequest request) {
         return LibraryPlaceResponse.from(commandService.update(
-                plannerId(loginUser.accountId()), parseId(id),
+                plannerId(loginUser.accountId()), parseId(id), request.version(),
                 new PlaceUpdateCommand(request.memo(), ClosedDayValues.parse(request.closedDays()),
                         request.operatingInfoConfirmed())));
     }
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @Operation(summary = "장소함 보관 해제", description = "장소를 물리 삭제하지 않고 현재 장소함에서 보이지 않도록 보관 해제합니다.")
+    @Operation(summary = "장소함 보관 해제", description = "장소를 물리 삭제하지 않고 현재 장소함에서 보이지 않도록 보관 해제합니다. "
+                    + "마지막으로 조회한 version을 쿼리로 보내야 하며, 그 사이 바뀌었으면 409로 거절합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "보관 해제 성공"),
+            @ApiResponse(responseCode = "400", description = "version 누락·형식 오류 (BAD_REQUEST)"),
             @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
             @ApiResponse(responseCode = "403", description = "Planner 온보딩 필요 또는 CSRF 토큰 누락 (FORBIDDEN)"),
             @ApiResponse(responseCode = "404", description = "활성 장소 없음 (LIBRARY_PLACE_NOT_FOUND)"),
-            @ApiResponse(responseCode = "409", description = "동시 수정 충돌 (PLACE_UPDATE_CONFLICT)")
+            @ApiResponse(responseCode = "409", description = "version 불일치 또는 동시 수정 충돌 (PLACE_UPDATE_CONFLICT)")
     })
     @SecurityRequirement(name = "csrfHeader")
-    void remove(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser, @PathVariable String id) {
-        commandService.archive(plannerId(loginUser.accountId()), parseId(id));
+    void remove(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable String id,
+            @Parameter(description = "마지막으로 조회한 장소의 version", required = true, example = "3")
+            @RequestParam long version) {
+        commandService.archive(plannerId(loginUser.accountId()), parseId(id), version);
     }
 
     private long plannerId(long accountId) {

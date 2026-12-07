@@ -10,7 +10,8 @@ import com.dearhyunji.planner.library.service.PlaceSearchSnapshot;
 public record MapPlaceResponse(
         @Schema(description = "카카오 장소 ID", example = "123456789") String kakaoId,
         @Schema(example = "안목 바다 카페") String name,
-        @Schema(description = "지번 주소", example = "강원 강릉시 견소동 1") String area,
+        @Schema(description = "목록 표시용 시·군·구와 동·읍·면 (지번 주소에서 시·도와 번지 제외)", example = "강릉시 견소동")
+        String area,
         @Schema(description = "카카오 카테고리 원문", example = "음식점 > 카페") String kind,
         @Schema(example = "카페", allowableValues = {"식당", "카페", "숙소", "볼거리", "즐길거리", "쇼핑"}) String category,
         @Schema(description = "지번 주소", example = "강원 강릉시 견소동 1") String addressName,
@@ -26,7 +27,7 @@ public record MapPlaceResponse(
     public static MapPlaceResponse from(PlaceSearchSnapshot.Item item) {
         var place = item.place();
         return new MapPlaceResponse(
-                place.kakaoPlaceId(), place.name(), place.addressName(), place.kakaoCategoryName(),
+                place.kakaoPlaceId(), place.name(), PlaceArea.from(place.addressName()), place.kakaoCategoryName(),
                 PlaceCategoryValue.from(place.category()), place.addressName(), place.roadAddressName(), place.phone(),
                 place.latitude(), place.longitude(), place.placeUrl(), item.placeToken());
     }

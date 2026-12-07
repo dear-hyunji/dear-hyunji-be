@@ -39,6 +39,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -77,6 +78,8 @@ class PlannerPlaceLibraryControllerIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].kakaoId").value("kakao-101"))
                 .andExpect(jsonPath("$.items[0].category").value("카페"))
+                .andExpect(jsonPath("$.items[0].area").value("강릉시 견소동"))
+                .andExpect(jsonPath("$.items[0].addressName").value("강원 강릉시 견소동 1"))
                 .andExpect(jsonPath("$.items[0].placeToken").isNotEmpty())
                 .andExpect(jsonPath("$.page").value(1))
                 .andExpect(jsonPath("$.isEnd").value(true))
@@ -97,8 +100,11 @@ class PlannerPlaceLibraryControllerIntegrationTest {
                 .andExpect(jsonPath("$.closedDays[0]").value("TUESDAY"))
                 .andExpect(jsonPath("$.closedDaysSource").value("PLANNER_CONFIRMED"))
                 .andExpect(jsonPath("$.verificationStatus").value("KAKAO_ONLY"))
+                .andExpect(jsonPath("$.area").value("강릉시 견소동"))
+                .andExpect(jsonPath("$.version").isNumber())
                 .andReturn().getResponse().getContentAsString();
         String id = JsonPath.read(createdBody, "$.id");
+        long createdVersion = ((Number) JsonPath.read(createdBody, "$.version")).longValue();
 
         mockMvc.perform(get("/api/planner/me/library-places")
                         .with(login(accountId)).param("category", "카페").param("status", "OPEN"))
@@ -107,18 +113,37 @@ class PlannerPlaceLibraryControllerIntegrationTest {
                 .andExpect(jsonPath("$.capacity").value(300))
                 .andExpect(jsonPath("$.items[0].id").value(id));
 
+        String updatedBody = mockMvc.perform(patch("/api/planner/me/library-places/{id}", id)
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"memo":"휴무 없음 확인","closedDays":[],"operatingInfoConfirmed":true,"version":%d}
+                                """.formatted(createdVersion)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.memo").value("휴무 없음 확인"))
+                .andExpect(jsonPath("$.closedDays").isEmpty())
+                .andReturn().getResponse().getContentAsString();
+        long updatedVersion = ((Number) JsonPath.read(updatedBody, "$.version")).longValue();
+
+        // 다른 탭이 예전 version으로 수정·보관 해제하면 최신 변경을 덮어쓰지 않는다.
         mockMvc.perform(patch("/api/planner/me/library-places/{id}", id)
                         .with(login(accountId)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"memo":"휴무 없음 확인","closedDays":[],"operatingInfoConfirmed":true}
-                                """))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.memo").value("휴무 없음 확인"))
-                .andExpect(jsonPath("$.closedDays").isEmpty());
-
+                                {"memo":"예전 탭","closedDays":[],"operatingInfoConfirmed":false,"version":%d}
+                                """.formatted(createdVersion)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PLACE_UPDATE_CONFLICT"));
+        mockMvc.perform(delete("/api/planner/me/library-places/{id}", id)
+                        .with(login(accountId)).with(csrf()).param("version", String.valueOf(createdVersion)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PLACE_UPDATE_CONFLICT"));
         mockMvc.perform(delete("/api/planner/me/library-places/{id}", id)
                         .with(login(accountId)).with(csrf()))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(delete("/api/planner/me/library-places/{id}", id)
+                        .with(login(accountId)).with(csrf()).param("version", String.valueOf(updatedVersion)))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(get("/api/planner/me/library-places").with(login(accountId)))
@@ -210,7 +235,7 @@ class PlannerPlaceLibraryControllerIntegrationTest {
                         .with(login(accountId)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"memo":"","closedDays":[],"operatingInfoConfirmed":false}
+                                {"memo":"","closedDays":[],"operatingInfoConfirmed":false,"version":0}
                                 """))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("LIBRARY_PLACE_NOT_FOUND"));
@@ -236,6 +261,17 @@ class PlannerPlaceLibraryControllerIntegrationTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/planner/me/library-places").with(login(accountId)).param("status", "UNKNOWN"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void unsupportedMethodReturnsMethodNotAllowedInsteadOfServerError() throws Exception {
+        long accountId = onboardedAccount();
+
+        mockMvc.perform(put("/api/planner/me/library-places")
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
     }
 
     @Test
@@ -282,7 +318,7 @@ class PlannerPlaceLibraryControllerIntegrationTest {
     private static KakaoPlaceSnapshot place(String id) {
         return new KakaoPlaceSnapshot(
                 id, "안목 바다 카페", PlaceCategory.CAFE, "음식점 > 카페", "033-000-0000",
-                "강원 강릉시", "강원 강릉시 해안로 1",
+                "강원 강릉시 견소동 1", "강원 강릉시 해안로 1",
                 new BigDecimal("128.9001"), new BigDecimal("37.7001"),
                 "https://place.map.kakao.com/101");
     }

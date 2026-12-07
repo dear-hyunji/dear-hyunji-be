@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.dearhyunji.auth.domain.AuthProvider;
@@ -72,13 +73,14 @@ class PlaceLibraryServiceIntegrationTest {
         PlaceLibrarySnapshot updated = commandService.update(
                 plannerId,
                 registered.id(),
+                registered.version(),
                 new PlaceUpdateCommand("월요일 확인", Set.of(ClosedDay.MONDAY), true));
 
         assertThat(updated.closedDays()).containsExactly(ClosedDay.MONDAY);
         assertThat(updated.closedDaysSource()).isEqualTo(ClosedDaysSource.PLANNER_CONFIRMED);
         assertThat(updated.closedDaysCheckedAt()).isNotNull();
 
-        commandService.archive(plannerId, registered.id());
+        commandService.archive(plannerId, registered.id(), updated.version());
 
         assertThat(queryService.activeCount(plannerId)).isZero();
         assertThat(queryService.activePlaces(plannerId, null, null)).isEmpty();
@@ -96,11 +98,52 @@ class PlaceLibraryServiceIntegrationTest {
                 () -> commandService.update(
                         otherPlannerId,
                         registered.id(),
+                        registered.version(),
                         new PlaceUpdateCommand("타인 수정", Set.of(), false)),
                 PlaceLibraryErrorCode.LIBRARY_PLACE_NOT_FOUND);
         expectError(
-                () -> commandService.archive(otherPlannerId, registered.id()),
+                () -> commandService.archive(otherPlannerId, registered.id(), registered.version()),
                 PlaceLibraryErrorCode.LIBRARY_PLACE_NOT_FOUND);
+    }
+
+    @Test
+    void staleVersionCannotOverwriteOrArchiveNewerChange() {
+        long plannerId = plannerId();
+        PlaceLibrarySnapshot registered = commandService.register(
+                plannerId, command("stale-version", PlaceCategory.CAFE, Set.of(), false));
+        PlaceLibrarySnapshot firstTab = commandService.update(
+                plannerId, registered.id(), registered.version(),
+                new PlaceUpdateCommand("첫 번째 탭", Set.of(), false));
+        assertThat(firstTab.version()).isGreaterThan(registered.version());
+
+        expectError(
+                () -> commandService.update(
+                        plannerId, registered.id(), registered.version(),
+                        new PlaceUpdateCommand("두 번째 탭", Set.of(), false)),
+                PlaceLibraryErrorCode.PLACE_UPDATE_CONFLICT);
+        expectError(
+                () -> commandService.archive(plannerId, registered.id(), registered.version()),
+                PlaceLibraryErrorCode.PLACE_UPDATE_CONFLICT);
+
+        assertThat(queryService.activePlaces(plannerId, null, null))
+                .singleElement()
+                .satisfies(place -> assertThat(place.memo()).isEqualTo("첫 번째 탭"));
+        commandService.archive(plannerId, registered.id(), firstTab.version());
+        assertThat(queryService.activeCount(plannerId)).isZero();
+    }
+
+    @Test
+    void onlyPlaceUniqueViolationIsTreatedAsDuplicatePlace() {
+        long plannerId = plannerId();
+        LocalDateTime now = LocalDateTime.of(2026, 12, 7, 12, 0);
+        repository.saveAndFlush(entity(plannerId, "unique-violation", now));
+
+        assertThatThrownBy(() -> repository.saveAndFlush(entity(plannerId, "unique-violation", now)))
+                .isInstanceOfSatisfying(DataIntegrityViolationException.class,
+                        violation -> assertThat(PlaceLibraryCommandService.isDuplicatePlace(violation)).isTrue());
+        assertThatThrownBy(() -> repository.saveAndFlush(entity(Long.MAX_VALUE, "missing-planner", now)))
+                .isInstanceOfSatisfying(DataIntegrityViolationException.class,
+                        violation -> assertThat(PlaceLibraryCommandService.isDuplicatePlace(violation)).isFalse());
     }
 
     @Test
@@ -108,7 +151,7 @@ class PlaceLibraryServiceIntegrationTest {
         long plannerId = plannerId();
         PlaceRegistrationCommand original = command("restore-place", PlaceCategory.CAFE, Set.of(), false);
         PlaceLibrarySnapshot registered = commandService.register(plannerId, original);
-        commandService.archive(plannerId, registered.id());
+        commandService.archive(plannerId, registered.id(), registered.version());
 
         PlaceRegistrationCommand refreshed = new PlaceRegistrationCommand(
                 original.kakaoPlaceId(),
@@ -140,7 +183,7 @@ class PlaceLibraryServiceIntegrationTest {
         PlaceRegistrationCommand archivedCommand = command(
                 "archived-at-capacity", PlaceCategory.CAFE, Set.of(), false);
         PlaceLibrarySnapshot archived = commandService.register(plannerId, archivedCommand);
-        commandService.archive(plannerId, archived.id());
+        commandService.archive(plannerId, archived.id(), archived.version());
 
         List<PlaceLibraryItem> activeItems = new ArrayList<>();
         LocalDateTime now = LocalDateTime.of(2026, 12, 7, 12, 0);
