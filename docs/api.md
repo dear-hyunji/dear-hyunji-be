@@ -65,8 +65,8 @@
 | GET | `/api/planner/places/search?q={q}&page={1..45}&size={1..15}` | `searchMap` | `PlaceSearchResult` | Planner 전용 카카오 장소 검색. `placeToken` 유효기간 10분 |
 | GET | `/api/planner/me/library-places?category={category?}&status={status?}` | `library` | `LibraryPlaceList` | 활성 장소만 조회, 최대 300곳 |
 | POST | `/api/planner/me/library-places` | `addPlace` | `201 LibraryPlace` | 유효한 `placeToken` 필수. 운영 정보 미확인 등록 허용, 공공데이터 미매칭은 `KAKAO_ONLY` |
-| PATCH | `/api/planner/me/library-places/{id}` | `updatePlace` | `LibraryPlace` | 메모·정기 휴무·운영 정보 확인 여부 수정. 확인 완료 시 확인 시각 갱신 |
-| DELETE | `/api/planner/me/library-places/{id}` | `removePlace` | `204 No Content` | 물리 삭제가 아니라 보관 해제 |
+| PATCH | `/api/planner/me/library-places/{id}` | `updatePlace` | `LibraryPlace` | 메모·정기 휴무·운영 정보 확인 여부 수정. 확인 완료 시 확인 시각 갱신. 마지막으로 조회한 `version` 필수, 불일치 시 409 |
+| DELETE | `/api/planner/me/library-places/{id}?version={version}` | `removePlace` | `204 No Content` | 물리 삭제가 아니라 보관 해제. `version` 불일치 시 409 `PLACE_UPDATE_CONFLICT` |
 | GET | `/api/planner/me/proposals/draft?requestId={requestId}` | `draft` | `ProposalDraft` |  |
 | PUT | `/api/planner/me/proposals/draft?requestId={requestId}` | `saveDraft` | `ProposalDraft` | `KAKAO_DIRECT`는 `placeToken`을 즉시 검증해 snapshot 저장. 미확인 운영 정보도 임시저장 허용 |
 | POST | `/api/planner/me/proposals/validate` | `validate` | `ValidationResult` | 장소함·`KAKAO_DIRECT` 모두 휴무 중복·미확인·확인 후 30일 초과 검증 |

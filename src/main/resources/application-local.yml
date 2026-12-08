@@ -11,6 +11,11 @@ server:
         secure: ${SESSION_COOKIE_SECURE:false}
 
 app:
+  kakao:
+    local:
+      rest-api-key: ${KAKAO_REST_API_KEY:local-kakao-rest-api-key-not-for-real-calls}
+  place-token:
+    secret: ${PLACE_TOKEN_SECRET:local-place-token-secret-not-for-production-use}
   auth:
     trial-subject-pepper: ${TRIAL_SUBJECT_PEPPER:local-trial-subject-pepper-change-me}
   cursor:

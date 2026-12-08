@@ -21,6 +21,15 @@ server:
 app:
   scheduling:
     enabled: false
+  kakao:
+    local:
+      base-url: https://dapi.kakao.com
+      rest-api-key: test-kakao-rest-api-key
+      connect-timeout: 2s
+      read-timeout: 3s
+  place-token:
+    secret: test-place-token-secret-at-least-32-characters
+    ttl: 10m
   auth:
     trial-subject-pepper: test-trial-subject-pepper
   cursor:

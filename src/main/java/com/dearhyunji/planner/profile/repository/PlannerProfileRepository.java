@@ -20,4 +20,8 @@ public interface PlannerProfileRepository extends JpaRepository<PlannerProfile, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from PlannerProfile p where p.accountId = :accountId")
     Optional<PlannerProfile> findByAccountIdForUpdate(@Param("accountId") Long accountId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from PlannerProfile p where p.id = :plannerId")
+    Optional<PlannerProfile> findByIdForUpdate(@Param("plannerId") Long plannerId);
 }

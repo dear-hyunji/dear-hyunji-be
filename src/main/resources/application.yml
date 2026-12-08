@@ -59,6 +59,15 @@ springdoc:
   swagger-ui:
     enabled: false
 app:
+  kakao:
+    local:
+      base-url: https://dapi.kakao.com
+      rest-api-key: ${KAKAO_REST_API_KEY}
+      connect-timeout: 2s
+      read-timeout: 3s
+  place-token:
+    secret: ${PLACE_TOKEN_SECRET}
+    ttl: 10m
   auth:
     allowed-redirect-origins: ${AUTH_ALLOWED_REDIRECT_ORIGINS:http://localhost:5173,http://localhost:5174}
     trial-subject-pepper: ${TRIAL_SUBJECT_PEPPER}

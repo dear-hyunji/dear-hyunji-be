@@ -13,6 +13,7 @@ import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.planner.profile.domain.PlannerProfile;
 import com.dearhyunji.planner.profile.domain.PlannerProfileErrorCode;
 import com.dearhyunji.planner.profile.repository.PlannerProfileRepository;
+import com.dearhyunji.planner.profile.service.port.LibraryRegistrationLocker;
 import com.dearhyunji.planner.profile.service.port.PlannerProfileReader;
 import com.dearhyunji.planner.profile.service.port.PlannerProfileSnapshot;
 import com.dearhyunji.planner.profile.service.port.RegisteredRegionReader;
@@ -21,7 +22,7 @@ import com.dearhyunji.region.service.port.RegionReader;
 import com.dearhyunji.region.service.port.RegionSnapshot;
 
 @Service
-public class PlannerProfileService implements PlannerProfileReader, RegisteredRegionReader {
+public class PlannerProfileService implements PlannerProfileReader, RegisteredRegionReader, LibraryRegistrationLocker {
 
     private final PlannerProfileRepository profileRepository;
     private final RegionReader regionReader;
@@ -77,6 +78,13 @@ public class PlannerProfileService implements PlannerProfileReader, RegisteredRe
     @Transactional(readOnly = true)
     public boolean isOnboarded(long accountId) {
         return profileRepository.existsByAccountId(accountId);
+    }
+
+    @Override
+    @Transactional
+    public void lockForLibraryRegistration(long plannerId) {
+        profileRepository.findByIdForUpdate(plannerId)
+                .orElseThrow(() -> new ApiException(PlannerProfileErrorCode.PLANNER_PROFILE_NOT_FOUND));
     }
 
     @Override

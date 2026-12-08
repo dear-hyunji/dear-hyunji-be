@@ -18,6 +18,7 @@
 | 403 | `FORBIDDEN` | 내 것이 아님 (남의 의뢰서·제안서·라이브러리) |
 | 403 | `CSRF_INVALID` | CSRF 토큰 없음/틀림 [BE 추가] |
 | 404 | `NOT_FOUND` | 대상 없음. 남의 것을 숨겨야 할 때도 404를 써요 |
+| 405 | `METHOD_NOT_ALLOWED` | 주소는 맞지만 지원하지 않는 HTTP 메서드 [BE 추가] |
 | 409 | `INVALID_TRANSITION` | 상태 전이 조건부 업데이트가 0행 |
 | 429 | `TOO_MANY_REQUESTS` | 호출 횟수 제한 (되묻기 등) [BE 추가] |
 | 500 | `INTERNAL_ERROR` | 그 밖의 서버 오류. 내부 내용은 message에 넣지 않아요 |
@@ -100,7 +101,7 @@
 | 422 | `UNSUPPORTED_PLACE_CATEGORY` | 서비스 카테고리로 분류할 수 없는 카카오 장소 |
 | 409 | `LIBRARY_FULL` | 신규 등록 또는 archived 장소 복원 시 활성 라이브러리 300곳 초과 |
 | 409 | `DUPLICATE_PLACE` | 같은 카카오 장소 중복 등록 [BE 추가] |
-| 409 | `PLACE_UPDATE_CONFLICT` | 같은 장소를 동시에 수정해 버전 충돌 |
+| 409 | `PLACE_UPDATE_CONFLICT` | 요청한 `version`이 현재 장소 버전과 다르거나(다른 탭·기기에서 먼저 수정·보관 해제) 같은 장소를 동시에 수정해 버전 충돌 |
 | 502 | `KAKAO_PLACE_API_ERROR` | 카카오 장소 API 비정상 응답 |
 | 503 | `KAKAO_PLACE_API_UNAVAILABLE` | 카카오 장소 API 사용 불가 |
 | 504 | `KAKAO_PLACE_API_TIMEOUT` | 카카오 장소 API 응답 시간 초과 |
