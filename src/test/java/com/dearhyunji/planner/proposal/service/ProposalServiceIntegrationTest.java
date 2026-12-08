@@ -35,6 +35,9 @@ import com.dearhyunji.planner.proposal.dto.MyProposalRowResponse;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto.DraftDayDto;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto.DraftItemDto;
+import com.dearhyunji.planner.proposal.service.port.ProposalBasePrice;
+import com.dearhyunji.planner.proposal.service.port.ProposalUnlockTarget;
+import com.dearhyunji.planner.proposal.service.port.SlotPlace;
 import com.dearhyunji.support.GuestFixture;
 
 @ActiveProfiles("test")
@@ -67,6 +70,12 @@ class ProposalServiceIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    ProposalUnlockPortService unlockPorts;
+
+    @Autowired
+    org.springframework.transaction.support.TransactionTemplate transactionTemplate;
 
     List<Long> zoneIds;
     LocalDate base;
@@ -291,6 +300,93 @@ class ProposalServiceIntegrationTest {
             assertThat(revise).isEqualTo("revised");
             assertThat(submit).isIn("NOT_FOUND", "INVALID_PROPOSAL_DRAFT");
             assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isZero();
+        }
+    }
+
+    @Test
+    void 열람용_가격과_칸_장소는_제출본에서_읽고_임시저장이나_남의_칸은_404() {
+        long plannerId = planner();
+        long requestId = request();
+        long placeId = libraryPlace(plannerId, "price-place", Set.of(), true);
+        long proposalId = commandService.submit(plannerId, fullDraft(requestId, placeId, 5));
+        List<Long> slotIds = jdbcTemplate.queryForList(
+                "select id from proposal_slots where proposal_id = ? order by day_no, sort_order", Long.class,
+                proposalId);
+
+        assertThat(unlockPorts.getProposalBasePrice(proposalId, null))
+                .isEqualTo(new ProposalBasePrice(proposalId, 5, null, null, null));
+        assertThat(unlockPorts.getProposalBasePrice(proposalId, slotIds.get(0)))
+                .isEqualTo(new ProposalBasePrice(proposalId, 5, slotIds.get(0), 5, true));
+        assertThat(unlockPorts.getProposalBasePrice(proposalId, slotIds.get(1)).slotBlind()).isFalse();
+
+        List<SlotPlace> places = unlockPorts.getSlotPlaces(List.of(slotIds.get(2), slotIds.get(0), slotIds.get(2)));
+        assertThat(places).extracting(SlotPlace::slotId).containsExactly(slotIds.get(2), slotIds.get(0), slotIds.get(2));
+        assertThat(places.getFirst().requestId()).isEqualTo(requestId);
+        assertThat(places.getFirst().name()).isEqualTo("장소함 카페");
+        assertThat(places.getFirst().note()).isEqualTo("추천 문구");
+
+        long otherPlanner = planner();
+        long otherPlace = libraryPlace(otherPlanner, "other-price", Set.of(), true);
+        long otherProposal = commandService.submit(otherPlanner, fullDraft(requestId, otherPlace, 0));
+        long draftOnlyRequest = request();
+        commandService.saveDraft(plannerId, draftOnlyRequest, draft(draftOnlyRequest, 0,
+                List.of(library("a", placeId, false, 0)), List.of(), List.of()));
+        long draftProposalId = count("select id from proposals where trip_request_id = ?", draftOnlyRequest);
+
+        expectCode(() -> unlockPorts.getProposalBasePrice(otherProposal, slotIds.get(0)), "NOT_FOUND");
+        expectCode(() -> unlockPorts.getProposalBasePrice(draftProposalId, null), "NOT_FOUND");
+        expectCode(() -> unlockPorts.getSlotPlaces(List.of(slotIds.get(0), 999_999_999L)), "NOT_FOUND");
+    }
+
+    @Test
+    void 첫_열람은_제안서를_LOCKED로_바꾸고_이후_수정을_막으며_롤백되면_취소된다() {
+        long plannerId = planner();
+        long requestId = request();
+        long placeId = libraryPlace(plannerId, "unlock-place", Set.of(), true);
+        long proposalId = commandService.submit(plannerId, fullDraft(requestId, placeId, 3));
+
+        assertThatThrownBy(() -> unlockPorts.lockForUnlock(proposalId))
+                .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+
+        // 열람이 실패해 롤백되면 LOCKED 전환도 취소된다.
+        assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status -> {
+            unlockPorts.lockForUnlock(proposalId);
+            throw new IllegalStateException("잔액 부족");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(status(proposalId)).isEqualTo("SUBMITTED");
+
+        ProposalUnlockTarget first = transactionTemplate.execute(status -> unlockPorts.lockForUnlock(proposalId));
+        ProposalUnlockTarget second = transactionTemplate.execute(status -> unlockPorts.lockForUnlock(proposalId));
+        assertThat(first.firstUnlock()).isTrue();
+        assertThat(first.plannerId()).isEqualTo(plannerId);
+        assertThat(first.fullPriceOriginal()).isEqualTo(3);
+        assertThat(second.firstUnlock()).isFalse();
+        assertThat(status(proposalId)).isEqualTo("LOCKED");
+        assertThat(unlockPorts.getProposalBasePrice(proposalId, null).fullPriceOriginal()).isEqualTo(3);
+        expectCode(() -> commandService.submit(plannerId, fullDraft(requestId, placeId, 0)), "PROPOSAL_LOCKED");
+    }
+
+    @Test
+    void 열람과_다시_제출이_동시에_와도_열람된_칸은_바뀌지_않는다() throws Exception {
+        long plannerId = planner();
+        long requestId = request();
+        long placeId = libraryPlace(plannerId, "unlock-race", Set.of(), true);
+        long proposalId = commandService.submit(plannerId, fullDraft(requestId, placeId, 3));
+
+        List<Object> results = concurrently(
+                () -> transactionTemplate.execute(status -> unlockPorts.lockForUnlock(proposalId).firstUnlock()),
+                () -> commandService.submit(plannerId, fullDraft(requestId, placeId, 0)));
+
+        assertThat(results.get(0)).isEqualTo(true);
+        assertThat(status(proposalId)).isEqualTo("LOCKED");
+        if (results.get(1) instanceof Long) {
+            // 다시 제출이 먼저 끝났으면 열람은 바뀐 제출본(가린 칸 없음)을 잠갔다.
+            assertThat(count("select count(*) from proposal_slots where proposal_id = ? and blind = true",
+                    proposalId)).isZero();
+        } else {
+            assertThat(results.get(1)).isEqualTo("PROPOSAL_LOCKED");
+            assertThat(count("select count(*) from proposal_slots where proposal_id = ? and blind = true",
+                    proposalId)).isOne();
         }
     }
 

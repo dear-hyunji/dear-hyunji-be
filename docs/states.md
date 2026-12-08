@@ -47,7 +47,7 @@
 - 의뢰서의 권역 한 줄에 현지 한 명은 제안서 하나: `UNIQUE (trip_request_region_id, planner_id)`.
 - 작업본과 제출본을 나눠요. 임시저장(`PUT …/draft`)은 `proposals.draft_content`(JSON)만 바꾸고, 게스트에게 보이는 제출본은 `proposal_slots` 행이에요. 제출한 제안서를 고쳐 임시저장해도 다시 제출하기 전까지 게스트 화면은 그대로예요.
 - 다시 제출(`SUBMITTED` → `SUBMITTED`)하면 같은 제안서 ID로 칸 행을 통째로 바꿔요. 열람(`LOCKED`) 뒤에는 칸 행이 바뀌지 않으므로 열람 기록의 `proposal_slot_id` FK가 깨지지 않아요.
-- 제출 트랜잭션은 `checkAndLockForProposalSubmission`으로 의뢰서 행을 먼저 잠그고, 그다음 제안서 행을 `PESSIMISTIC_WRITE`로 잠가요. 임시저장도 같은 제안서 행을 잠가요. 열람 트랜잭션이 `LOCKED`로 바꿀 때도 제안서 행을 잠가야 수정과 열람이 겹치지 않아요(Unlock 구현 시 Port로 제공 예정).
+- 제출 트랜잭션은 `checkAndLockForProposalSubmission`으로 의뢰서 행을 먼저 잠그고, 그다음 제안서 행을 `PESSIMISTIC_WRITE`로 잠가요. 임시저장도 같은 제안서 행을 잠가요. 열람 트랜잭션은 `lockForUnlock`(`ProposalUnlockLocker`)으로 같은 제안서 행을 잠그고 첫 열람이면 `LOCKED`로 바꿔요. 그래서 수정과 열람이 겹치지 않아요.
 - 의뢰서가 마감(`CLOSED`, 또는 `auto_close_at` 경과)되면 새 제안뿐 아니라 제출한 제안서 수정도 막아요(409 `REQUEST_CLOSED`). 화면 `editState`는 `LOCKED_EXPIRED`로 보여 줘요. `EXPIRED` 전환 배치 전에도 조회 시각으로 판단해요.
 - MVP 제출 검증은 구조 규칙만 봐요: 모든 Day에 장소 1곳 이상, 전체 열기 가격 ≤ 가린 칸 가격 합계. 가린 칸 가격은 0~10도장이고 공개 칸은 가격·힌트 없이 저장해요. 휴무·운영 정보·예산·이동수단 규칙은 F-VER-01에서 더해요.
 

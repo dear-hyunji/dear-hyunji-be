@@ -214,6 +214,38 @@ public class ProposalSlot {
         return fromMask(closedDaysMask);
     }
 
+    public String getKakaoPlaceId() {
+        return kakaoPlaceId;
+    }
+
+    public String getPhone() {
+        return phone;
+    }
+
+    public String getAddressName() {
+        return addressName;
+    }
+
+    public String getRoadAddressName() {
+        return roadAddressName;
+    }
+
+    public BigDecimal getLongitude() {
+        return longitude;
+    }
+
+    public BigDecimal getLatitude() {
+        return latitude;
+    }
+
+    public String getPlaceUrl() {
+        return placeUrl;
+    }
+
+    public String getNote() {
+        return note;
+    }
+
     public boolean isBlind() {
         return blind;
     }

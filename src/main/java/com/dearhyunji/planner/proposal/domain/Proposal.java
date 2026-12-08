@@ -103,6 +103,24 @@ public class Proposal {
         this.updatedAt = now;
     }
 
+    /**
+     * 첫 열람에서 SUBMITTED를 LOCKED로 바꾼다. 이미 LOCKED면 그대로 둔다.
+     *
+     * @return 이번에 LOCKED가 됐는지
+     */
+    public boolean lockByUnlock(LocalDateTime now) {
+        if (status == ProposalStatus.LOCKED) {
+            return false;
+        }
+        if (status != ProposalStatus.SUBMITTED) {
+            throw new IllegalStateException("only submitted proposal can be unlocked: " + status);
+        }
+        this.status = ProposalStatus.LOCKED;
+        this.lockedAt = now;
+        this.updatedAt = now;
+        return true;
+    }
+
     private void requireEditable() {
         if (!status.isEditable()) {
             throw new IllegalStateException("proposal is locked: " + status);
