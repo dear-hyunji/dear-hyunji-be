@@ -80,7 +80,7 @@
 | `unlocks` | ★ FK `proposal_slot_id → proposal_slots` (SLOT일 때) ON DELETE RESTRICT | 위와 같음 |
 | `unlocks` | UNIQUE `(guest_profile_id, idempotency_key)` | 열람 멱등성 |
 | `unlocks` | 개별 칸: UNIQUE `(guest_profile_id, proposal_slot_id)` | 같은 칸 이중 차감 방지 (D2) |
-| `unlocks` | 전체 열기: UNIQUE `(guest_profile_id, proposal_id)` | 같은 제안서 전체 열기 이중 차감 방지 (D2) |
+| `unlocks` | 전체 열기: UNIQUE `(guest_profile_id, full_proposal_id)` | 같은 제안서 전체 열기 이중 차감 방지 (D2). `full_proposal_id`는 ALL일 때만 `proposal_id`와 같은 값, SLOT은 NULL이라 칸 열기 여러 건과 안 부딪힘(CHECK로 보장) |
 | `unlocks` | FK `ledger_entry_id → wallet_ledger_entries` UNIQUE | 원장 1행 ↔ 열람 1건 |
 | `unlocks` | 스냅샷: `price_snapshot`, `plan_at_unlock`, `fee_rate_bps` | 정산은 이 값만 본다 |
 | 정산 원천 | `source_entry_id` 생성 규칙 | Settlement 쪽 UNIQUE와 짝. getSettlementSourceEntries |
