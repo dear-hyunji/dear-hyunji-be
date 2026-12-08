@@ -38,8 +38,6 @@ import com.dearhyunji.guest.wallet.service.WalletLedgerService;
 import com.dearhyunji.planner.proposal.service.port.ProposalUnlockLocker;
 import com.dearhyunji.planner.proposal.service.port.ProposalUnlockTarget;
 import com.dearhyunji.planner.subscription.service.port.PlanSnapshot;
-import com.dearhyunji.planner.proposal.service.port.ProposalUnlockLocker;
-import com.dearhyunji.planner.proposal.service.port.ProposalUnlockTarget;
 import com.dearhyunji.planner.subscription.service.port.SubscriptionSnapshotReader;
 
 @Service
