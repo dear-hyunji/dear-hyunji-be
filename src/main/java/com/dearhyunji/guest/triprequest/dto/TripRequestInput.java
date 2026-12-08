@@ -13,5 +13,6 @@ public record TripRequestInput(
         Integer budgetPerPersonWon,
         List<String> excludedTransports,
         String notes,
-        List<ClarifyAnswerInput> clarifications) {
+        List<ClarifyAnswerInput> clarifications,
+        String sourceTripRequestId) {
 }

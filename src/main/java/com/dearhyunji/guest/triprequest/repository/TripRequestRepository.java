@@ -61,6 +61,11 @@ public interface TripRequestRepository extends JpaRepository<TripRequest, Long> 
     @Query("select g.tripRequest.id from TripRequestRegion g where g.id = :tripRequestRegionId")
     Optional<Long> findIdByRegionRowId(@Param("tripRequestRegionId") Long tripRequestRegionId);
 
+    @Modifying(flushAutomatically = true)
+    @Query(value = "update trip_requests set source_trip_request_id = null where source_trip_request_id = :id",
+            nativeQuery = true)
+    int detachCopiesOf(@Param("id") Long id);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update TripRequest r set r.status = :to, r.closedAt = :now, r.updatedAt = :now

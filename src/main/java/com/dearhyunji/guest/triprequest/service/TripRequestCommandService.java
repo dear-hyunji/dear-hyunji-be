@@ -24,6 +24,7 @@ import com.dearhyunji.guest.triprequest.domain.TripRequestStatus;
 import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.repository.TripRequestRepository;
+import com.dearhyunji.guest.triprequest.service.port.TripRequestProposalCounter;
 import com.dearhyunji.region.service.RegionErrorCode;
 import com.dearhyunji.region.service.port.RegionReader;
 
@@ -34,15 +35,18 @@ public class TripRequestCommandService {
     private final TripRequestRepository tripRequestRepository;
     private final GuestProfileRepository guestProfileRepository;
     private final RegionReader regionReader;
+    private final TripRequestProposalCounter proposalCounter;
     private final Clock clock;
 
     public TripRequestCommandService(TripRequestRepository tripRequestRepository,
             GuestProfileRepository guestProfileRepository,
             RegionReader regionReader,
+            TripRequestProposalCounter proposalCounter,
             Clock clock) {
         this.tripRequestRepository = tripRequestRepository;
         this.guestProfileRepository = guestProfileRepository;
         this.regionReader = regionReader;
+        this.proposalCounter = proposalCounter;
         this.clock = clock;
     }
 
@@ -52,8 +56,57 @@ public class TripRequestCommandService {
         GuestProfile profile = guestProfileRepository.findByAccountId(accountId)
                 .orElseThrow(() -> new ApiException(GuestProfileErrorCode.SETUP_REQUIRED));
 
-        TripRequest request = TripRequest.open(
-                profile.getId(),
+        TripRequest request = draft(profile.getId(), input);
+        if (input.sourceTripRequestId() != null) {
+            request.linkSource(ownedRequest(profile.getId(), parseId(input.sourceTripRequestId())));
+        }
+        return tripRequestRepository.save(request).getId();
+    }
+
+    @Transactional
+    public void revise(long accountId, long tripRequestId, TripRequestInput input) {
+        TripRequest request = lockEditable(accountId, tripRequestId);
+        TripRequest draft = draft(request.getGuestProfileId(), input);
+        request.clearContents();
+        tripRequestRepository.flush();
+        request.reviseFrom(draft, LocalDateTime.now(clock));
+    }
+
+    @Transactional
+    public void delete(long accountId, long tripRequestId) {
+        TripRequest request = lockEditable(accountId, tripRequestId);
+        tripRequestRepository.detachCopiesOf(tripRequestId);
+        tripRequestRepository.delete(request);
+    }
+
+    private TripRequest lockEditable(long accountId, long tripRequestId) {
+        TripRequest request = tripRequestRepository.findByIdForUpdate(tripRequestId)
+                .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
+        Long profileId = guestProfileRepository.findByAccountId(accountId).map(GuestProfile::getId).orElse(null);
+        if (!request.isOwnedBy(profileId)) {
+            throw new ApiException(SecurityErrorCode.FORBIDDEN);
+        }
+        if (!request.isEditableAt(LocalDateTime.now(clock))) {
+            throw new ApiException(TripRequestErrorCode.REQUEST_CLOSED);
+        }
+        if (proposalCounter.countProposals(tripRequestId) > 0) {
+            throw new ApiException(TripRequestErrorCode.REQUEST_LOCKED);
+        }
+        return request;
+    }
+
+    private TripRequest ownedRequest(long guestProfileId, long tripRequestId) {
+        TripRequest request = tripRequestRepository.findById(tripRequestId)
+                .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
+        if (!request.isOwnedBy(guestProfileId)) {
+            throw new ApiException(SecurityErrorCode.FORBIDDEN);
+        }
+        return request;
+    }
+
+    private TripRequest draft(long guestProfileId, TripRequestInput input) {
+        return TripRequest.open(
+                guestProfileId,
                 legs(input.regions()),
                 input.women(),
                 input.men(),
@@ -62,7 +115,14 @@ public class TripRequestCommandService {
                 excludedTransports(input.excludedTransports()),
                 input.notes(),
                 LocalDateTime.now(clock));
-        return tripRequestRepository.save(request).getId();
+    }
+
+    private static long parseId(String raw) {
+        try {
+            return Long.parseLong(raw.strip());
+        } catch (NumberFormatException e) {
+            throw new ApiException(CommonErrorCode.NOT_FOUND);
+        }
     }
 
     @Transactional

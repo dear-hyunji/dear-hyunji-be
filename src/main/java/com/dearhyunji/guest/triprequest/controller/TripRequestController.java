@@ -11,9 +11,11 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -54,13 +56,16 @@ public class TripRequestController {
             description = "최초 설정을 마친 여행자가 여행권역 1~3개와 권역별 일정, 인원, 목적(우선순위 순), 예산, "
                     + "제외 교통수단, 요청사항으로 의뢰서를 등록합니다. 권역은 시작일 순으로 방문 순서가 매겨지고, "
                     + "이동일은 앞 권역 종료일과 다음 권역 시작일이 같아도 됩니다. 오늘 이전 날짜는 받지 않으며, "
-                    + "마지막 권역 종료일 23:59에 자동 마감됩니다. 응답은 생성된 의뢰서 id만 반환합니다.")
+                    + "마지막 권역 종료일 23:59에 자동 마감됩니다. sourceTripRequestId에 내 이전 의뢰서 id를 넣으면 "
+                    + "'이 의뢰서로 새로 쓰기'로 기록됩니다. 응답은 생성된 의뢰서 id만 반환합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "의뢰서 작성 성공 (id 반환)"),
             @ApiResponse(responseCode = "400", description = "입력 검증 실패 (REGION_REQUIRED, TOO_MANY_REGIONS, "
                     + "DUPLICATE_REGION, REGION_INVALID, INVALID_DATES, OVERLAPPING_REGION_DATES, PAST_DATE, NO_PEOPLE, "
                     + "NO_PURPOSE, INVALID_PURPOSE, INVALID_TRANSPORT, INVALID_BUDGET, NOTES_TOO_LONG)"),
             @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
+            @ApiResponse(responseCode = "403", description = "sourceTripRequestId가 내 의뢰서가 아님 (FORBIDDEN)"),
+            @ApiResponse(responseCode = "404", description = "없는 sourceTripRequestId (NOT_FOUND)"),
             @ApiResponse(responseCode = "409", description = "여행자 최초 설정 필요 (SETUP_REQUIRED)")
     })
     @SecurityRequirement(name = "sessionCookie")
@@ -133,6 +138,54 @@ public class TripRequestController {
         }
         tripRequestCommandService.close(loginUser.accountId(), tripRequestId);
         return tripRequestQueryService.detail(loginUser.accountId(), tripRequestId);
+    }
+
+    @PutMapping("/api/trip-requests/{id}")
+    @Operation(
+            summary = "의뢰서 수정",
+            description = "작성자가 모집 중이고 받은 제안이 없는 의뢰서를 통째로 고칩니다. 본문과 검증 규칙은 의뢰서 작성과 같고 "
+                    + "sourceTripRequestId는 무시합니다. 제안을 하나라도 받았으면 마감하거나 이 의뢰서로 새로 써야 합니다. "
+                    + "응답은 고친 의뢰서 상세입니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "수정 성공"),
+            @ApiResponse(responseCode = "400", description = "입력 검증 실패 (의뢰서 작성과 같은 코드)"),
+            @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
+            @ApiResponse(responseCode = "403", description = "내 의뢰서가 아님 (FORBIDDEN)"),
+            @ApiResponse(responseCode = "404", description = "없는 의뢰서 (NOT_FOUND)"),
+            @ApiResponse(responseCode = "409", description = "마감된 의뢰서 (REQUEST_CLOSED), 제안을 받은 의뢰서 (REQUEST_LOCKED)")
+    })
+    @SecurityRequirement(name = "sessionCookie")
+    @SecurityRequirement(name = "csrfHeader")
+    TripRequestDetailResponse revise(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable String id, @RequestBody TripRequestInput input) {
+        Long tripRequestId = parseId(id);
+        if (tripRequestId == null) {
+            throw new ApiException(CommonErrorCode.NOT_FOUND);
+        }
+        tripRequestCommandService.revise(loginUser.accountId(), tripRequestId, input);
+        return tripRequestQueryService.detail(loginUser.accountId(), tripRequestId);
+    }
+
+    @DeleteMapping("/api/trip-requests/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+            summary = "의뢰서 삭제",
+            description = "작성자가 모집 중이고 받은 제안이 없는 의뢰서를 지웁니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "삭제 성공"),
+            @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
+            @ApiResponse(responseCode = "403", description = "내 의뢰서가 아님 (FORBIDDEN)"),
+            @ApiResponse(responseCode = "404", description = "없는 의뢰서 (NOT_FOUND)"),
+            @ApiResponse(responseCode = "409", description = "마감된 의뢰서 (REQUEST_CLOSED), 제안을 받은 의뢰서 (REQUEST_LOCKED)")
+    })
+    @SecurityRequirement(name = "sessionCookie")
+    @SecurityRequirement(name = "csrfHeader")
+    void delete(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser, @PathVariable String id) {
+        Long tripRequestId = parseId(id);
+        if (tripRequestId == null) {
+            throw new ApiException(CommonErrorCode.NOT_FOUND);
+        }
+        tripRequestCommandService.delete(loginUser.accountId(), tripRequestId);
     }
 
     @GetMapping("/api/me/trip-requests")

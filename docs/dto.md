@@ -145,6 +145,8 @@ export interface TripRequestInput {
   notes: string
   // F-REQ-02(AI 되묻기)에서 저장. 지금은 보내도 무시
   clarifications: ClarifyAnswer[]
+  // "이 의뢰서로 새로 쓰기"일 때 내 이전 의뢰서 id. 작성에서만 쓰고 수정에서는 무시
+  sourceTripRequestId?: string | null
 }
 
 // AI 되묻기: LLM은 질문과 선택지만 만든다. 유빈이가 고른 답만 저장된다.
