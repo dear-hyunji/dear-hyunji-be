@@ -76,8 +76,8 @@
 | POST | `/api/planner/me/proposals/route` | `route` | `RouteResult[]` |  |
 | POST | `/api/planner/me/proposals` | `submit` | `{ proposalId: string }` | 검증 `VIOLATION`이 있으면 제출 불가 |
 | GET | `/api/planner/me/proposals` | `myProposals` | `MyProposalRow[]` |  |
-| POST | `/api/planner/me/subscription` | `startPremium` | `PlannerMe` |  |
-| PATCH | `/api/planner/me/subscription` | `setAutoRenew` | `PlannerMe` |  |
+| POST | `/api/planner/me/subscription` | `startPremium` | `PlannerMe` | 결제 시각부터 다음 달 같은 날짜·시각까지(말일 보정), 자동 갱신 켬. 체험 잔여 기간은 이어 붙이지 않음. MVP는 실제 PG 결제 없이 seed 상품으로 시작 |
+| PATCH | `/api/planner/me/subscription` | `setAutoRenew` | `PlannerMe` | 체험: 종료 후 프리미엄 자동 전환 여부. 프리미엄: 끄면 `CANCELED`(기간 끝까지 유지), 기간 안에 켜면 `ACTIVE` |
 | GET | `/api/planner/me/settlements?month=YYYY-MM` | `settlements` | `Settlement` |  |
 
 Guest `feed()`·`ledger()`의 배열 응답은 cursor envelope로 바뀌고 Planner `FeedSummary`에는 `nextCursor`가 추가됩니다. 두 프론트의 `src/api`, `types.ts`, Mock 서버는 연결된 프론트 PR에서 함께 변경해야 합니다.

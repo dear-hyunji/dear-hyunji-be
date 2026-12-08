@@ -37,6 +37,11 @@
 | 429 | `REGION_CHANGE_TOO_SOON` | 지역은 30일에 한 번 |
 | 409 | `SETUP_ALREADY_DONE` | 첫 정보 설정을 이미 마친 계정이 다시 설정 [BE 추가] |
 | 409 | `TRIAL_ALREADY_USED` | 무료 체험은 계정(해시)당 1회 |
+| 409 | `ALREADY_PREMIUM` | 프리미엄 기간 중(자동 갱신 해지 `CANCELED` 포함)에 다시 프리미엄 시작. 해지 취소는 `PATCH autoRenew=true` [BE 추가] |
+| 409 | `SUBSCRIPTION_NOT_IN_PROGRESS` | 진행 중인 체험·프리미엄 없이 자동 갱신 변경 [BE 추가] |
+| 409 | `PREMIUM_PRODUCT_UNAVAILABLE` | 판매 중인 프리미엄 상품이 없음 [BE 추가] |
+| 400 | `INVALID_SUBSCRIPTION_PLAN` | 프리미엄 시작 요청의 `plan`이 `PREMIUM`이 아님 [BE 추가] |
+| 400 | `AUTO_RENEW_REQUIRED` | 자동 갱신 변경 요청에 `autoRenew` 누락 [BE 추가] |
 | 409 | `SETUP_REQUIRED` | Guest 최초 설정이 필요한 기능을 설정 전에 요청 [BE 추가] |
 | 404 | `PLANNER_PROFILE_NOT_FOUND` | 로그인 계정 또는 ID에 해당하는 플래너 프로필 없음 [BE 추가] |
 | 409 | `PLANNER_ALREADY_ONBOARDED` | 이미 플래너 온보딩을 마친 계정이 다시 온보딩 [BE 추가] |
