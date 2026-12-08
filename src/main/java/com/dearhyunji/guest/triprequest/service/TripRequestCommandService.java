@@ -24,7 +24,7 @@ import com.dearhyunji.guest.triprequest.domain.TripRequestStatus;
 import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.repository.TripRequestRepository;
-import com.dearhyunji.guest.triprequest.service.port.TripRequestProposalCounter;
+import com.dearhyunji.guest.triprequest.service.port.TripRequestProposalPort;
 import com.dearhyunji.region.service.RegionErrorCode;
 import com.dearhyunji.region.service.port.RegionReader;
 
@@ -35,18 +35,18 @@ public class TripRequestCommandService {
     private final TripRequestRepository tripRequestRepository;
     private final GuestProfileRepository guestProfileRepository;
     private final RegionReader regionReader;
-    private final TripRequestProposalCounter proposalCounter;
+    private final TripRequestProposalPort proposalPort;
     private final Clock clock;
 
     public TripRequestCommandService(TripRequestRepository tripRequestRepository,
             GuestProfileRepository guestProfileRepository,
             RegionReader regionReader,
-            TripRequestProposalCounter proposalCounter,
+            TripRequestProposalPort proposalPort,
             Clock clock) {
         this.tripRequestRepository = tripRequestRepository;
         this.guestProfileRepository = guestProfileRepository;
         this.regionReader = regionReader;
-        this.proposalCounter = proposalCounter;
+        this.proposalPort = proposalPort;
         this.clock = clock;
     }
 
@@ -57,7 +57,7 @@ public class TripRequestCommandService {
                 .orElseThrow(() -> new ApiException(GuestProfileErrorCode.SETUP_REQUIRED));
 
         TripRequest request = draft(profile.getId(), input);
-        if (input.sourceTripRequestId() != null) {
+        if (input.sourceTripRequestId() != null && !input.sourceTripRequestId().isBlank()) {
             request.linkSource(ownedRequest(profile.getId(), parseId(input.sourceTripRequestId())));
         }
         return tripRequestRepository.save(request).getId();
@@ -67,6 +67,7 @@ public class TripRequestCommandService {
     public void revise(long accountId, long tripRequestId, TripRequestInput input) {
         TripRequest request = lockEditable(accountId, tripRequestId);
         TripRequest draft = draft(request.getGuestProfileId(), input);
+        proposalPort.discardDrafts(tripRequestId);
         request.clearContents();
         tripRequestRepository.flush();
         request.reviseFrom(draft, LocalDateTime.now(clock));
@@ -75,6 +76,7 @@ public class TripRequestCommandService {
     @Transactional
     public void delete(long accountId, long tripRequestId) {
         TripRequest request = lockEditable(accountId, tripRequestId);
+        proposalPort.discardDrafts(tripRequestId);
         tripRequestRepository.detachCopiesOf(tripRequestId);
         tripRequestRepository.delete(request);
     }
@@ -89,7 +91,7 @@ public class TripRequestCommandService {
         if (!request.isEditableAt(LocalDateTime.now(clock))) {
             throw new ApiException(TripRequestErrorCode.REQUEST_CLOSED);
         }
-        if (proposalCounter.countProposals(tripRequestId) > 0) {
+        if (proposalPort.countSubmitted(tripRequestId) > 0) {
             throw new ApiException(TripRequestErrorCode.REQUEST_LOCKED);
         }
         return request;

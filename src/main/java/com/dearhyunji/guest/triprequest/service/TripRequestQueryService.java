@@ -1,5 +1,7 @@
 package com.dearhyunji.guest.triprequest.service;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -31,7 +33,7 @@ import com.dearhyunji.guest.triprequest.dto.TripRegionResponse;
 import com.dearhyunji.guest.triprequest.dto.TripRequestCardResponse;
 import com.dearhyunji.guest.triprequest.dto.TripRequestDetailResponse;
 import com.dearhyunji.guest.triprequest.repository.TripRequestRepository;
-import com.dearhyunji.guest.triprequest.service.port.TripRequestProposalCounter;
+import com.dearhyunji.guest.triprequest.service.port.TripRequestProposalPort;
 import com.dearhyunji.region.service.port.RegionReader;
 import com.dearhyunji.region.service.port.RegionSnapshot;
 
@@ -50,18 +52,21 @@ public class TripRequestQueryService {
     private final GuestProfileRepository guestProfileRepository;
     private final RegionReader regionReader;
     private final CursorCodec cursorCodec;
-    private final TripRequestProposalCounter proposalCounter;
+    private final TripRequestProposalPort proposalPort;
+    private final Clock clock;
 
     public TripRequestQueryService(TripRequestRepository tripRequestRepository,
             GuestProfileRepository guestProfileRepository,
             RegionReader regionReader,
             CursorCodec cursorCodec,
-            TripRequestProposalCounter proposalCounter) {
+            TripRequestProposalPort proposalPort,
+            Clock clock) {
         this.tripRequestRepository = tripRequestRepository;
         this.guestProfileRepository = guestProfileRepository;
         this.regionReader = regionReader;
         this.cursorCodec = cursorCodec;
-        this.proposalCounter = proposalCounter;
+        this.proposalPort = proposalPort;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -111,9 +116,9 @@ public class TripRequestQueryService {
             request = tripRequestRepository.findById(tripRequestId).orElseThrow();
         }
         Map<Long, RegionSnapshot> regions = regionSnapshots(List.of(request));
-        long proposalCount = proposalCounter.countProposals(tripRequestId);
+        long proposalCount = proposalPort.countSubmitted(tripRequestId);
         // 수정·삭제는 주인 + 모집 중 + 제안 0건일 때만(states.md).
-        boolean editable = owner && request.getStatus() == TripRequestStatus.OPEN && proposalCount == 0;
+        boolean editable = owner && request.isEditableAt(LocalDateTime.now(clock)) && proposalCount == 0;
         return new TripRequestDetailResponse(
                 String.valueOf(request.getId()),
                 regionResponses(request, regions),

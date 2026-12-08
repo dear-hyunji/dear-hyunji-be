@@ -3,6 +3,7 @@ package com.dearhyunji.guest.triprequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -11,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 import jakarta.servlet.http.Cookie;
@@ -29,7 +31,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.dearhyunji.common.time.TimeConfig;
-import com.dearhyunji.guest.triprequest.service.port.TripRequestProposalCounter;
+import com.dearhyunji.guest.triprequest.service.port.TripRequestProposalPort;
 import com.dearhyunji.support.GuestFixture;
 import com.jayway.jsonpath.JsonPath;
 
@@ -48,7 +50,7 @@ class TripRequestReviseFlowTest {
     JdbcTemplate jdbcTemplate;
 
     @MockitoBean
-    TripRequestProposalCounter proposalCounter;
+    TripRequestProposalPort proposalPort;
 
     private List<Long> zoneIds;
     private LocalDate base;
@@ -78,13 +80,38 @@ class TripRequestReviseFlowTest {
 
         assertThat(jdbcTemplate.queryForObject(
                 "select count(*) from trip_request_regions where trip_request_id = ?", Long.class, id)).isEqualTo(2);
+        then(proposalPort).should().discardDrafts(id);
+    }
+
+    @Test
+    void 마감_시각이_지났으면_배치_전이라도_editable_false이고_수정은_409() throws Exception {
+        MockHttpSession owner = loginWithSetup("revise-due");
+        long id = create(owner, body(zoneIds.get(0), null, "[\"먹거리\"]", null));
+        LocalDateTime past = LocalDateTime.now(TimeConfig.BUSINESS_ZONE).minusMinutes(1);
+        jdbcTemplate.update("update trip_requests set auto_close_at = ? where id = ?", TripRequestStatusBatchTest.asStored(past), id);
+
+        mockMvc.perform(get("/api/trip-requests/" + id).session(owner))
+                .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.editable").value(false));
+        mockMvc.perform(withCsrf(put("/api/trip-requests/" + id).session(owner))
+                        .contentType(MediaType.APPLICATION_JSON).content(body(zoneIds.get(1), null, "[\"힐링\"]", null)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REQUEST_CLOSED"));
+    }
+
+    @Test
+    void 빈_sourceTripRequestId는_없는_것과_같다() throws Exception {
+        MockHttpSession owner = loginWithSetup("copy-blank");
+        long id = create(owner, body(zoneIds.get(0), null, "[\"먹거리\"]", ""));
+
+        assertThat(sourceOf(id)).isNull();
     }
 
     @Test
     void 제안을_받은_의뢰서는_수정_삭제가_409_REQUEST_LOCKED() throws Exception {
         MockHttpSession owner = loginWithSetup("revise-locked");
         long id = create(owner, body(zoneIds.get(0), null, "[\"먹거리\"]", null));
-        given(proposalCounter.countProposals(anyLong())).willReturn(1L);
+        given(proposalPort.countSubmitted(anyLong())).willReturn(1L);
 
         mockMvc.perform(get("/api/trip-requests/" + id).session(owner))
                 .andExpect(jsonPath("$.proposalCount").value(1))
@@ -162,6 +189,7 @@ class TripRequestReviseFlowTest {
 
         mockMvc.perform(withCsrf(delete("/api/trip-requests/" + source).session(owner)))
                 .andExpect(status().isNoContent());
+        then(proposalPort).should().discardDrafts(source);
 
         mockMvc.perform(get("/api/trip-requests/" + source).session(owner))
                 .andExpect(status().isNotFound());
