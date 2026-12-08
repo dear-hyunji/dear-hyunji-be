@@ -31,6 +31,7 @@ import com.dearhyunji.planner.library.domain.PlaceCategory;
 import com.dearhyunji.planner.library.domain.PlaceLibraryErrorCode;
 import com.dearhyunji.planner.library.domain.PlaceLibraryItem;
 import com.dearhyunji.planner.library.repository.PlaceLibraryItemRepository;
+import com.dearhyunji.planner.library.service.port.OwnedPlaceSnapshot;
 import com.dearhyunji.planner.profile.service.PlannerProfileService;
 import com.dearhyunji.region.dto.RegionGroupResponse;
 import com.dearhyunji.region.service.RegionQueryService;
@@ -255,6 +256,38 @@ class PlaceLibraryServiceIntegrationTest {
                 PlaceLibraryErrorCode.MEMO_TOO_LONG);
 
         assertThat(queryService.activeCount(plannerId)).isZero();
+    }
+
+    @Test
+    void ownedActivePlacesKeepRequestOrderAndFailWholeRequestForUnusablePlace() {
+        long plannerId = plannerId();
+        long otherPlannerId = plannerId();
+        PlaceLibrarySnapshot first = commandService.register(
+                plannerId, command("owned-first", PlaceCategory.CAFE, Set.of(ClosedDay.SUNDAY, ClosedDay.MONDAY), true));
+        PlaceLibrarySnapshot second = commandService.register(
+                plannerId, command("owned-second", PlaceCategory.RESTAURANT, Set.of(), false));
+        PlaceLibrarySnapshot archived = commandService.register(
+                plannerId, command("owned-archived", PlaceCategory.CAFE, Set.of(), false));
+        commandService.archive(plannerId, archived.id(), archived.version());
+        PlaceLibrarySnapshot others = commandService.register(
+                otherPlannerId, command("owned-other", PlaceCategory.CAFE, Set.of(), false));
+
+        List<OwnedPlaceSnapshot> places = queryService.getOwnedActivePlaces(
+                plannerId, List.of(second.id(), first.id(), second.id()));
+
+        assertThat(places).extracting(OwnedPlaceSnapshot::libraryPlaceId)
+                .containsExactly(second.id(), first.id(), second.id());
+        assertThat(places.get(1).kakaoPlaceId()).isEqualTo("owned-first");
+        assertThat(places.get(1).closedDays()).containsExactly(ClosedDay.MONDAY, ClosedDay.SUNDAY);
+        assertThat(places.get(1).closedDaysSource()).isEqualTo(ClosedDaysSource.PLANNER_CONFIRMED);
+        assertThat(queryService.getOwnedActivePlaces(plannerId, List.of())).isEmpty();
+
+        expectError(() -> queryService.getOwnedActivePlaces(plannerId, List.of(first.id(), archived.id())),
+                PlaceLibraryErrorCode.LIBRARY_PLACE_NOT_FOUND);
+        expectError(() -> queryService.getOwnedActivePlaces(plannerId, List.of(first.id(), others.id())),
+                PlaceLibraryErrorCode.LIBRARY_PLACE_NOT_FOUND);
+        expectError(() -> queryService.getOwnedActivePlaces(plannerId, List.of(first.id(), Long.MAX_VALUE)),
+                PlaceLibraryErrorCode.LIBRARY_PLACE_NOT_FOUND);
     }
 
     private long plannerId() {
