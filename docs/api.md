@@ -69,13 +69,13 @@
 | POST | `/api/planner/me/library-places` | `addPlace` | `201 LibraryPlace` | 유효한 `placeToken` 필수. 운영 정보 미확인 등록 허용, 공공데이터 미매칭은 `KAKAO_ONLY` |
 | PATCH | `/api/planner/me/library-places/{id}` | `updatePlace` | `LibraryPlace` | 메모·정기 휴무·운영 정보 확인 여부 수정. 확인 완료 시 확인 시각 갱신. 마지막으로 조회한 `version` 필수, 불일치 시 409 |
 | DELETE | `/api/planner/me/library-places/{id}?version={version}` | `removePlace` | `204 No Content` | 물리 삭제가 아니라 보관 해제. `version` 불일치 시 409 `PLACE_UPDATE_CONFLICT` |
-| GET | `/api/planner/me/proposals/draft?requestId={requestId}` | `draft` | `ProposalDraft` |  |
-| PUT | `/api/planner/me/proposals/draft?requestId={requestId}` | `saveDraft` | `ProposalDraft` | `KAKAO_DIRECT`는 `placeToken`을 즉시 검증해 snapshot 저장. 미확인 운영 정보도 임시저장 허용 |
+| GET | `/api/planner/me/proposals/draft?requestId={requestId}` | `draft` | `ProposalDraft` | 저장한 작업본, 없으면 내 활동 권역 기간만큼 빈 Day(저장 안 함). 열람됐거나 의뢰서 마감이면 `locked=true` |
+| PUT | `/api/planner/me/proposals/draft?requestId={requestId}` | `saveDraft` | `ProposalDraft` | 작업본만 저장(제출본은 다시 제출 전까지 그대로). 장소 정보는 서버가 장소함·`placeToken`으로 채움. `KAKAO_DIRECT`는 `placeToken`을 즉시 검증해 snapshot 저장하고, 이후 저장은 같은 칸 `id`·`kakaoId`면 토큰 없이 유지. 미확인 운영 정보도 임시저장 허용 |
 | POST | `/api/planner/me/proposals/validate` | `validate` | `ValidationResult` | 장소함·`KAKAO_DIRECT` 모두 휴무 중복·미확인·확인 후 30일 초과 검증 |
 | POST | `/api/planner/me/proposals/ai-picks` | `aiPicks` | `AiPick[]` |  |
 | POST | `/api/planner/me/proposals/route` | `route` | `RouteResult[]` |  |
-| POST | `/api/planner/me/proposals` | `submit` | `{ proposalId: string }` | 검증 `VIOLATION`이 있으면 제출 불가 |
-| GET | `/api/planner/me/proposals` | `myProposals` | `MyProposalRow[]` |  |
+| POST | `/api/planner/me/proposals` | `submit` | `{ proposalId: string }` | 검증 `VIOLATION`이 있으면 422 `VALIDATION_FAILED`. 열람 전이면 다시 제출해 같은 `proposalId`의 칸을 교체 |
+| GET | `/api/planner/me/proposals` | `myProposals` | `MyProposalRow[]` | 제출한 제안서만 최근 제출 순. `unlockCount`는 Unlock 구현 전까지 0 |
 | POST | `/api/planner/me/subscription` | `startPremium` | `PlannerMe` | 결제 시각부터 다음 달 같은 날짜·시각까지(말일 보정), 자동 갱신 켬. 체험 잔여 기간은 이어 붙이지 않음. MVP는 실제 PG 결제 없이 seed 상품으로 시작 |
 | PATCH | `/api/planner/me/subscription` | `setAutoRenew` | `PlannerMe` | 체험: 종료 후 프리미엄 자동 전환 여부. 프리미엄: 끄면 `CANCELED`(기간 끝까지 유지), 기간 안에 켜면 `ACTIVE` |
 | GET | `/api/planner/me/settlements?month=YYYY-MM` | `settlements` | `Settlement` |  |

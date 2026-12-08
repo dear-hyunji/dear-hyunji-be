@@ -1,0 +1,58 @@
+package com.dearhyunji.planner.proposal.repository;
+
+import java.util.List;
+import java.util.Optional;
+
+import jakarta.persistence.LockModeType;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import com.dearhyunji.planner.proposal.domain.Proposal;
+import com.dearhyunji.planner.proposal.domain.ProposalStatus;
+
+public interface ProposalRepository extends JpaRepository<Proposal, Long> {
+
+    /** 플래너가 활동 권역을 바꿨어도 이미 쓴 제안서를 찾도록 의뢰서 ID로 찾는다. 최신 것이 먼저다. */
+    List<Proposal> findByPlannerIdAndTripRequestIdOrderByIdDesc(Long plannerId, Long tripRequestId);
+
+    @Query("""
+            select new com.dearhyunji.planner.proposal.repository.ProposalRef(p.id, p.tripRequestRegionId, p.regionId)
+            from Proposal p
+            where p.plannerId = :plannerId and p.tripRequestId = :tripRequestId
+            order by p.id desc
+            """)
+    List<ProposalRef> findRefs(@Param("plannerId") Long plannerId, @Param("tripRequestId") Long tripRequestId);
+
+    /** 임시저장·제출이 같은 제안서를 동시에 바꾸지 않도록 행을 잠근다. 열람(LOCKED 전환)도 같은 행을 잠근다. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Proposal p where p.id = :id")
+    Optional<Proposal> findForUpdateById(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Proposal p where p.tripRequestRegionId = :rowId and p.plannerId = :plannerId")
+    Optional<Proposal> findForUpdateByRegionRowAndPlanner(
+            @Param("rowId") Long tripRequestRegionId, @Param("plannerId") Long plannerId);
+
+    /** 내 제안서 목록. idx_proposals_planner_status를 탄다. */
+    @Query("""
+            select p from Proposal p
+            where p.plannerId = :plannerId and p.status <> com.dearhyunji.planner.proposal.domain.ProposalStatus.DRAFT
+            order by p.submittedAt desc, p.id desc
+            """)
+    List<Proposal> findSubmittedByPlanner(@Param("plannerId") Long plannerId);
+
+    long countByTripRequestIdAndStatusNot(Long tripRequestId, ProposalStatus status);
+
+    /**
+     * 의뢰서 수정·삭제 트랜잭션에서 임시저장 제안서를 지운다. 임시저장에는 칸 행이 없다.
+     * 호출자(TripRequest)의 영속성 컨텍스트를 비우지 않도록 clearAutomatically를 쓰지 않는다.
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("delete from Proposal p where p.tripRequestId = :tripRequestId and p.status = :status")
+    int deleteByTripRequestIdAndStatus(
+            @Param("tripRequestId") Long tripRequestId, @Param("status") ProposalStatus status);
+}

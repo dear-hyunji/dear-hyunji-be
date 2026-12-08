@@ -1,0 +1,258 @@
+package com.dearhyunji.planner.proposal.service;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.common.exception.CommonErrorCode;
+import com.dearhyunji.guest.triprequest.domain.TripRequestErrorCode;
+import com.dearhyunji.guest.triprequest.domain.TripRequestStatus;
+import com.dearhyunji.guest.triprequest.service.port.ProposalEligibility;
+import com.dearhyunji.guest.triprequest.service.port.ProposalTarget;
+import com.dearhyunji.guest.triprequest.service.port.TripRequestProposalGate;
+import com.dearhyunji.guest.triprequest.service.port.TripRequestReader;
+import com.dearhyunji.guest.triprequest.service.port.TripRequestView;
+import com.dearhyunji.planner.profile.service.port.RegisteredRegionReader;
+import com.dearhyunji.planner.proposal.domain.DraftContent;
+import com.dearhyunji.planner.proposal.domain.Proposal;
+import com.dearhyunji.planner.proposal.domain.ProposalErrorCode;
+import com.dearhyunji.planner.proposal.domain.ProposalSlot;
+import com.dearhyunji.planner.proposal.dto.ProposalDraftDto;
+import com.dearhyunji.planner.proposal.repository.ProposalRef;
+import com.dearhyunji.planner.proposal.repository.ProposalRepository;
+import com.dearhyunji.planner.proposal.repository.ProposalSlotRepository;
+import com.dearhyunji.planner.proposal.service.draft.DraftAssembler;
+import com.dearhyunji.planner.proposal.service.draft.DraftContentCodec;
+
+/**
+ * 제안서 작성·임시저장·제출.
+ * 의뢰서는 TripRequest Port(읽기 TripRequestReader, 사전 확인·제출 잠금 TripRequestProposalGate)로만 본다.
+ */
+@Service
+public class ProposalCommandService {
+
+    private final ProposalRepository proposalRepository;
+    private final ProposalSlotRepository slotRepository;
+    private final DraftAssembler draftAssembler;
+    private final DraftContentCodec draftContentCodec;
+    private final TripRequestReader tripRequestReader;
+    private final TripRequestProposalGate proposalGate;
+    private final RegisteredRegionReader registeredRegionReader;
+    private final Clock clock;
+    private final TransactionTemplate readOnlyNew;
+
+    public ProposalCommandService(ProposalRepository proposalRepository,
+            ProposalSlotRepository slotRepository,
+            DraftAssembler draftAssembler,
+            DraftContentCodec draftContentCodec,
+            TripRequestReader tripRequestReader,
+            TripRequestProposalGate proposalGate,
+            RegisteredRegionReader registeredRegionReader,
+            Clock clock,
+            PlatformTransactionManager transactionManager) {
+        this.proposalRepository = proposalRepository;
+        this.slotRepository = slotRepository;
+        this.draftAssembler = draftAssembler;
+        this.draftContentCodec = draftContentCodec;
+        this.tripRequestReader = tripRequestReader;
+        this.proposalGate = proposalGate;
+        this.registeredRegionReader = registeredRegionReader;
+        this.clock = clock;
+        this.readOnlyNew = new TransactionTemplate(transactionManager);
+        this.readOnlyNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.readOnlyNew.setReadOnly(true);
+    }
+
+    /** 저장한 작업본이 있으면 그대로, 없으면 의뢰서 권역 기간만큼 빈 Day를 만들어 돌려준다(저장하지 않음). */
+    @Transactional(readOnly = true)
+    public ProposalDraftDto getDraft(long plannerId, long tripRequestId) {
+        Optional<Proposal> existing = latest(plannerId, tripRequestId);
+        TripRequestView view = view(tripRequestId, existing.map(Proposal::getRegionId), plannerId);
+        if (existing.isPresent()) {
+            Proposal proposal = existing.get();
+            return draftAssembler.toDto(proposal.getId(), tripRequestId,
+                    draftContentCodec.read(proposal.getDraftContent()), !isEditable(proposal, view));
+        }
+        requireCanPropose(view.tripRequestRegionId(), plannerId);
+        return draftAssembler.toDto(null, tripRequestId, DraftContent.empty(dates(view)), false);
+    }
+
+    /** 작업본만 저장한다. 제출된 제안서여도 다시 제출하기 전까지 게스트에게 보이는 칸은 바뀌지 않는다. */
+    @Transactional
+    public ProposalDraftDto saveDraft(long plannerId, long tripRequestId, ProposalDraftDto request) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        Optional<Proposal> existing = latestRef(plannerId, tripRequestId)
+                .map(ref -> proposalRepository.findForUpdateById(ref.id())
+                        .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND)));
+        TripRequestView view = view(tripRequestId, existing.map(Proposal::getRegionId), plannerId);
+        existing.ifPresent(ProposalCommandService::requireEditableStatus);
+        requireCanPropose(view.tripRequestRegionId(), plannerId);
+
+        DraftContent previous = existing.map(proposal -> draftContentCodec.read(proposal.getDraftContent()))
+                .orElse(null);
+        DraftContent content = draftAssembler.assemble(plannerId, request, dates(view), previous, now);
+        String json = draftContentCodec.write(content);
+
+        Proposal proposal;
+        if (existing.isPresent()) {
+            proposal = existing.get();
+            proposal.saveDraft(json, now);
+        } else {
+            proposal = insert(Proposal.draft(plannerId, tripRequestId, view.tripRequestRegionId(), view.regionId(),
+                    json, now));
+        }
+        return draftAssembler.toDto(proposal.getId(), tripRequestId, content, false);
+    }
+
+    /**
+     * 작업본을 검증해 제출본(칸 행)으로 확정한다. 다시 제출하면 칸 행을 통째로 바꾼다.
+     * checkAndLockForProposalSubmission이 의뢰서 행을 잠가 자동 마감·의뢰서 수정과 직렬화하고,
+     * 제안서 행 잠금으로 같은 제안서의 임시저장·열람과 직렬화한다.
+     */
+    @Transactional
+    public long submit(long plannerId, ProposalDraftDto request) {
+        long tripRequestId = parseRequestId(request.requestId());
+        LocalDateTime now = LocalDateTime.now(clock);
+        // 잠그기 전에는 어느 권역 줄인지만 찾는다. 의뢰서 엔티티를 이 트랜잭션에 올려 두면 Gate의 잠금 조회가
+        // 영속성 컨텍스트의 옛 상태(수정 전 권역 줄)를 돌려주므로 별도 읽기 트랜잭션에서 찾는다.
+        Long rowId = readOnlyNew.execute(status -> view(tripRequestId,
+                latestRef(plannerId, tripRequestId).map(ProposalRef::regionId), plannerId).tripRequestRegionId());
+
+        // 의뢰서 행을 먼저 잠그고(자동 마감·의뢰서 수정과 직렬화) 제안서 행을 잠근다. 잠근 뒤 읽은 값으로만 판단한다.
+        ProposalTarget target = proposalGate.checkAndLockForProposalSubmission(rowId, plannerId);
+        Proposal proposal = proposalRepository
+                .findForUpdateByRegionRowAndPlanner(target.tripRequestRegionId(), plannerId)
+                .orElse(null);
+        if (proposal != null) {
+            requireEditableStatus(proposal);
+        }
+
+        DraftContent previous = proposal == null ? null : draftContentCodec.read(proposal.getDraftContent());
+        DraftContent content = draftAssembler.assemble(plannerId, request,
+                dates(target.startDate(), target.endDate()), previous, now);
+        List<String> problems = SubmitRules.problems(content);
+        if (!problems.isEmpty()) {
+            throw new ApiException(ProposalErrorCode.VALIDATION_FAILED.withMessage(problems.getFirst()));
+        }
+
+        String json = draftContentCodec.write(content);
+        if (proposal == null) {
+            proposal = insert(Proposal.draft(plannerId, target.tripRequestId(), target.tripRequestRegionId(),
+                    target.regionId(), json, now));
+        }
+        proposal.submit(json, content.fullPrice(), now);
+
+        slotRepository.deleteByProposalId(proposal.getId());
+        List<ProposalSlot> slots = new ArrayList<>();
+        for (DraftContent.Day day : content.days()) {
+            for (int i = 0; i < day.items().size(); i++) {
+                slots.add(ProposalSlot.of(proposal.getId(), day, i + 1, day.items().get(i), now));
+            }
+        }
+        slotRepository.saveAll(slots);
+        return proposal.getId();
+    }
+
+    private Proposal insert(Proposal proposal) {
+        try {
+            return proposalRepository.saveAndFlush(proposal);
+        } catch (DataIntegrityViolationException violation) {
+            String constraint = constraintName(violation);
+            if (constraint.contains("uk_proposals_region_row_planner")) {
+                // 같은 플래너가 다른 탭에서 같은 권역 줄에 먼저 만들었다.
+                throw new ApiException(ProposalErrorCode.ALREADY_PROPOSED);
+            }
+            if (constraint.contains("fk_proposals_trip_request")) {
+                // 저장하는 사이 게스트가 의뢰서를 고치거나 지워 권역 줄이 사라졌다.
+                throw new ApiException(ProposalErrorCode.INVALID_PROPOSAL_DRAFT
+                        .withMessage("의뢰서 일정이 바뀌었어요. 새로고침한 뒤 다시 저장해 주세요."));
+            }
+            throw violation;
+        }
+    }
+
+    private static String constraintName(DataIntegrityViolationException exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation && violation.getConstraintName() != null) {
+                return violation.getConstraintName().toLowerCase(Locale.ROOT);
+            }
+        }
+        return "";
+    }
+
+    private Optional<Proposal> latest(long plannerId, long tripRequestId) {
+        return proposalRepository.findByPlannerIdAndTripRequestIdOrderByIdDesc(plannerId, tripRequestId)
+                .stream()
+                .findFirst();
+    }
+
+    private Optional<ProposalRef> latestRef(long plannerId, long tripRequestId) {
+        return proposalRepository.findRefs(plannerId, tripRequestId).stream().findFirst();
+    }
+
+    /** 이미 쓴 제안서는 그 권역 줄로, 처음이면 플래너의 현재 활동 권역으로 의뢰서 권역 줄을 찾는다. */
+    private TripRequestView view(long tripRequestId, Optional<Long> existingRegionId, long plannerId) {
+        long regionId = existingRegionId
+                .orElseGet(() -> registeredRegionReader.getRegisteredRegion(plannerId).regionId());
+        return tripRequestReader.findForProposal(tripRequestId, regionId)
+                .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
+    }
+
+    private void requireCanPropose(long tripRequestRegionId, long plannerId) {
+        ProposalEligibility eligibility = proposalGate.canPropose(tripRequestRegionId, plannerId);
+        switch (eligibility.reason()) {
+            case ALLOWED -> {
+            }
+            case REQUEST_NOT_FOUND -> throw new ApiException(CommonErrorCode.NOT_FOUND);
+            case REQUEST_CLOSED -> throw new ApiException(TripRequestErrorCode.REQUEST_CLOSED);
+            case OWN_REQUEST -> throw new ApiException(TripRequestErrorCode.SELF_PROPOSAL);
+        }
+    }
+
+    private boolean isEditable(Proposal proposal, TripRequestView view) {
+        return proposal.getStatus().isEditable() && acceptsProposal(view);
+    }
+
+    boolean acceptsProposal(TripRequestView view) {
+        return view.status() == TripRequestStatus.OPEN && LocalDateTime.now(clock).isBefore(view.autoCloseAt());
+    }
+
+    private static void requireEditableStatus(Proposal proposal) {
+        if (!proposal.getStatus().isEditable()) {
+            throw new ApiException(ProposalErrorCode.PROPOSAL_LOCKED);
+        }
+    }
+
+    private static List<LocalDate> dates(TripRequestView view) {
+        return dates(view.regionStartDate(), view.regionEndDate());
+    }
+
+    private static List<LocalDate> dates(LocalDate startDate, LocalDate endDate) {
+        return startDate.datesUntil(endDate.plusDays(1)).toList();
+    }
+
+    private static long parseRequestId(String value) {
+        try {
+            long id = Long.parseLong(value);
+            if (id <= 0) {
+                throw new NumberFormatException();
+            }
+            return id;
+        } catch (NumberFormatException | NullPointerException invalidId) {
+            throw new ApiException(CommonErrorCode.NOT_FOUND);
+        }
+    }
+}

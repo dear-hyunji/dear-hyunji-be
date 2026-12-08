@@ -68,6 +68,15 @@ export interface RegionGroup extends RegionOption {
 
 `operatingInfoConfirmed=false`이면 `closedDays`는 빈 배열이어야 하며 장소함 저장은 허용합니다. `true`이면 플래너가 카카오맵 장소 페이지 또는 매장 공식 채널에서 최신 운영 정보를 확인했다는 뜻이며, 빈 배열은 `정기 휴무 없음`을 확인한 것으로 처리합니다.
 
+`ProposalDraft` 요청 규칙 (`PUT …/draft`, `POST /api/planner/me/proposals`)
+- `days`는 의뢰서에서 내 활동 권역 줄의 기간과 같아야 해요(`day` 1부터, `date` 순서대로). 다르면 400 `INVALID_PROPOSAL_DRAFT`.
+- 칸 `id`는 프론트가 만든 50자 이하 문자열이며 제안서 안에서 겹치지 않아요. 하루 최대 12곳.
+- `source=LIBRARY`는 `placeId`(내 활성 장소함 장소)만 보내면 되고 이름·카테고리·휴무·운영 정보 확인 여부는 서버가 장소함 값으로 채워요. 요청의 같은 필드는 무시해요.
+- `source=KAKAO_DIRECT`는 처음 넣을 때 `placeToken`, 이후 저장은 같은 칸 `id`와 `kakaoId`로 이전 snapshot을 이어 써요. 둘 다 없으면 400 `MAP_PLACE_REQUIRED`. `closedDays`·`operatingInfoConfirmed`는 요청 값을 써요(장소함 규칙과 같음).
+- `time`은 `HH:mm`, `meal`은 `아침`·`점심`·`저녁`·`null`. `memo`(게스트 공개 추천 문구)·`response`는 500자, `hint`는 100자 이하.
+- 가린 칸 `price`는 0~10도장. 공개 칸(`blind=false`)은 서버가 `price=0`, `hint=""`로 저장해요.
+- 응답의 `placeToken`은 항상 `null`이에요(토큰 원문을 저장하지 않음).
+
 ## 응답 타입: 현지에게 (유빈이)
 
 ```ts
