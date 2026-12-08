@@ -21,6 +21,8 @@
 | `TRAVELED` | `ENDED` | 배치 | `TRAVELED`가 된 지 14일 |
 
 - 수정·삭제는 `OPEN` 이면서 제안이 0건일 때만. 1건이라도 오면 마감과 “이 의뢰서로 새로 쓰기”만 돼요.
+- 수정·삭제는 `TripRequest` 행 잠금(`SELECT … FOR UPDATE`) 뒤 제안 수를 세요. 제안 제출(`checkAndLockForProposalSubmission`)도 같은 행을 잠그므로 둘이 동시에 와도 한쪽씩 처리돼요. 제출된 제안 수는 `TripRequestProposalPort.countSubmitted`로 받아요. 수정·삭제는 권역 줄을 지우고 다시 만들어 `trip_request_region_id`가 바뀌므로, 같은 트랜잭션에서 `discardDrafts`로 그 의뢰서의 임시저장 제안서를 먼저 지워요(구현: Proposal Owner 홍정현, Proposal 구현 전까지 빈 구현).
+- “이 의뢰서로 새로 쓰기”는 프론트가 상세로 폼을 채우고 `POST /api/trip-requests`에 `sourceTripRequestId`를 실어 보내요. 원본은 내 의뢰서여야 하고(남의 것 403, 없으면 404) 상태는 상관없어요. 날짜는 새로 검증해요.
 - 자동 마감 순간에 제안이 들어오는 경우(5-1장 17번): 제안 저장 트랜잭션에서 `status = 'OPEN'` 조건으로 확인해요.
 - `auto_close_at`은 timezone이 포함된 시각으로 계산하고 API에서는 ISO-8601 `autoCloseAt`으로 반환해요.
 - 상태 배치는 매분(Asia/Seoul) 조건부 일괄 UPDATE로 `OPEN→CLOSED`, `CLOSED→TRAVELED`(`end_date < 오늘`), `TRAVELED→ENDED`(`end_date < 오늘-14일`) 순서로 돌려요. 같은 시각에 다시 돌려도 결과가 같아서 서버가 여러 대여도 중복 실행을 막지 않아요. 마감을 놓친 채 여행이 끝난 의뢰서는 한 번에 `TRAVELED`까지 가요.

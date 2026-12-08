@@ -93,7 +93,7 @@ class TripRequestStatusBatchTest {
         LocalDate start = LocalDate.now(TimeConfig.BUSINESS_ZONE).plusDays(40);
         return commandService.create(accountId, new TripRequestInput(
                 List.of(new TripRegionInput(String.valueOf(guestFixture.travelZoneId()), start, start.plusDays(1))),
-                1, 0, List.of("먹거리"), 0, List.of(), "", List.of()));
+                1, 0, List.of("먹거리"), 0, List.of(), "", List.of(), null));
     }
 
     private void moveTrip(long id, LocalDate end, String status) {

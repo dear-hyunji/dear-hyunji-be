@@ -115,7 +115,7 @@ public class TripRequest {
     private Set<Transport> excludedTransports = new HashSet<>();
 
     @BatchSize(size = 100)
-    @OneToMany(mappedBy = "tripRequest", cascade = CascadeType.PERSIST)
+    @OneToMany(mappedBy = "tripRequest", cascade = {CascadeType.PERSIST, CascadeType.REMOVE}, orphanRemoval = true)
     @OrderBy("visitOrder ASC")
     private List<TripRequestRegion> regions = new ArrayList<>();
 
@@ -156,6 +156,40 @@ public class TripRequest {
             request.regions.add(new TripRequestRegion(request, ordered.get(i), i + 1, now));
         }
         return request;
+    }
+
+    public void linkSource(TripRequest source) {
+        if (id != null) {
+            throw new IllegalStateException("source can only be set before save");
+        }
+        this.sourceTripRequestId = source.getId();
+    }
+
+    public boolean isEditableAt(LocalDateTime now) {
+        return status == TripRequestStatus.OPEN && now.isBefore(autoCloseAt);
+    }
+
+    public void clearContents() {
+        regions.clear();
+        purposes.clear();
+        excludedTransports.clear();
+    }
+
+    public void reviseFrom(TripRequest draft, LocalDateTime now) {
+        this.startDate = draft.startDate;
+        this.endDate = draft.endDate;
+        this.women = draft.women;
+        this.men = draft.men;
+        this.budgetPerPersonWon = draft.budgetPerPersonWon;
+        this.notes = draft.notes;
+        this.autoCloseAt = draft.autoCloseAt;
+        this.updatedAt = now;
+        this.purposes.addAll(draft.purposes);
+        this.excludedTransports.addAll(draft.excludedTransports);
+        for (TripRequestRegion row : draft.regions) {
+            TripLeg leg = new TripLeg(row.getRegionId(), row.getStartDate(), row.getEndDate());
+            this.regions.add(new TripRequestRegion(this, leg, row.getVisitOrder(), now));
+        }
     }
 
     // 방문 순서는 사용자가 고른 순서가 아니라 날짜순.

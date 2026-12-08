@@ -135,7 +135,7 @@ class TripRequestProposalGateTest {
         guestFixture.guestProfile(providerId);
         TripRequestInput input = new TripRequestInput(
                 List.of(new TripRegionInput(String.valueOf(guestFixture.travelZoneId()), start, start.plusDays(1))),
-                1, 1, List.of("먹거리"), 100000, List.of(), "", List.of());
+                1, 1, List.of("먹거리"), 100000, List.of(), "", List.of(), null);
         return commandService.create(accountId, input);
     }
 
