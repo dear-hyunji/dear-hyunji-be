@@ -1,0 +1,497 @@
+package com.dearhyunji.planner.proposal.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+
+import com.dearhyunji.auth.domain.AuthProvider;
+import com.dearhyunji.auth.service.AccountLinkService;
+import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.common.time.TimeConfig;
+import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
+import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
+import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
+import com.dearhyunji.planner.library.client.KakaoPlaceSnapshot;
+import com.dearhyunji.planner.library.domain.ClosedDay;
+import com.dearhyunji.planner.library.domain.PlaceCategory;
+import com.dearhyunji.planner.library.service.PlaceLibraryCommandService;
+import com.dearhyunji.planner.library.service.PlaceRegistrationCommand;
+import com.dearhyunji.planner.library.token.PlaceTokenCodec;
+import com.dearhyunji.planner.profile.service.PlannerProfileService;
+import com.dearhyunji.planner.proposal.dto.MyProposalRowResponse;
+import com.dearhyunji.planner.proposal.dto.ProposalDraftDto;
+import com.dearhyunji.planner.proposal.dto.ProposalDraftDto.DraftDayDto;
+import com.dearhyunji.planner.proposal.dto.ProposalDraftDto.DraftItemDto;
+import com.dearhyunji.planner.proposal.service.port.ProposalBasePrice;
+import com.dearhyunji.planner.proposal.service.port.ProposalUnlockTarget;
+import com.dearhyunji.planner.proposal.service.port.SlotPlace;
+import com.dearhyunji.support.GuestFixture;
+
+@ActiveProfiles("test")
+@SpringBootTest
+class ProposalServiceIntegrationTest {
+
+    @Autowired
+    ProposalCommandService commandService;
+
+    @Autowired
+    ProposalQueryService queryService;
+
+    @Autowired
+    TripRequestCommandService tripRequestCommandService;
+
+    @Autowired
+    PlaceLibraryCommandService placeLibraryCommandService;
+
+    @Autowired
+    PlannerProfileService plannerProfileService;
+
+    @Autowired
+    PlaceTokenCodec placeTokenCodec;
+
+    @Autowired
+    AccountLinkService accountLinkService;
+
+    @Autowired
+    GuestFixture guestFixture;
+
+    @Autowired
+    JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    ProposalUnlockPortService unlockPorts;
+
+    @Autowired
+    org.springframework.transaction.support.TransactionTemplate transactionTemplate;
+
+    List<Long> zoneIds;
+    LocalDate base;
+
+    @BeforeEach
+    void setUp() {
+        zoneIds = jdbcTemplate.queryForList(
+                "select id from regions where type = 'TRAVEL_ZONE' and active = true order by id limit 2", Long.class);
+        base = LocalDate.now(TimeConfig.BUSINESS_ZONE).plusDays(30);
+    }
+
+    @Test
+    void 새_제안서는_내_권역_기간만큼_빈_Day를_돌려주고_저장하지_않는다() {
+        long plannerId = planner();
+        long requestId = request();
+
+        ProposalDraftDto draft = commandService.getDraft(plannerId, requestId);
+
+        assertThat(draft.id()).isNull();
+        assertThat(draft.locked()).isFalse();
+        assertThat(draft.days()).extracting(DraftDayDto::date)
+                .containsExactly(base.toString(), base.plusDays(1).toString(), base.plusDays(2).toString());
+        assertThat(count("select count(*) from proposals where planner_id = ?", plannerId)).isZero();
+    }
+
+    @Test
+    void 임시저장은_장소를_서버가_채우고_KAKAO_DIRECT는_토큰_없이_다시_저장해도_snapshot을_유지한다() {
+        long plannerId = planner();
+        long requestId = request();
+        long libraryPlaceId = libraryPlace(plannerId, "library-cafe", Set.of(ClosedDay.MONDAY), true);
+        String token = placeTokenCodec.issue(kakaoPlace("direct-1"));
+
+        ProposalDraftDto saved = commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
+                List.of(library("a", libraryPlaceId, false, 0)),
+                List.of(direct("b", token, null, true, List.of("SUNDAY"))),
+                List.of()));
+
+        assertThat(saved.id()).isNotNull();
+        DraftItemDto libraryItem = saved.days().get(0).items().getFirst();
+        assertThat(libraryItem.name()).isEqualTo("장소함 카페");
+        assertThat(libraryItem.category()).isEqualTo("카페");
+        assertThat(libraryItem.closedDays()).containsExactly("MONDAY");
+        assertThat(libraryItem.operatingInfoConfirmed()).isTrue();
+        DraftItemDto directItem = saved.days().get(1).items().getFirst();
+        assertThat(directItem.kakaoId()).isEqualTo("direct-1");
+        assertThat(directItem.placeToken()).isNull();
+
+        ProposalDraftDto again = commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
+                List.of(library("a", libraryPlaceId, false, 0)),
+                List.of(direct("b", null, "direct-1", true, List.of("SUNDAY"))),
+                List.of()));
+        assertThat(again.id()).isEqualTo(saved.id());
+        assertThat(again.days().get(1).items().getFirst().name()).isEqualTo("카카오 식당");
+
+        assertThat(commandService.getDraft(plannerId, requestId).days().get(1).items()).hasSize(1);
+        assertThat(queryService.myProposals(plannerId)).isEmpty();
+    }
+
+    @Test
+    void KAKAO_DIRECT는_토큰도_이전_snapshot도_없으면_MAP_PLACE_REQUIRED() {
+        long plannerId = planner();
+        long requestId = request();
+
+        expectCode(() -> commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
+                List.of(direct("x", null, "unknown", false, List.of())), List.of(), List.of())),
+                "MAP_PLACE_REQUIRED");
+        expectCode(() -> commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
+                List.of(direct("x", placeTokenCodec.issue(kakaoPlace("d")), null, false, List.of("MONDAY"))),
+                List.of(), List.of())),
+                "INVALID_CLOSED_DAYS");
+    }
+
+    @Test
+    void 남의_장소함_장소나_바뀐_일정은_저장되지_않는다() {
+        long plannerId = planner();
+        long otherPlannerId = planner();
+        long requestId = request();
+        long othersPlace = libraryPlace(otherPlannerId, "others", Set.of(), false);
+
+        expectCode(() -> commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
+                List.of(library("a", othersPlace, false, 0)), List.of(), List.of())),
+                "LIBRARY_PLACE_NOT_FOUND");
+        ProposalDraftDto twoDays = new ProposalDraftDto(null, String.valueOf(requestId), List.of(
+                new DraftDayDto(1, base.toString(), List.of()),
+                new DraftDayDto(2, base.plusDays(1).toString(), List.of())), 0, false);
+        expectCode(() -> commandService.saveDraft(plannerId, requestId, twoDays), "INVALID_PROPOSAL_DRAFT");
+    }
+
+    @Test
+    void 제출은_빈_Day나_전체_가격_초과를_422로_막고_통과하면_칸을_snapshot으로_저장한다() {
+        long plannerId = planner();
+        long requestId = request();
+        long placeId = libraryPlace(plannerId, "submit-place", Set.of(), true);
+
+        expectCode(() -> commandService.submit(plannerId, draft(requestId, 0,
+                List.of(library("a", placeId, false, 0)), List.of(), List.of())), "VALIDATION_FAILED");
+        expectCode(() -> commandService.submit(plannerId, draft(requestId, 6,
+                List.of(library("a", placeId, true, 5)), List.of(library("b", placeId, false, 0)),
+                List.of(library("c", placeId, false, 0)))), "VALIDATION_FAILED");
+        expectCode(() -> commandService.submit(plannerId, fullDraft(requestId, placeId, 11)),
+                "INVALID_PROPOSAL_DRAFT");
+
+        long proposalId = commandService.submit(plannerId, fullDraft(requestId, placeId, 5));
+
+        assertThat(status(proposalId)).isEqualTo("SUBMITTED");
+        assertThat(count("select count(*) from proposal_slots where proposal_id = ?", proposalId)).isEqualTo(3);
+        assertThat(count("select count(*) from proposal_slots where proposal_id = ? and blind = true and price = 5",
+                proposalId)).isOne();
+        List<MyProposalRowResponse> rows = queryService.myProposals(plannerId);
+        assertThat(rows).singleElement().satisfies(row -> {
+            assertThat(row.proposalId()).isEqualTo(String.valueOf(proposalId));
+            assertThat(row.editState()).isEqualTo("EDITABLE");
+            assertThat(row.requestStatus()).isEqualTo("모집 중");
+            assertThat(row.people()).isEqualTo("여성 2명 · 남성 1명");
+        });
+
+        // 다시 임시저장해도 제출본(칸 행)은 그대로, 다시 제출하면 같은 제안서의 칸을 바꾼다.
+        commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
+                List.of(library("a", placeId, false, 0)), List.of(), List.of()));
+        assertThat(count("select count(*) from proposal_slots where proposal_id = ?", proposalId)).isEqualTo(3);
+        long resubmitted = commandService.submit(plannerId, fullDraft(requestId, placeId, 0));
+        assertThat(resubmitted).isEqualTo(proposalId);
+        assertThat(count("select count(*) from proposal_slots where proposal_id = ? and blind = true", proposalId))
+                .isZero();
+    }
+
+    @Test
+    void 열람된_제안서는_임시저장도_제출도_PROPOSAL_LOCKED() {
+        long plannerId = planner();
+        long requestId = request();
+        long placeId = libraryPlace(plannerId, "locked-place", Set.of(), true);
+        long proposalId = commandService.submit(plannerId, fullDraft(requestId, placeId, 0));
+        jdbcTemplate.update("update proposals set status = 'LOCKED' where id = ?", proposalId);
+
+        expectCode(() -> commandService.saveDraft(plannerId, requestId, fullDraft(requestId, placeId, 0)),
+                "PROPOSAL_LOCKED");
+        expectCode(() -> commandService.submit(plannerId, fullDraft(requestId, placeId, 0)), "PROPOSAL_LOCKED");
+        assertThat(commandService.getDraft(plannerId, requestId).locked()).isTrue();
+        assertThat(queryService.myProposals(plannerId)).singleElement()
+                .satisfies(row -> assertThat(row.editState()).isEqualTo("LOCKED_UNLOCKED"));
+    }
+
+    @Test
+    void 마감된_의뢰서와_내_의뢰서에는_제안할_수_없다() {
+        long plannerId = planner();
+        long closedRequestId = request();
+        jdbcTemplate.update("update trip_requests set status = 'CLOSED' where id = ?", closedRequestId);
+        expectCode(() -> commandService.getDraft(plannerId, closedRequestId), "REQUEST_CLOSED");
+
+        String providerId = "proposal-self-" + UUID.randomUUID();
+        long accountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, providerId);
+        guestFixture.guestProfile(providerId);
+        long selfPlannerId = plannerProfileService.onboard(accountId, zoneIds.get(0)).plannerId();
+        long ownRequestId = tripRequestCommandService.create(accountId, input());
+        expectCode(() -> commandService.getDraft(selfPlannerId, ownRequestId), "SELF_PROPOSAL");
+    }
+
+    @Test
+    void 의뢰서_수정은_임시저장_제안서를_지우고_제출된_제안이_있으면_REQUEST_LOCKED() {
+        long plannerId = planner();
+        String guestProvider = "proposal-guest-" + UUID.randomUUID();
+        long guestAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, guestProvider);
+        guestFixture.guestProfile(guestProvider);
+        long requestId = tripRequestCommandService.create(guestAccountId, input());
+        long placeId = libraryPlace(plannerId, "revise-place", Set.of(), true);
+
+        commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
+                List.of(library("a", placeId, false, 0)), List.of(), List.of()));
+        tripRequestCommandService.revise(guestAccountId, requestId, input());
+        assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isZero();
+
+        commandService.submit(plannerId, fullDraft(requestId, placeId, 0));
+        expectCode(() -> tripRequestCommandService.revise(guestAccountId, requestId, input()), "REQUEST_LOCKED");
+        expectCode(() -> tripRequestCommandService.delete(guestAccountId, requestId), "REQUEST_LOCKED");
+    }
+
+    @Test
+    void 같은_플래너가_동시에_처음_제출해도_제안서는_하나다() throws Exception {
+        long plannerId = planner();
+        long requestId = request();
+        long placeId = libraryPlace(plannerId, "concurrent-submit", Set.of(), true);
+
+        List<Object> results = concurrently(
+                () -> commandService.submit(plannerId, fullDraft(requestId, placeId, 0)),
+                () -> commandService.submit(plannerId, fullDraft(requestId, placeId, 0)));
+
+        // 의뢰서 행 잠금으로 순서대로 처리돼, 늦은 쪽은 먼저 만든 제안서를 다시 제출한다.
+        assertThat(results).allSatisfy(result -> assertThat(result).isInstanceOf(Long.class));
+        assertThat(results.get(0)).isEqualTo(results.get(1));
+        assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isOne();
+        assertThat(count("select count(*) from proposal_slots where proposal_id = ?", (Long) results.get(0)))
+                .isEqualTo(3);
+    }
+
+    @Test
+    void 첫_제출과_의뢰서_수정이_동시에_와도_한쪽만_반영되고_FK_오류가_없다() throws Exception {
+        long plannerId = planner();
+        String guestProvider = "proposal-race-" + UUID.randomUUID();
+        long guestAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, guestProvider);
+        guestFixture.guestProfile(guestProvider);
+        long requestId = tripRequestCommandService.create(guestAccountId, input());
+        long placeId = libraryPlace(plannerId, "race-place", Set.of(), true);
+        commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
+                List.of(library("a", placeId, false, 0)), List.of(), List.of()));
+
+        List<Object> results = concurrently(
+                () -> commandService.submit(plannerId, fullDraft(requestId, placeId, 0)),
+                () -> {
+                    tripRequestCommandService.revise(guestAccountId, requestId, input());
+                    return "revised";
+                });
+
+        Object submit = results.get(0);
+        Object revise = results.get(1);
+        if (submit instanceof Long) {
+            // 제출이 먼저: 의뢰서는 제안을 받아 잠긴다.
+            assertThat(revise).isEqualTo("REQUEST_LOCKED");
+            assertThat(count("select count(*) from proposals where trip_request_id = ? and status = 'SUBMITTED'",
+                    requestId)).isOne();
+        } else {
+            // 수정이 먼저: 임시저장은 지워지고, 제출은 바뀐 권역 줄 때문에 404로 끝난다(새로고침 후 다시 작성).
+            assertThat(revise).isEqualTo("revised");
+            assertThat(submit).isIn("NOT_FOUND", "INVALID_PROPOSAL_DRAFT");
+            assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isZero();
+        }
+    }
+
+    @Test
+    void 열람용_가격과_칸_장소는_제출본에서_읽고_임시저장이나_남의_칸은_404() {
+        long plannerId = planner();
+        long requestId = request();
+        long placeId = libraryPlace(plannerId, "price-place", Set.of(), true);
+        long proposalId = commandService.submit(plannerId, fullDraft(requestId, placeId, 5));
+        List<Long> slotIds = jdbcTemplate.queryForList(
+                "select id from proposal_slots where proposal_id = ? order by day_no, sort_order", Long.class,
+                proposalId);
+
+        assertThat(unlockPorts.getProposalBasePrice(proposalId, null))
+                .isEqualTo(new ProposalBasePrice(proposalId, 5, null, null, null));
+        assertThat(unlockPorts.getProposalBasePrice(proposalId, slotIds.get(0)))
+                .isEqualTo(new ProposalBasePrice(proposalId, 5, slotIds.get(0), 5, true));
+        assertThat(unlockPorts.getProposalBasePrice(proposalId, slotIds.get(1)).slotBlind()).isFalse();
+
+        List<SlotPlace> places = unlockPorts.getSlotPlaces(List.of(slotIds.get(2), slotIds.get(0), slotIds.get(2)));
+        assertThat(places).extracting(SlotPlace::slotId).containsExactly(slotIds.get(2), slotIds.get(0), slotIds.get(2));
+        assertThat(places.getFirst().requestId()).isEqualTo(requestId);
+        assertThat(places.getFirst().name()).isEqualTo("장소함 카페");
+        assertThat(places.getFirst().note()).isEqualTo("추천 문구");
+
+        long otherPlanner = planner();
+        long otherPlace = libraryPlace(otherPlanner, "other-price", Set.of(), true);
+        long otherProposal = commandService.submit(otherPlanner, fullDraft(requestId, otherPlace, 0));
+        long draftOnlyRequest = request();
+        commandService.saveDraft(plannerId, draftOnlyRequest, draft(draftOnlyRequest, 0,
+                List.of(library("a", placeId, false, 0)), List.of(), List.of()));
+        long draftProposalId = count("select id from proposals where trip_request_id = ?", draftOnlyRequest);
+
+        expectCode(() -> unlockPorts.getProposalBasePrice(otherProposal, slotIds.get(0)), "NOT_FOUND");
+        expectCode(() -> unlockPorts.getProposalBasePrice(draftProposalId, null), "NOT_FOUND");
+        expectCode(() -> unlockPorts.getSlotPlaces(List.of(slotIds.get(0), 999_999_999L)), "NOT_FOUND");
+    }
+
+    @Test
+    void 첫_열람은_제안서를_LOCKED로_바꾸고_이후_수정을_막으며_롤백되면_취소된다() {
+        long plannerId = planner();
+        long requestId = request();
+        long placeId = libraryPlace(plannerId, "unlock-place", Set.of(), true);
+        long proposalId = commandService.submit(plannerId, fullDraft(requestId, placeId, 3));
+
+        assertThatThrownBy(() -> unlockPorts.lockForUnlock(proposalId))
+                .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+
+        // 열람이 실패해 롤백되면 LOCKED 전환도 취소된다.
+        assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status -> {
+            unlockPorts.lockForUnlock(proposalId);
+            throw new IllegalStateException("잔액 부족");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(status(proposalId)).isEqualTo("SUBMITTED");
+
+        ProposalUnlockTarget first = transactionTemplate.execute(status -> unlockPorts.lockForUnlock(proposalId));
+        ProposalUnlockTarget second = transactionTemplate.execute(status -> unlockPorts.lockForUnlock(proposalId));
+        assertThat(first.firstUnlock()).isTrue();
+        assertThat(first.plannerId()).isEqualTo(plannerId);
+        assertThat(first.fullPriceOriginal()).isEqualTo(3);
+        assertThat(second.firstUnlock()).isFalse();
+        assertThat(status(proposalId)).isEqualTo("LOCKED");
+        assertThat(unlockPorts.getProposalBasePrice(proposalId, null).fullPriceOriginal()).isEqualTo(3);
+        expectCode(() -> commandService.submit(plannerId, fullDraft(requestId, placeId, 0)), "PROPOSAL_LOCKED");
+    }
+
+    @Test
+    void 열람과_다시_제출이_동시에_와도_열람된_칸은_바뀌지_않는다() throws Exception {
+        long plannerId = planner();
+        long requestId = request();
+        long placeId = libraryPlace(plannerId, "unlock-race", Set.of(), true);
+        long proposalId = commandService.submit(plannerId, fullDraft(requestId, placeId, 3));
+
+        List<Object> results = concurrently(
+                () -> transactionTemplate.execute(status -> unlockPorts.lockForUnlock(proposalId).firstUnlock()),
+                () -> commandService.submit(plannerId, fullDraft(requestId, placeId, 0)));
+
+        assertThat(results.get(0)).isEqualTo(true);
+        assertThat(status(proposalId)).isEqualTo("LOCKED");
+        if (results.get(1) instanceof Long) {
+            // 다시 제출이 먼저 끝났으면 열람은 바뀐 제출본(가린 칸 없음)을 잠갔다.
+            assertThat(count("select count(*) from proposal_slots where proposal_id = ? and blind = true",
+                    proposalId)).isZero();
+        } else {
+            assertThat(results.get(1)).isEqualTo("PROPOSAL_LOCKED");
+            assertThat(count("select count(*) from proposal_slots where proposal_id = ? and blind = true",
+                    proposalId)).isOne();
+        }
+    }
+
+    // --- fixtures ---
+
+    /** 두 작업을 동시에 시작해 결과 값 또는 ApiException code를 돌려준다. 그 밖의 예외는 테스트 실패다. */
+    static List<Object> concurrently(java.util.concurrent.Callable<?> first, java.util.concurrent.Callable<?> second)
+            throws Exception {
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        try {
+            List<java.util.concurrent.Future<Object>> futures = new ArrayList<>();
+            for (java.util.concurrent.Callable<?> task : List.of(first, second)) {
+                futures.add(executor.submit(() -> {
+                    start.await();
+                    try {
+                        return task.call();
+                    } catch (ApiException exception) {
+                        return exception.errorCode().code();
+                    }
+                }));
+            }
+            start.countDown();
+            List<Object> results = new ArrayList<>();
+            for (java.util.concurrent.Future<Object> future : futures) {
+                results.add(future.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            }
+            return results;
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    long planner() {
+        long accountId = accountLinkService.findOrCreateAccount(
+                AuthProvider.GOOGLE, "proposal-planner-" + UUID.randomUUID());
+        return plannerProfileService.onboard(accountId, zoneIds.get(0)).plannerId();
+    }
+
+    long request() {
+        String providerId = "proposal-guest-" + UUID.randomUUID();
+        long accountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, providerId);
+        guestFixture.guestProfile(providerId);
+        return tripRequestCommandService.create(accountId, input());
+    }
+
+    TripRequestInput input() {
+        return new TripRequestInput(
+                List.of(new TripRegionInput(String.valueOf(zoneIds.get(0)), base, base.plusDays(2)),
+                        new TripRegionInput(String.valueOf(zoneIds.get(1)), base.plusDays(2), base.plusDays(4))),
+                2, 1, List.of("힐링", "먹거리"), 150000, List.of("렌터카"), "조용한 곳", List.of(), null);
+    }
+
+    long libraryPlace(long plannerId, String kakaoPlaceId, Set<ClosedDay> closedDays, boolean confirmed) {
+        return placeLibraryCommandService.register(plannerId, new PlaceRegistrationCommand(
+                kakaoPlaceId.substring(0, Math.min(kakaoPlaceId.length(), 12)) + "-" + UUID.randomUUID(), "장소함 카페", PlaceCategory.CAFE, "음식점 > 카페",
+                "033-123-4567", "강원특별자치도 강릉시 창해로 1", null,
+                new BigDecimal("128.12345678"), new BigDecimal("37.12345678"),
+                "https://place.map.kakao.com/123", "내부 메모", closedDays, confirmed)).id();
+    }
+
+    static KakaoPlaceSnapshot kakaoPlace(String kakaoPlaceId) {
+        return new KakaoPlaceSnapshot(kakaoPlaceId, "카카오 식당", PlaceCategory.RESTAURANT, "음식점 > 한식",
+                null, "강원특별자치도 강릉시 경강로 1", "강원특별자치도 강릉시 경강로 1",
+                new BigDecimal("128.90000000"), new BigDecimal("37.75000000"), "https://place.map.kakao.com/9");
+    }
+
+    ProposalDraftDto fullDraft(long requestId, long placeId, int blindPrice) {
+        return draft(requestId, blindPrice,
+                List.of(library("a", placeId, blindPrice > 0, blindPrice)),
+                List.of(library("b", placeId, false, 0)),
+                List.of(library("c", placeId, false, 0)));
+    }
+
+    ProposalDraftDto draft(long requestId, int fullPrice, List<DraftItemDto> day1, List<DraftItemDto> day2,
+            List<DraftItemDto> day3) {
+        List<List<DraftItemDto>> items = List.of(day1, day2, day3);
+        List<DraftDayDto> days = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            days.add(new DraftDayDto(i + 1, base.plusDays(i).toString(), items.get(i)));
+        }
+        return new ProposalDraftDto(null, String.valueOf(requestId), days, fullPrice, null);
+    }
+
+    static DraftItemDto library(String id, long placeId, boolean blind, int price) {
+        return new DraftItemDto(id, "LIBRARY", String.valueOf(placeId), null, null, null, null, "10:00", "점심",
+                "추천 문구", blind, false, price, blind ? "바다 보이는 곳" : "", "", List.of(), null);
+    }
+
+    static DraftItemDto direct(String id, String token, String kakaoId, boolean confirmed, List<String> closedDays) {
+        return new DraftItemDto(id, "KAKAO_DIRECT", null, token, kakaoId, null, null, "18:30", null,
+                "", false, false, 0, "", "", closedDays, confirmed);
+    }
+
+    long count(String sql, Object... args) {
+        return jdbcTemplate.queryForObject(sql, Long.class, args);
+    }
+
+    String status(long proposalId) {
+        return jdbcTemplate.queryForObject("select status from proposals where id = ?", String.class, proposalId);
+    }
+
+    static void expectCode(Runnable call, String code) {
+        assertThatThrownBy(call::run)
+                .isInstanceOf(ApiException.class)
+                .satisfies(exception -> assertThat(((ApiException) exception).errorCode().code()).isEqualTo(code));
+    }
+}

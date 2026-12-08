@@ -1,0 +1,192 @@
+package com.dearhyunji.planner.proposal.controller;
+
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+import com.dearhyunji.auth.domain.AuthProvider;
+import com.dearhyunji.auth.security.LoginUser;
+import com.dearhyunji.auth.service.AccountLinkService;
+import com.dearhyunji.common.time.TimeConfig;
+import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
+import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
+import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
+import com.dearhyunji.planner.library.domain.PlaceCategory;
+import com.dearhyunji.planner.library.service.PlaceLibraryCommandService;
+import com.dearhyunji.planner.library.service.PlaceRegistrationCommand;
+import com.dearhyunji.planner.profile.service.PlannerProfileService;
+import com.dearhyunji.support.GuestFixture;
+
+@ActiveProfiles("test")
+@SpringBootTest
+@AutoConfigureMockMvc
+class PlannerProposalControllerIntegrationTest {
+
+    private static final String PATH = "/api/planner/me/proposals";
+
+    @Autowired
+    MockMvc mockMvc;
+
+    @Autowired
+    AccountLinkService accountLinkService;
+
+    @Autowired
+    PlannerProfileService plannerProfileService;
+
+    @Autowired
+    PlaceLibraryCommandService placeLibraryCommandService;
+
+    @Autowired
+    TripRequestCommandService tripRequestCommandService;
+
+    @Autowired
+    GuestFixture guestFixture;
+
+    @Autowired
+    JdbcTemplate jdbcTemplate;
+
+    long zoneId;
+    LocalDate base;
+
+    @BeforeEach
+    void setUp() {
+        zoneId = guestFixture.travelZoneId();
+        base = LocalDate.now(TimeConfig.BUSINESS_ZONE).plusDays(30);
+    }
+
+    @Test
+    void 작업본을_조회_저장_제출하고_내_목록에서_본다() throws Exception {
+        long accountId = plannerAccount();
+        long placeId = libraryPlace(accountId);
+        long requestId = request();
+
+        mockMvc.perform(get(PATH + "/draft").param("requestId", String.valueOf(requestId)).with(login(accountId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").doesNotExist())
+                .andExpect(jsonPath("$.requestId").value(String.valueOf(requestId)))
+                .andExpect(jsonPath("$.days.length()").value(2))
+                .andExpect(jsonPath("$.days[0].date").value(base.toString()))
+                .andExpect(jsonPath("$.locked").value(false));
+
+        mockMvc.perform(put(PATH + "/draft").param("requestId", String.valueOf(requestId))
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(requestId, placeId, true)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").isString())
+                .andExpect(jsonPath("$.days[0].items[0].name").value("컨트롤러 카페"))
+                .andExpect(jsonPath("$.days[0].items[0].category").value("카페"))
+                .andExpect(jsonPath("$.days[0].items[0].placeId").value(String.valueOf(placeId)));
+
+        mockMvc.perform(post(PATH).with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(requestId, placeId, true)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.proposalId").isString());
+
+        mockMvc.perform(get(PATH).with(login(accountId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].requestId").value(String.valueOf(requestId)))
+                .andExpect(jsonPath("$[0].editState").value("EDITABLE"))
+                .andExpect(jsonPath("$[0].unlockCount").value(0));
+    }
+
+    @Test
+    void 제출_규칙_위반은_422와_첫_번째_문제를_돌려준다() throws Exception {
+        long accountId = plannerAccount();
+        long placeId = libraryPlace(accountId);
+        long requestId = request();
+
+        mockMvc.perform(post(PATH).with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(requestId, placeId, false)))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.message").value("Day 2이 비어 있어요. 모든 날을 채워야 제출돼요."));
+    }
+
+    @Test
+    void 주소와_본문의_의뢰서가_다르거나_CSRF가_없으면_거절한다() throws Exception {
+        long accountId = plannerAccount();
+        long placeId = libraryPlace(accountId);
+        long requestId = request();
+
+        mockMvc.perform(put(PATH + "/draft").param("requestId", String.valueOf(requestId + 1))
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(requestId, placeId, true)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PROPOSAL_DRAFT"));
+        mockMvc.perform(post(PATH).with(login(accountId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(requestId, placeId, true)))
+                .andExpect(status().isForbidden());
+    }
+
+    private String body(long requestId, long placeId, boolean fillSecondDay) {
+        String item = """
+                {"id":"%s","source":"LIBRARY","placeId":"%d","time":"12:00","meal":"점심","memo":"추천",
+                 "blind":false,"ownerRecommended":false,"price":0,"hint":"","response":"","closedDays":[]}
+                """;
+        String day2Items = fillSecondDay ? item.formatted("b", placeId) : "";
+        return """
+                {"id":null,"requestId":"%d","fullPrice":0,"locked":false,"days":[
+                  {"day":1,"date":"%s","items":[%s]},
+                  {"day":2,"date":"%s","items":[%s]}
+                ]}
+                """.formatted(requestId, base, item.formatted("a", placeId), base.plusDays(1), day2Items);
+    }
+
+    private long plannerAccount() {
+        long accountId = accountLinkService.findOrCreateAccount(
+                AuthProvider.GOOGLE, "proposal-api-" + UUID.randomUUID());
+        plannerProfileService.onboard(accountId, zoneId);
+        return accountId;
+    }
+
+    private long libraryPlace(long accountId) {
+        long plannerId = jdbcTemplate.queryForObject(
+                "select id from planner_profiles where account_id = ?", Long.class, accountId);
+        return placeLibraryCommandService.register(plannerId, new PlaceRegistrationCommand(
+                "api-" + UUID.randomUUID(), "컨트롤러 카페", PlaceCategory.CAFE, "음식점 > 카페", null,
+                "강원특별자치도 강릉시 창해로 1", null, new BigDecimal("128.12345678"), new BigDecimal("37.12345678"),
+                "https://place.map.kakao.com/123", "", Set.of(), true)).id();
+    }
+
+    private long request() {
+        String providerId = "proposal-api-guest-" + UUID.randomUUID();
+        long accountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, providerId);
+        guestFixture.guestProfile(providerId);
+        return tripRequestCommandService.create(accountId, new TripRequestInput(
+                List.of(new TripRegionInput(String.valueOf(zoneId), base, base.plusDays(1))),
+                1, 1, List.of("힐링"), 100000, List.of(), "", List.of(), null));
+    }
+
+    private static RequestPostProcessor login(long accountId) {
+        LoginUser loginUser = new LoginUser(accountId, AuthProvider.GOOGLE);
+        return authentication(new UsernamePasswordAuthenticationToken(
+                loginUser, null, loginUser.getAuthorities()));
+    }
+}

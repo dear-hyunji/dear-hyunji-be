@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.common.exception.CommonErrorCode;
 import com.dearhyunji.common.idempotency.IdempotencyErrorCode;
 import com.dearhyunji.common.idempotency.IdempotencyKey;
 import com.dearhyunji.common.security.SecurityErrorCode;
@@ -25,9 +26,8 @@ import com.dearhyunji.guest.proposal.domain.UnlockErrorCode;
 import com.dearhyunji.guest.proposal.domain.UnlockScope;
 import com.dearhyunji.guest.proposal.dto.UnlockResultResponse;
 import com.dearhyunji.guest.proposal.repository.UnlockRepository;
-import com.dearhyunji.guest.proposal.service.port.ProposalUnlockPort;
+import com.dearhyunji.guest.proposal.service.port.ProposalBlindSlotReader;
 import com.dearhyunji.guest.proposal.service.port.UnlockReader;
-import com.dearhyunji.guest.proposal.service.port.UnlockTarget;
 import com.dearhyunji.guest.proposal.service.port.UnlockedSlots;
 import com.dearhyunji.guest.triprequest.domain.TripRequest;
 import com.dearhyunji.guest.triprequest.domain.TripRequestStatus;
@@ -35,7 +35,11 @@ import com.dearhyunji.guest.triprequest.repository.TripRequestRepository;
 import com.dearhyunji.guest.wallet.domain.LedgerKind;
 import com.dearhyunji.guest.wallet.service.SpendResult;
 import com.dearhyunji.guest.wallet.service.WalletLedgerService;
+import com.dearhyunji.planner.proposal.service.port.ProposalUnlockLocker;
+import com.dearhyunji.planner.proposal.service.port.ProposalUnlockTarget;
 import com.dearhyunji.planner.subscription.service.port.PlanSnapshot;
+import com.dearhyunji.planner.proposal.service.port.ProposalUnlockLocker;
+import com.dearhyunji.planner.proposal.service.port.ProposalUnlockTarget;
 import com.dearhyunji.planner.subscription.service.port.SubscriptionSnapshotReader;
 
 @Service
@@ -45,7 +49,8 @@ public class UnlockService implements UnlockReader {
     private final GuestProfileReader guestProfileReader;
     private final TripRequestRepository tripRequestRepository;
     private final WalletLedgerService walletLedgerService;
-    private final ProposalUnlockPort proposalPort;
+    private final ProposalUnlockLocker proposalLocker;
+    private final ProposalBlindSlotReader blindSlotReader;
     private final SubscriptionSnapshotReader subscriptionReader;
     private final TransactionTemplate readTransaction;
     private final TransactionTemplate writeTransaction;
@@ -55,7 +60,8 @@ public class UnlockService implements UnlockReader {
             GuestProfileReader guestProfileReader,
             TripRequestRepository tripRequestRepository,
             WalletLedgerService walletLedgerService,
-            ProposalUnlockPort proposalPort,
+            ProposalUnlockLocker proposalLocker,
+            ProposalBlindSlotReader blindSlotReader,
             SubscriptionSnapshotReader subscriptionReader,
             PlatformTransactionManager transactionManager,
             Clock clock) {
@@ -63,7 +69,8 @@ public class UnlockService implements UnlockReader {
         this.guestProfileReader = guestProfileReader;
         this.tripRequestRepository = tripRequestRepository;
         this.walletLedgerService = walletLedgerService;
-        this.proposalPort = proposalPort;
+        this.proposalLocker = proposalLocker;
+        this.blindSlotReader = blindSlotReader;
         this.subscriptionReader = subscriptionReader;
         this.readTransaction = new TransactionTemplate(transactionManager);
         this.readTransaction.setReadOnly(true);
@@ -108,7 +115,7 @@ public class UnlockService implements UnlockReader {
             throw new ApiException(UnlockErrorCode.ALREADY_UNLOCKED);
         }
 
-        UnlockTarget target = proposalPort.lockForUnlock(proposalId);
+        ProposalUnlockTarget target = proposalLocker.lockForUnlock(proposalId);
         requireUnlockable(guestProfileId, target.tripRequestId());
 
         long slotPaid = unlockRepository.sumPrice(guestProfileId, proposalId, UnlockScope.SLOT);
@@ -124,12 +131,12 @@ public class UnlockService implements UnlockReader {
                     unlock.getId());
             unlock.recordSpend(spent.ledgerEntryId(), spent.balanceAfter().total());
         }
-        return result(unlock, target.blindSlotIds());
+        return result(unlock, blindSlotReader.getBlindSlotIds(proposalId));
     }
 
     private void requireUnlockable(long guestProfileId, long tripRequestId) {
         TripRequest request = tripRequestRepository.findById(tripRequestId)
-                .orElseThrow(() -> new ApiException(UnlockErrorCode.PROPOSAL_NOT_FOUND));
+                .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
         if (!request.isOwnedBy(guestProfileId)) {
             throw new ApiException(SecurityErrorCode.FORBIDDEN);
         }
@@ -145,10 +152,7 @@ public class UnlockService implements UnlockReader {
         if (!unlock.matchesRequest(requestHash)) {
             throw new ApiException(IdempotencyErrorCode.IDEMPOTENCY_KEY_REUSED);
         }
-        List<Long> slotIds = proposalPort.findUnlockTarget(unlock.getProposalId())
-                .map(UnlockTarget::blindSlotIds)
-                .orElse(List.of());
-        return result(unlock, slotIds);
+        return result(unlock, blindSlotReader.getBlindSlotIds(unlock.getProposalId()));
     }
 
     private static UnlockResultResponse result(Unlock unlock, List<Long> slotIds) {

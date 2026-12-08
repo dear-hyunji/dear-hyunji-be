@@ -47,7 +47,7 @@ class UnlockControllerTest {
                         .header("Idempotency-Key", "k2")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"scope\":\"ALL\"}"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("PROPOSAL_NOT_FOUND"));
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
         mockMvc.perform(withCsrf(post("/api/proposals/1/unlocks"))
                         .header("Idempotency-Key", "k3")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"scope\":\"ALL\"}"))

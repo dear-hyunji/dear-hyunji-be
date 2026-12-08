@@ -18,6 +18,10 @@ CREATE TABLE unlocks
     created_at       DATETIME(6)  NOT NULL,
     CONSTRAINT pk_unlocks PRIMARY KEY (id),
     CONSTRAINT fk_unlocks_guest_profile FOREIGN KEY (guest_profile_id) REFERENCES guest_profiles (id),
+    CONSTRAINT fk_unlocks_proposal FOREIGN KEY (proposal_id) REFERENCES proposals (id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT fk_unlocks_proposal_slot FOREIGN KEY (proposal_slot_id) REFERENCES proposal_slots (id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
     CONSTRAINT fk_unlocks_planner FOREIGN KEY (planner_id) REFERENCES planner_profiles (id),
     CONSTRAINT fk_unlocks_trip_request FOREIGN KEY (trip_request_id) REFERENCES trip_requests (id),
     CONSTRAINT fk_unlocks_ledger_entry FOREIGN KEY (ledger_entry_id) REFERENCES wallet_ledger_entries (id),

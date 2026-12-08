@@ -47,9 +47,9 @@ public class UnlockController {
             @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
             @ApiResponse(responseCode = "402", description = "도장 부족 (INSUFFICIENT_STAMPS)"),
             @ApiResponse(responseCode = "403", description = "내 의뢰서에 온 제안서가 아님 (FORBIDDEN)"),
-            @ApiResponse(responseCode = "404", description = "없는 제안서 (PROPOSAL_NOT_FOUND)"),
+            @ApiResponse(responseCode = "404", description = "없거나 제출되지 않은 제안서 (NOT_FOUND)"),
             @ApiResponse(responseCode = "409", description = "SETUP_REQUIRED, ALREADY_UNLOCKED, "
-                    + "REQUEST_NOT_OPEN_FOR_UNLOCK, IDEMPOTENCY_KEY_REUSED")
+                    + "REQUEST_NOT_OPEN_FOR_UNLOCK, IDEMPOTENCY_KEY_REUSED, 기한 지난 제안서 (INVALID_TRANSITION)")
     })
     @SecurityRequirement(name = "sessionCookie")
     @SecurityRequirement(name = "csrfHeader")
@@ -73,7 +73,7 @@ public class UnlockController {
         try {
             return Long.parseLong(raw.strip());
         } catch (NumberFormatException e) {
-            throw new ApiException(UnlockErrorCode.PROPOSAL_NOT_FOUND);
+            throw new ApiException(CommonErrorCode.NOT_FOUND);
         }
     }
 }

@@ -75,7 +75,6 @@
 | 409 | `IDEMPOTENCY_IN_PROGRESS` | 같은 키 요청이 아직 처리 중. 잠시 후 같은 키로 다시 보내면 결과를 받음 [BE 추가] |
 | 402 | `INSUFFICIENT_STAMPS` | 잔액 부족. message에 모자란 개수 |
 | 409 | `ALREADY_UNLOCKED` | 이미 연 칸 / 이미 전부 엶 |
-| 404 | `PROPOSAL_NOT_FOUND` | 없거나 제출되지 않은 제안서를 열람 [BE 추가] |
 | 400 | `SLOT_UNLOCK_NOT_SUPPORTED` | 칸 하나 열기(`scope=SLOT`)는 F-CRD-05 전까지 미지원 [BE 추가] |
 | 403 | `NOT_UNLOCKED` | 열람 기록 없는 칸의 내용 요청, 열람 안 한 제안서에 후기, 안 연 칸을 내 일정에 담기 |
 | 409 | `REQUEST_NOT_OPEN_FOR_UNLOCK` | 여행 완료 이후 열람 시도 [BE 추가] |
@@ -113,10 +112,11 @@
 | 502 | `KAKAO_PLACE_API_ERROR` | 카카오 장소 API 비정상 응답 |
 | 503 | `KAKAO_PLACE_API_UNAVAILABLE` | 카카오 장소 API 사용 불가 |
 | 504 | `KAKAO_PLACE_API_TIMEOUT` | 카카오 장소 API 응답 시간 초과 |
+| 400 | `INVALID_PROPOSAL_DRAFT` | 제안서 작업본 형식 오류(Day 수·날짜가 의뢰서와 다름, 하루 12곳 초과, 시각 `HH:mm` 아님, 끼니·가격·글자 수 범위 밖, 칸 ID 중복, 주소와 본문의 의뢰서 다름). message는 문제 내용 [BE 추가] |
 | 422 | `VALIDATION_FAILED` | 제출 시 코드 검증에 위반 있음. message는 첫 번째 문제 |
 | 409 | `PROPOSAL_LOCKED` | 열람된 제안서 수정 |
-| 409 | `REQUEST_CLOSED` | 마감됐거나 마감 시각이 지난 의뢰서에 제출 [BE 추가] |
-| 403 | `SELF_PROPOSAL` | 플래너가 같은 계정으로 쓴 자기 의뢰서에 제출 [BE 추가] |
-| 409 | `ALREADY_PROPOSED` | 같은 플래너가 같은 의뢰서 권역 줄에 중복 제안 [BE 추가] |
+| 409 | `REQUEST_CLOSED` | 마감됐거나 마감 시각이 지난 의뢰서에 제안서 작성·임시저장·제출 [BE 추가] |
+| 403 | `SELF_PROPOSAL` | 플래너가 같은 계정으로 쓴 자기 의뢰서에 제안 [BE 추가] |
+| 409 | `ALREADY_PROPOSED` | 같은 플래너가 다른 탭에서 같은 의뢰서 권역 줄에 제안서를 먼저 만듦. 새로고침 후 이어서 작성 [BE 추가] |
 
 `[BE 추가]` 표시는 프론트 목업에는 아직 없는 코드예요. 화면은 모르는 코드가 오면 message만 보여 주므로 지금 그대로도 깨지지 않아요.

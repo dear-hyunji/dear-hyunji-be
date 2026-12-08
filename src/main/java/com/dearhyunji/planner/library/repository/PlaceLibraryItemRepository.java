@@ -1,5 +1,6 @@
 package com.dearhyunji.planner.library.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -33,6 +34,9 @@ public interface PlaceLibraryItemRepository extends JpaRepository<PlaceLibraryIt
             @Param("plannerId") Long plannerId,
             @Param("category") PlaceCategory category,
             @Param("status") LibraryPlaceStatus status);
+
+    @EntityGraph(attributePaths = "closedDays")
+    List<PlaceLibraryItem> findByPlannerIdAndIdInAndArchivedAtIsNull(Long plannerId, Collection<Long> ids);
 
     long countByPlannerIdAndArchivedAtIsNull(Long plannerId);
 }

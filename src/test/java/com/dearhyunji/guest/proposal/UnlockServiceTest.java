@@ -8,7 +8,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -34,10 +33,9 @@ import com.dearhyunji.common.time.TimeConfig;
 import com.dearhyunji.guest.proposal.domain.UnlockErrorCode;
 import com.dearhyunji.guest.proposal.dto.UnlockResultResponse;
 import com.dearhyunji.guest.proposal.service.UnlockService;
-import com.dearhyunji.guest.proposal.service.port.ProposalUnlockPort;
+import com.dearhyunji.common.exception.CommonErrorCode;
+import com.dearhyunji.guest.proposal.service.port.ProposalBlindSlotReader;
 import com.dearhyunji.guest.proposal.service.port.UnlockReader;
-import com.dearhyunji.guest.proposal.service.port.UnlockTarget;
-import com.dearhyunji.guest.proposal.service.port.UnlockTarget.BlindSlot;
 import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
@@ -72,7 +70,7 @@ class UnlockServiceTest {
     JdbcTemplate jdbcTemplate;
 
     @MockitoBean
-    ProposalUnlockPort proposalPort;
+    ProposalBlindSlotReader blindSlotReader;
 
     LocalDate base;
 
@@ -84,14 +82,16 @@ class UnlockServiceTest {
     @Test
     void 전체_열기는_도장을_한_번_차감하고_요금제_수수료를_함께_저장한다() {
         Guest guest = guest("unlock-ok", 50);
-        long proposalId = proposal(guest, 30, List.of(new BlindSlot(11, 20), new BlindSlot(12, 20)));
+        Proposal proposal = proposal(guest, 30, 10);
+        long proposalId = proposal.id();
 
         UnlockResultResponse result = unlockService.unlockAll(guest.accountId, key("k-ok"), proposalId);
 
         assertThat(result.spent()).isEqualTo(30);
         assertThat(result.balanceAfter()).isEqualTo(20);
         assertThat(result.fullPriceNow()).isZero();
-        assertThat(result.unlockedSlotIds()).containsExactly("11", "12");
+        assertThat(result.unlockedSlotIds()).containsExactlyElementsOf(proposal.slotIds().stream().map(String::valueOf).toList());
+        assertThat(proposalStatus(proposalId)).isEqualTo("LOCKED");
         assertThat(walletLedgerService.balance(guest.profileId).total()).isEqualTo(20);
         assertThat(ledgerCount(guest.profileId, LedgerKind.UNLOCK_ALL)).isEqualTo(1);
         assertThat(jdbcTemplate.queryForMap(
@@ -106,7 +106,8 @@ class UnlockServiceTest {
     @Test
     void 같은_키로_다시_보내면_첫_결과를_돌려주고_다른_키면_409() {
         Guest guest = guest("unlock-replay", 50);
-        long proposalId = proposal(guest, 30, List.of(new BlindSlot(21, 20), new BlindSlot(22, 20)));
+        Proposal proposal = proposal(guest, 30, 10);
+        long proposalId = proposal.id();
         UnlockResultResponse first = unlockService.unlockAll(guest.accountId, key("k-replay"), proposalId);
 
         assertThat(unlockService.unlockAll(guest.accountId, key("k-replay"), proposalId)).isEqualTo(first);
@@ -121,18 +122,21 @@ class UnlockServiceTest {
     @Test
     void 도장이_모자라면_402이고_열람_기록도_남지_않는다() {
         Guest guest = guest("unlock-poor", 10);
-        long proposalId = proposal(guest, 30, List.of(new BlindSlot(31, 20), new BlindSlot(32, 20)));
+        Proposal proposal = proposal(guest, 30, 10);
+        long proposalId = proposal.id();
 
         expectError(() -> unlockService.unlockAll(guest.accountId, key("k-poor"), proposalId),
                 WalletErrorCode.INSUFFICIENT_STAMPS);
         assertThat(unlockCount(guest.profileId)).isZero();
+        assertThat(proposalStatus(proposalId)).isEqualTo("SUBMITTED");
         assertThat(walletLedgerService.balance(guest.profileId).total()).isEqualTo(10);
     }
 
     @Test
     void 가격이_0이면_원장에_기록하지_않는다() {
         Guest guest = guest("unlock-free", 0);
-        long proposalId = proposal(guest, 0, List.of(new BlindSlot(41, 0), new BlindSlot(42, 0)));
+        Proposal proposal = proposal(guest, 0, 0);
+        long proposalId = proposal.id();
 
         UnlockResultResponse result = unlockService.unlockAll(guest.accountId, key("k-free"), proposalId);
 
@@ -145,10 +149,12 @@ class UnlockServiceTest {
     void 남의_의뢰서_제안서는_403_여행이_끝났으면_409() {
         Guest owner = guest("unlock-owner", 50);
         Guest other = guest("unlock-other", 50);
-        long proposalId = proposal(owner, 30, List.of(new BlindSlot(51, 20), new BlindSlot(52, 20)));
+        Proposal proposal = proposal(owner, 30, 10);
+        long proposalId = proposal.id();
 
         expectError(() -> unlockService.unlockAll(other.accountId, key("k-other-guest"), proposalId),
                 SecurityErrorCode.FORBIDDEN);
+        assertThat(proposalStatus(proposalId)).isEqualTo("SUBMITTED");
 
         jdbcTemplate.update("update trip_requests set status = 'TRAVELED' where id = ?", owner.tripRequestId);
         expectError(() -> unlockService.unlockAll(owner.accountId, key("k-traveled"), proposalId),
@@ -159,7 +165,8 @@ class UnlockServiceTest {
     @Test
     void 동시에_100번_열어도_차감은_한_번() throws Exception {
         Guest guest = guest("unlock-race", 100);
-        long proposalId = proposal(guest, 30, List.of(new BlindSlot(61, 20), new BlindSlot(62, 20)));
+        Proposal proposal = proposal(guest, 30, 10);
+        long proposalId = proposal.id();
 
         AtomicInteger success = new AtomicInteger();
         AtomicInteger already = new AtomicInteger();
@@ -185,7 +192,8 @@ class UnlockServiceTest {
     @Test
     void 같은_키로_동시에_100번_보내도_차감은_한_번이고_모두_같은_결과() throws Exception {
         Guest guest = guest("unlock-race-key", 100);
-        long proposalId = proposal(guest, 30, List.of(new BlindSlot(71, 20), new BlindSlot(72, 20)));
+        Proposal proposal = proposal(guest, 30, 10);
+        long proposalId = proposal.id();
 
         List<UnlockResultResponse> results = java.util.Collections.synchronizedList(new ArrayList<>());
         runConcurrently(100, i -> results.add(unlockService.unlockAll(guest.accountId, key("k-same"), proposalId)));
@@ -193,6 +201,21 @@ class UnlockServiceTest {
         assertThat(results).hasSize(100).allMatch(result -> result.spent() == 30 && result.balanceAfter() == 70);
         assertThat(walletLedgerService.balance(guest.profileId).total()).isEqualTo(70);
         assertThat(ledgerCount(guest.profileId, LedgerKind.UNLOCK_ALL)).isEqualTo(1);
+    }
+
+    @Test
+    void 없거나_제출_전인_제안서는_404() {
+        Guest guest = guest("unlock-missing", 50);
+        long draftId = proposal(guest, 30, 10).id();
+        jdbcTemplate.update("delete from proposal_slots where proposal_id = ?", draftId);
+        jdbcTemplate.update("update proposals set status = 'DRAFT', submitted_at = null, first_submitted_at = null "
+                + "where id = ?", draftId);
+
+        expectError(() -> unlockService.unlockAll(guest.accountId, key("k-missing"), Long.MAX_VALUE),
+                CommonErrorCode.NOT_FOUND);
+        expectError(() -> unlockService.unlockAll(guest.accountId, key("k-draft"), draftId),
+                CommonErrorCode.NOT_FOUND);
+        assertThat(walletLedgerService.balance(guest.profileId).total()).isEqualTo(50);
     }
 
     interface Work {
@@ -236,15 +259,37 @@ class UnlockServiceTest {
         return new Guest(accountId, profileId, tripRequestId);
     }
 
-    long proposal(Guest guest, long fullPrice, List<BlindSlot> slots) {
-        long proposalId = guest.tripRequestId * 1000;
+    record Proposal(long id, List<Long> slotIds) {
+    }
+
+    Proposal proposal(Guest guest, int fullPrice, int slotPrice) {
         long plannerId = planner("planner-of-" + guest.profileId);
-        UnlockTarget target = new UnlockTarget(proposalId, guest.tripRequestId, plannerId, fullPrice, slots);
-        given(proposalPort.lockForUnlock(proposalId)).willReturn(target);
-        given(proposalPort.findUnlockTarget(proposalId)).willReturn(Optional.of(target));
-        given(proposalPort.lockForUnlock(proposalId + 1)).willReturn(
-                new UnlockTarget(proposalId + 1, guest.tripRequestId, plannerId, fullPrice, slots));
-        return proposalId;
+        long rowId = jdbcTemplate.queryForObject(
+                "select min(id) from trip_request_regions where trip_request_id = ?", Long.class, guest.tripRequestId);
+        LocalDateTime now = LocalDateTime.now(TimeConfig.BUSINESS_ZONE);
+        jdbcTemplate.update("insert into proposals (planner_id, trip_request_id, trip_request_region_id, region_id, "
+                        + "status, full_price, draft_content, first_submitted_at, submitted_at, created_at, updated_at) "
+                        + "values (?, ?, ?, ?, 'SUBMITTED', ?, '{}', ?, ?, ?, ?)",
+                plannerId, guest.tripRequestId, rowId, guestFixture.travelZoneId(), fullPrice, now, now, now, now);
+        long proposalId = jdbcTemplate.queryForObject(
+                "select id from proposals where trip_request_region_id = ? and planner_id = ?", Long.class,
+                rowId, plannerId);
+        for (int order = 1; order <= 3; order++) {
+            jdbcTemplate.update("insert into proposal_slots (proposal_id, day_no, visit_date, sort_order, source, "
+                            + "kakao_place_id, name, category, address_name, longitude, latitude, place_url, "
+                            + "closed_days_source, visit_time, note, blind, owner_recommended, price, hint, response, "
+                            + "created_at) values (?, 1, ?, ?, 'KAKAO_DIRECT', ?, '장소', 'CAFE', '주소', 126.9, 37.5, "
+                            + "'https://place.map.kakao.com/1', 'UNCONFIRMED', '10:00', '', true, false, ?, '', '', ?)",
+                    proposalId, base, order, "kakao-" + order, slotPrice, now);
+        }
+        List<Long> slotIds = jdbcTemplate.queryForList(
+                "select id from proposal_slots where proposal_id = ? order by sort_order", Long.class, proposalId);
+        given(blindSlotReader.getBlindSlotIds(proposalId)).willReturn(slotIds);
+        return new Proposal(proposalId, slotIds);
+    }
+
+    String proposalStatus(long proposalId) {
+        return jdbcTemplate.queryForObject("select status from proposals where id = ?", String.class, proposalId);
     }
 
     long planner(String providerId) {
