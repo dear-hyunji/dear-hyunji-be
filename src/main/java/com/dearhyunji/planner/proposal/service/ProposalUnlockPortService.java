@@ -18,16 +18,14 @@ import com.dearhyunji.planner.proposal.domain.ProposalSlot;
 import com.dearhyunji.planner.proposal.domain.ProposalStatus;
 import com.dearhyunji.planner.proposal.repository.ProposalRepository;
 import com.dearhyunji.planner.proposal.repository.ProposalSlotRepository;
-import com.dearhyunji.planner.proposal.service.port.ProposalBasePrice;
-import com.dearhyunji.planner.proposal.service.port.ProposalPriceReader;
 import com.dearhyunji.planner.proposal.service.port.ProposalSlotPlaceReader;
 import com.dearhyunji.planner.proposal.service.port.ProposalUnlockLocker;
 import com.dearhyunji.planner.proposal.service.port.ProposalUnlockTarget;
 import com.dearhyunji.planner.proposal.service.port.SlotPlace;
 
-/** 조석래 님 Unlock·MyPlan이 쓰는 Proposal Port 구현. 제출된 제안서(SUBMITTED·LOCKED)와 그 칸만 다룬다. */
+/** 조석래 님 Unlock·MyPlan이 쓰는 Proposal Port 구현. 제출된 제안서와 그 칸만 다룬다. */
 @Service
-public class ProposalUnlockPortService implements ProposalPriceReader, ProposalSlotPlaceReader, ProposalUnlockLocker {
+public class ProposalUnlockPortService implements ProposalSlotPlaceReader, ProposalUnlockLocker {
 
     private final ProposalRepository proposalRepository;
     private final ProposalSlotRepository slotRepository;
@@ -39,21 +37,6 @@ public class ProposalUnlockPortService implements ProposalPriceReader, ProposalS
         this.proposalRepository = proposalRepository;
         this.slotRepository = slotRepository;
         this.clock = clock;
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public ProposalBasePrice getProposalBasePrice(long proposalId, Long slotId) {
-        Proposal proposal = proposalRepository.findById(proposalId)
-                .filter(ProposalUnlockPortService::isPublished)
-                .orElseThrow(ProposalUnlockPortService::notFound);
-        if (slotId == null) {
-            return new ProposalBasePrice(proposalId, proposal.getFullPrice(), null, null, null);
-        }
-        ProposalSlot slot = slotRepository.findById(slotId)
-                .filter(found -> found.getProposalId() == proposalId)
-                .orElseThrow(ProposalUnlockPortService::notFound);
-        return new ProposalBasePrice(proposalId, proposal.getFullPrice(), slotId, slot.getPrice(), slot.isBlind());
     }
 
     @Override
