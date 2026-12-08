@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.dearhyunji.common.exception.ApiException;
@@ -52,6 +53,11 @@ public class WalletLedgerService {
     public long credit(long guestProfileId, LedgerKind kind, long stamps, Long paymentId) {
         Wallet wallet = lockWallet(guestProfileId);
         return ledgerRepository.save(wallet.credit(kind, stamps, paymentId, now())).getId();
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lock(long guestProfileId) {
+        lockWallet(guestProfileId);
     }
 
     @Transactional
