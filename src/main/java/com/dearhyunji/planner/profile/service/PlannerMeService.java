@@ -18,6 +18,10 @@ import com.dearhyunji.planner.profile.dto.PlannerRegionChangeRequest;
 import com.dearhyunji.planner.profile.dto.PlannerRegionResponse;
 import com.dearhyunji.planner.profile.service.port.PlannerProfileSnapshot;
 import com.dearhyunji.planner.profile.service.port.RegisteredRegionSnapshot;
+import com.dearhyunji.planner.subscription.domain.PlanType;
+import com.dearhyunji.planner.subscription.domain.SubscriptionErrorCode;
+import com.dearhyunji.planner.subscription.dto.AutoRenewRequest;
+import com.dearhyunji.planner.subscription.dto.PremiumStartRequest;
 import com.dearhyunji.planner.subscription.service.SubscriptionService;
 import com.dearhyunji.planner.subscription.service.port.SubscriptionSnapshot;
 import com.dearhyunji.region.service.RegionErrorCode;
@@ -57,6 +61,30 @@ public class PlannerMeService {
         }
         SubscriptionSnapshot subscription = subscriptionService.getSnapshot(planner.plannerId(), accountId);
         return response(guest.nickname(), Optional.of(planner), subscription);
+    }
+
+    @Transactional
+    public PlannerMeResponse startPremium(long accountId, PremiumStartRequest request) {
+        if (request == null || !PlanType.PREMIUM.name().equals(request.plan())) {
+            throw new ApiException(SubscriptionErrorCode.INVALID_SUBSCRIPTION_PLAN);
+        }
+        subscriptionService.startPremium(requirePlannerId(accountId));
+        return me(accountId);
+    }
+
+    @Transactional
+    public PlannerMeResponse changeAutoRenew(long accountId, AutoRenewRequest request) {
+        if (request == null || request.autoRenew() == null) {
+            throw new ApiException(SubscriptionErrorCode.AUTO_RENEW_REQUIRED);
+        }
+        subscriptionService.changeAutoRenew(requirePlannerId(accountId), request.autoRenew());
+        return me(accountId);
+    }
+
+    private long requirePlannerId(long accountId) {
+        return plannerProfileService.findByAccountId(accountId)
+                .map(PlannerProfileSnapshot::plannerId)
+                .orElseThrow(() -> new ApiException(PlannerProfileErrorCode.PLANNER_PROFILE_NOT_FOUND));
     }
 
     @Transactional

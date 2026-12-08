@@ -57,14 +57,19 @@
 | 출발 | 도착 | 누가 | 조건 |
 |---|---|---|---|
 | (없음) | `TRIAL` | 현지 | 첫 진입에서 체험 시작, `trial_usage`에 해시가 없을 때 (`409 TRIAL_ALREADY_USED`) |
-| `TRIAL` | `ACTIVE` | 현지 | 프리미엄 결제 |
-| `TRIAL` | `EXPIRED` | 배치 | 체험 종료일 지남 → `BASIC` |
+| `TRIAL` | `ACTIVE` | 현지 | 프리미엄 결제. 결제 시각부터 새 기간 시작(체험 잔여 기간 버림) |
+| `TRIAL` | `ACTIVE` | 배치 | 체험 종료 + 자동 전환 켬 → 체험 종료 시각부터 `PREMIUM` |
+| `TRIAL` | `EXPIRED` | 배치 | 체험 종료 + 자동 전환 끔 → `BASIC` |
+| `ACTIVE` | `ACTIVE` | 배치 | 기간 끝 + 자동 갱신 → 이전 종료 시각부터 다음 기간 (MVP는 결제 실패 없음, F-SUB-05) |
+| `EXPIRED` 또는 행 없음 | `ACTIVE` | 현지 | 프리미엄 결제 |
 | `ACTIVE` | `CANCELED` | 현지 | 자동 갱신 끔. 기간 끝까지 `PREMIUM` 유지 |
 | `CANCELED` | `ACTIVE` | 현지 | 기간 안에 자동 갱신 다시 켬 |
 | `ACTIVE`, `CANCELED` | `EXPIRED` | 배치 | 기간 끝 + 갱신 안 됨(또는 결제 실패) → `BASIC` |
 
 - 열람 시점의 수수료율은 원장 행에 같이 적어요. 정산은 그 값만 봐요(요금제가 나중에 바뀌어도 과거 정산은 그대로).
 - TRIAL 기간은 모든 사용자가 같은 혜택을 받도록 시작 시각부터 정확히 30일이며, 종료 시각은 exclusive입니다.
+- 배치는 1분마다 돌지만 화면과 `getSubscriptionSnapshot`은 배치를 기다리지 않고 조회 시각으로 판단해요. 종료 시각이 지난 행은 배치 전이라도 `BASIC`(수수료 50%)으로 봐요.
+- 구독 행 변경(결제·자동 갱신 변경·배치)은 행을 `PESSIMISTIC_WRITE`로 잠가 순서대로 처리해요.
 - PREMIUM 기간은 30일 고정이 아니라 결제 시각에서 다음 달 같은 날짜·시각까지예요. 다음 달에 같은 날짜가 없으면 그 달 말일로 보정하고, `period_end_at`은 다음 기간 시작을 뜻하는 exclusive 시각이에요.
 
 ## 4. 결제 `PaymentStatus`
