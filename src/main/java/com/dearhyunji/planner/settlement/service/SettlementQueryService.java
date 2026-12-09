@@ -49,7 +49,7 @@ public class SettlementQueryService {
 
     private static SettlementResponse.Row toRow(SettlementDayRow row) {
         return new SettlementResponse.Row(row.date().toString(), row.unlocks(), row.revenueWon(),
-                row.feeRateBps() / 100, row.planAtUnlock().name(), row.feeWon(), row.payoutWon(), false);
+                row.feeRateBps() / 100.0, row.planAtUnlock().name(), row.feeWon(), row.payoutWon(), false);
     }
 
     private static String parseMonth(String month) {

@@ -18,7 +18,7 @@ public record SettlementResponse(
             @Schema(description = "YYYY-MM-DD") String date,
             @Schema(description = "열람 수. 되돌린 열람은 뺀다") long unlocks,
             long revenueWon,
-            @Schema(description = "열람 시점 수수료율(%)") int feeRatePercent,
+            @Schema(description = "열람 시점 수수료율(%). 0.01% 단위까지, 예 50 또는 12.5") double feeRatePercent,
             @Schema(description = "열람 시점 요금제") String planAtUnlock,
             long feeWon,
             long payoutWon,

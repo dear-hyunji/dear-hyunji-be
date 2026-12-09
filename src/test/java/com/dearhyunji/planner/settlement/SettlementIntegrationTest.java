@@ -27,7 +27,9 @@ import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
 import com.dearhyunji.guest.wallet.domain.LedgerKind;
 import com.dearhyunji.guest.wallet.service.WalletLedgerService;
+import com.dearhyunji.planner.settlement.domain.SettlementRun;
 import com.dearhyunji.planner.settlement.dto.SettlementResponse;
+import com.dearhyunji.planner.settlement.repository.SettlementRunRepository;
 import com.dearhyunji.planner.settlement.service.SettlementBatch;
 import com.dearhyunji.planner.settlement.service.SettlementQueryService;
 import com.dearhyunji.support.GuestFixture;
@@ -45,6 +47,9 @@ class SettlementIntegrationTest {
 
     @Autowired
     SettlementQueryService queryService;
+
+    @Autowired
+    SettlementRunRepository runRepository;
 
     @Autowired
     UnlockService unlockService;
@@ -125,6 +130,27 @@ class SettlementIntegrationTest {
                 "select coalesce(sum(gross_revenue_won), 0) from settlement_entries where planner_id = ?",
                 Long.class, plannerId);
         assertThat(ledgerWon - settledWon).isZero();
+    }
+
+    @Test
+    void 배치가_며칠_멈췄어도_완료_기록이_없는_날부터_따라잡는다() {
+        long plannerId = planner();
+        Guest guest = guest(50);
+        unlockService.unlockAll(guest.accountId, key(), proposal(guest, plannerId, 30));
+        // 오늘 이전은 모두 완료, 오늘부터는 기록 없음 = 오늘 이후 배치가 한 번도 돌지 않은 상태
+        jdbcTemplate.update("delete from settlement_runs where settlement_date >= ?", today);
+        LocalDate todayAfterOutage = today.plusDays(6);
+        for (LocalDate date = todayAfterOutage.minusDays(31); date.isBefore(today); date = date.plusDays(1)) {
+            if (!runRepository.existsById(date)) {
+                runRepository.save(SettlementRun.completed(date, LocalDateTime.now(TimeConfig.BUSINESS_ZONE)));
+            }
+        }
+
+        // 6일 뒤 배치: 최근 3일만 보면 오늘은 빠지지만, 완료 기록이 없는 오늘부터 따라잡는다.
+        batch.run(todayAfterOutage, LocalDateTime.now(TimeConfig.BUSINESS_ZONE));
+
+        assertThat(entryCount(plannerId)).isOne();
+        assertThat(runRepository.findCompletedDates(today, todayAfterOutage.minusDays(1))).hasSize(6);
     }
 
     @Test
