@@ -4,6 +4,8 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -99,6 +101,19 @@ public class UnlockService implements UnlockReader {
                 .map(Unlock::getProposalSlotId)
                 .collect(Collectors.toSet());
         return new UnlockedSlots(all, slotIds);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, Long> countUnlocks(List<Long> proposalIds) {
+        if (proposalIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Long> counts = new HashMap<>();
+        proposalIds.forEach(id -> counts.put(id, 0L));
+        unlockRepository.countGuestsByProposal(Set.copyOf(proposalIds))
+                .forEach(row -> counts.put((Long) row[0], (Long) row[1]));
+        return counts;
     }
 
     private UnlockResultResponse unlockAllLocked(long guestProfileId, IdempotencyKey key, long proposalId,
