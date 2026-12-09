@@ -31,6 +31,7 @@ import com.dearhyunji.planner.proposal.domain.Proposal;
 import com.dearhyunji.planner.proposal.domain.ProposalErrorCode;
 import com.dearhyunji.planner.proposal.domain.ProposalSlot;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto;
+import com.dearhyunji.planner.proposal.dto.ValidationResultResponse;
 import com.dearhyunji.planner.proposal.repository.ProposalRef;
 import com.dearhyunji.planner.proposal.repository.ProposalRepository;
 import com.dearhyunji.planner.proposal.repository.ProposalSlotRepository;
@@ -48,6 +49,7 @@ public class ProposalCommandService {
     private final ProposalSlotRepository slotRepository;
     private final DraftAssembler draftAssembler;
     private final DraftContentCodec draftContentCodec;
+    private final ProposalValidator validator;
     private final TripRequestReader tripRequestReader;
     private final TripRequestProposalGate proposalGate;
     private final RegisteredRegionReader registeredRegionReader;
@@ -58,6 +60,7 @@ public class ProposalCommandService {
             ProposalSlotRepository slotRepository,
             DraftAssembler draftAssembler,
             DraftContentCodec draftContentCodec,
+            ProposalValidator validator,
             TripRequestReader tripRequestReader,
             TripRequestProposalGate proposalGate,
             RegisteredRegionReader registeredRegionReader,
@@ -67,6 +70,7 @@ public class ProposalCommandService {
         this.slotRepository = slotRepository;
         this.draftAssembler = draftAssembler;
         this.draftContentCodec = draftContentCodec;
+        this.validator = validator;
         this.tripRequestReader = tripRequestReader;
         this.proposalGate = proposalGate;
         this.registeredRegionReader = registeredRegionReader;
@@ -118,6 +122,25 @@ public class ProposalCommandService {
     }
 
     /**
+     * 본문 작업본을 제출과 같은 규칙으로 검증만 한다. 저장하지 않으며, 저장한 작업본은 KAKAO_DIRECT 칸 snapshot을 이어 받는 데만 쓴다.
+     * 고칠 수 없는 제안서(열람·마감)는 제출처럼 거절한다.
+     */
+    @Transactional(readOnly = true)
+    public ValidationResultResponse validate(long plannerId, ProposalDraftDto request) {
+        long tripRequestId = parseRequestId(request.requestId());
+        LocalDateTime now = LocalDateTime.now(clock);
+        Optional<Proposal> existing = latest(plannerId, tripRequestId);
+        TripRequestView view = view(tripRequestId, existing.map(Proposal::getRegionId), plannerId);
+        existing.ifPresent(ProposalCommandService::requireEditableStatus);
+        requireCanPropose(view.tripRequestRegionId(), plannerId);
+
+        DraftContent previous = existing.map(proposal -> draftContentCodec.read(proposal.getDraftContent()))
+                .orElse(null);
+        DraftContent content = draftAssembler.assemble(plannerId, request, dates(view), previous, now);
+        return validator.validate(plannerId, content, now);
+    }
+
+    /**
      * 작업본을 검증해 제출본(칸 행)으로 확정한다. 다시 제출하면 칸 행을 통째로 바꾼다.
      * checkAndLockForProposalSubmission이 의뢰서 행을 잠가 자동 마감·의뢰서 수정과 직렬화하고,
      * 제안서 행 잠금으로 같은 제안서의 임시저장·열람과 직렬화한다.
@@ -143,9 +166,9 @@ public class ProposalCommandService {
         DraftContent previous = proposal == null ? null : draftContentCodec.read(proposal.getDraftContent());
         DraftContent content = draftAssembler.assemble(plannerId, request,
                 dates(target.startDate(), target.endDate()), previous, now);
-        List<String> problems = SubmitRules.problems(content);
-        if (!problems.isEmpty()) {
-            throw new ApiException(ProposalErrorCode.VALIDATION_FAILED.withMessage(problems.getFirst()));
+        ValidationResultResponse validation = validator.validate(plannerId, content, now);
+        if (!validation.canSubmit()) {
+            throw new ApiException(ProposalErrorCode.VALIDATION_FAILED.withMessage(validation.problems().getFirst()));
         }
 
         String json = draftContentCodec.write(content);

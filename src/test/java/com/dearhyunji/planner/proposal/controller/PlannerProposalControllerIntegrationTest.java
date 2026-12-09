@@ -128,6 +128,34 @@ class PlannerProposalControllerIntegrationTest {
     }
 
     @Test
+    void 검증은_저장하지_않고_칸별_결과와_제출_가능_여부를_돌려준다() throws Exception {
+        long accountId = plannerAccount();
+        long placeId = libraryPlace(accountId);
+        long requestId = request();
+
+        mockMvc.perform(post(PATH + "/validate").with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(requestId, placeId, false)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].itemId").value("a"))
+                .andExpect(jsonPath("$.items[0].kind").value("PASS"))
+                .andExpect(jsonPath("$.items[0].needsResponse").value(false))
+                .andExpect(jsonPath("$.steps[0].kind").value("VIOLATION"))
+                .andExpect(jsonPath("$.canSubmit").value(false))
+                .andExpect(jsonPath("$.problems[0]").value("Day 2이 비어 있어요. 모든 날을 채워야 제출돼요."));
+
+        mockMvc.perform(post(PATH + "/validate").with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(requestId, placeId, true)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canSubmit").value(true))
+                .andExpect(jsonPath("$.problems.length()").value(0));
+
+        mockMvc.perform(get(PATH + "/draft").param("requestId", String.valueOf(requestId)).with(login(accountId)))
+                .andExpect(jsonPath("$.id").doesNotExist());
+    }
+
+    @Test
     void 주소와_본문의_의뢰서가_다르거나_CSRF가_없으면_거절한다() throws Exception {
         long accountId = plannerAccount();
         long placeId = libraryPlace(accountId);
