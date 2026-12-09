@@ -1,8 +1,10 @@
 package com.dearhyunji.guest.proposal.repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -24,4 +26,16 @@ public interface UnlockRepository extends JpaRepository<Unlock, Long> {
             """)
     long sumPrice(@Param("guestProfileId") Long guestProfileId, @Param("proposalId") Long proposalId,
             @Param("scope") UnlockScope scope);
+
+    @Query("""
+            select e, u from Unlock u
+            join WalletLedgerEntry e on e.id = u.ledgerEntryId or e.reversalOfId = u.ledgerEntryId
+            where u.plannerId = :plannerId
+              and u.createdAt < :to
+              and e.createdAt >= :from and e.createdAt < :to
+              and e.id > :afterId
+            order by e.id
+            """)
+    List<Object[]> findSettlementSources(@Param("plannerId") Long plannerId, @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to, @Param("afterId") Long afterId, Pageable pageable);
 }
