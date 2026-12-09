@@ -15,6 +15,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.dearhyunji.guest.triprequest.domain.TripRequest;
+import com.dearhyunji.guest.triprequest.domain.TripRequestRegion;
 import com.dearhyunji.guest.triprequest.domain.TripRequestStatus;
 
 // 목록은 id만 먼저 keyset으로 뽑고, 본문은 findAllById + BatchSize로 읽는다.
@@ -57,6 +58,11 @@ public interface TripRequestRepository extends JpaRepository<TripRequest, Long> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from TripRequest r where r.id = :id")
     Optional<TripRequest> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select g from TripRequestRegion g where g.id = :rowId and g.tripRequest.id = :tripRequestId")
+    Optional<TripRequestRegion> findRegionRowForUpdate(@Param("tripRequestId") Long tripRequestId,
+            @Param("rowId") Long rowId);
 
     @Query("select g.tripRequest.id from TripRequestRegion g where g.id = :tripRequestRegionId")
     Optional<Long> findIdByRegionRowId(@Param("tripRequestRegionId") Long tripRequestRegionId);

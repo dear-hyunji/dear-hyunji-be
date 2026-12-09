@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,12 +22,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.dearhyunji.auth.domain.AuthProvider;
 import com.dearhyunji.auth.service.AccountLinkService;
 import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.common.exception.CommonErrorCode;
 import com.dearhyunji.common.exception.ErrorCode;
 import com.dearhyunji.common.time.TimeConfig;
 import com.dearhyunji.guest.triprequest.domain.TripRequestErrorCode;
 import com.dearhyunji.guest.triprequest.domain.TripRequestStatus;
 import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
+import com.dearhyunji.guest.triprequest.repository.TripRequestRepository;
 import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
 import com.dearhyunji.guest.triprequest.service.port.ProposalEligibility;
 import com.dearhyunji.guest.triprequest.service.port.ProposalEligibility.Reason;
@@ -54,6 +58,9 @@ class TripRequestProposalGateTest {
 
     @Autowired
     PlatformTransactionManager transactionManager;
+
+    @Autowired
+    TripRequestRepository tripRequestRepository;
 
     LocalDate base;
 
@@ -128,6 +135,43 @@ class TripRequestProposalGateTest {
         jdbcTemplate.update("update trip_requests set status = 'CLOSED' where id = ?", requestId);
         expectError(() -> inTransaction(() -> gate.checkAndLockForProposalSubmission(rowId, other)),
                 TripRequestErrorCode.REQUEST_CLOSED);
+    }
+
+    @Test
+    void 제출_잠금은_같은_트랜잭션에서_먼저_읽은_의뢰서가_있어도_수정된_최신_권역_줄로_판단한다() throws Exception {
+        long requestId = request("gate-refresh", base);
+        long oldRowId = regionRow(requestId);
+        long accountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, "gate-refresh");
+        long planner = planner("gate-planner-refresh");
+        LocalDate moved = base.plusDays(3);
+
+        ExecutorService editor = Executors.newSingleThreadExecutor();
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                assertThat(tripRequestRepository.findById(requestId).orElseThrow().getRegions()).hasSize(1);
+                long newRowId;
+                try {
+                    newRowId = editor.submit(() -> {
+                        commandService.revise(accountId, requestId, new TripRequestInput(
+                                List.of(new TripRegionInput(String.valueOf(guestFixture.travelZoneId()), moved,
+                                        moved.plusDays(1))),
+                                1, 1, List.of("먹거리"), 100000, List.of(), "", List.of(), null));
+                        return regionRow(requestId);
+                    }).get();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+
+                expectError(() -> gate.checkAndLockForProposalSubmission(oldRowId, planner),
+                        CommonErrorCode.NOT_FOUND);
+                ProposalTarget target = gate.checkAndLockForProposalSubmission(newRowId, planner);
+                assertThat(target.tripRequestRegionId()).isEqualTo(newRowId);
+                assertThat(target.startDate()).isEqualTo(moved);
+                tx.setRollbackOnly();
+            });
+        } finally {
+            editor.shutdownNow();
+        }
     }
 
     long request(String providerId, LocalDate start) {

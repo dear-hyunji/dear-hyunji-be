@@ -1,6 +1,7 @@
 package com.dearhyunji.guest.proposal.repository;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,6 +27,13 @@ public interface UnlockRepository extends JpaRepository<Unlock, Long> {
             """)
     long sumPrice(@Param("guestProfileId") Long guestProfileId, @Param("proposalId") Long proposalId,
             @Param("scope") UnlockScope scope);
+
+    @Query("""
+            select u.proposalId, count(distinct u.guestProfileId) from Unlock u
+            where u.proposalId in :proposalIds
+            group by u.proposalId
+            """)
+    List<Object[]> countGuestsByProposal(@Param("proposalIds") Collection<Long> proposalIds);
 
     @Query("""
             select e, u from Unlock u

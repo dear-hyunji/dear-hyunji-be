@@ -3,9 +3,16 @@ package com.dearhyunji.guest.triprequest.service;
 import java.time.Clock;
 import java.time.LocalDateTime;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityNotFoundException;
+import jakarta.persistence.LockModeType;
+
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.CommonErrorCode;
@@ -28,15 +35,23 @@ public class TripRequestProposalGateService implements TripRequestProposalGate {
     private final TripRequestRepository tripRequestRepository;
     private final GuestProfileRepository guestProfileRepository;
     private final PlannerProfileReader plannerProfileReader;
+    private final EntityManager entityManager;
+    private final TransactionTemplate freshRead;
     private final Clock clock;
 
     public TripRequestProposalGateService(TripRequestRepository tripRequestRepository,
             GuestProfileRepository guestProfileRepository,
             PlannerProfileReader plannerProfileReader,
+            EntityManager entityManager,
+            PlatformTransactionManager transactionManager,
             Clock clock) {
         this.tripRequestRepository = tripRequestRepository;
         this.guestProfileRepository = guestProfileRepository;
         this.plannerProfileReader = plannerProfileReader;
+        this.entityManager = entityManager;
+        this.freshRead = new TransactionTemplate(transactionManager);
+        this.freshRead.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.freshRead.setReadOnly(true);
         this.clock = clock;
     }
 
@@ -61,19 +76,22 @@ public class TripRequestProposalGateService implements TripRequestProposalGate {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public ProposalTarget checkAndLockForProposalSubmission(long tripRequestRegionId, long plannerId) {
-        long tripRequestId = tripRequestRepository.findIdByRegionRowId(tripRequestRegionId)
+        long tripRequestId = freshRead
+                .execute(status -> tripRequestRepository.findIdByRegionRowId(tripRequestRegionId))
                 .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
-        TripRequest request = tripRequestRepository.findByIdForUpdate(tripRequestId)
-                .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
+        TripRequest request = entityManager.getReference(TripRequest.class, tripRequestId);
+        try {
+            entityManager.refresh(request, LockModeType.PESSIMISTIC_WRITE);
+        } catch (EntityNotFoundException deleted) {
+            throw new ApiException(CommonErrorCode.NOT_FOUND);
+        }
         if (!acceptsProposal(request)) {
             throw new ApiException(TripRequestErrorCode.REQUEST_CLOSED);
         }
         if (isOwnRequest(request, plannerId)) {
             throw new ApiException(TripRequestErrorCode.SELF_PROPOSAL);
         }
-        TripRequestRegion row = request.getRegions().stream()
-                .filter(region -> region.getId() == tripRequestRegionId)
-                .findFirst()
+        TripRequestRegion row = tripRequestRepository.findRegionRowForUpdate(tripRequestId, tripRequestRegionId)
                 .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
         return new ProposalTarget(request.getId(), row.getId(), row.getRegionId(), row.getStartDate(),
                 row.getEndDate());

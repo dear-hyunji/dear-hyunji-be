@@ -327,6 +327,20 @@ class UnlockServiceTest {
                 CommonErrorCode.BAD_REQUEST);
     }
 
+    @Test
+    void 열람_수는_제안서별로_연_여행자_수를_한_번에_세고_없으면_0이다() {
+        Guest guest = guest("count-unlock", 50);
+        Proposal opened = proposal(guest, 30, 10);
+        Proposal untouched = proposal(guest("count-unlock-2", 0), 30, 10);
+        unlockService.unlockAll(guest.accountId, key("k-count"), opened.id());
+
+        assertThat(unlockReader.countUnlocks(List.of(opened.id(), untouched.id())))
+                .containsEntry(opened.id(), 1L)
+                .containsEntry(untouched.id(), 0L)
+                .hasSize(2);
+        assertThat(unlockReader.countUnlocks(List.of())).isEmpty();
+    }
+
     record Guest(long accountId, long profileId, long tripRequestId) {
     }
 
