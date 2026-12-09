@@ -2,7 +2,6 @@ package com.dearhyunji.guest.proposal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.BDDMockito.given;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -20,7 +19,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import com.dearhyunji.auth.domain.AuthProvider;
 import com.dearhyunji.auth.service.AccountLinkService;
@@ -34,7 +32,6 @@ import com.dearhyunji.guest.proposal.domain.UnlockErrorCode;
 import com.dearhyunji.guest.proposal.dto.UnlockResultResponse;
 import com.dearhyunji.guest.proposal.service.UnlockService;
 import com.dearhyunji.common.exception.CommonErrorCode;
-import com.dearhyunji.guest.proposal.service.port.ProposalBlindSlotReader;
 import com.dearhyunji.guest.proposal.service.port.UnlockReader;
 import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
@@ -68,9 +65,6 @@ class UnlockServiceTest {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
-
-    @MockitoBean
-    ProposalBlindSlotReader blindSlotReader;
 
     LocalDate base;
 
@@ -284,7 +278,6 @@ class UnlockServiceTest {
         }
         List<Long> slotIds = jdbcTemplate.queryForList(
                 "select id from proposal_slots where proposal_id = ? order by sort_order", Long.class, proposalId);
-        given(blindSlotReader.getBlindSlotIds(proposalId)).willReturn(slotIds);
         return new Proposal(proposalId, slotIds);
     }
 

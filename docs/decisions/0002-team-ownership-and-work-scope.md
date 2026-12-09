@@ -29,8 +29,8 @@
 - 조석래 TripRequest → 홍정현 Proposal: `canPropose(tripRequestRegionId, plannerId)`
 - 조석래 TripRequest → 홍정현 Proposal: `checkAndLockForProposalSubmission(tripRequestRegionId, plannerId)`
 - 홍정현 Subscription → 조석래 Unlock·홍정현 Proposal: `getSubscriptionSnapshot(plannerId)`
-- 홍정현 Proposal → 조석래 Unlock: `getProposalBasePrice(proposalId, slotId?)`
-- 조석래 Unlock → 홍정현 Proposal: `getUnlockedSlotIds(guestProfileId, proposalId)`
+- 홍정현 Proposal → 조석래 Unlock: `getProposalBasePrice(proposalId, slotId?)` (2026-12-08 #23·후속 PR에서 `lockForUnlock`의 `fullPriceOriginal`과 `getBlindSlotIds(proposalId)`로 대체)
+- 조석래 Unlock → 홍정현 Proposal: `getUnlockedSlotIds(guestProfileId, proposalId)` (2026-12-08 #23에서 `getUnlockedSlots` → `UnlockedSlots(allUnlocked, slotIds)`로 변경)
 - 홍정현 Proposal → 조석래 Unlock·MyPlan: `getSlotPlaces(slotIds)`
 - 조석래 Unlock → 홍정현 Settlement: `getSettlementSourceEntries(plannerId, settlementDate, cursor, size)`
 - 조석래 Review → 홍정현 Proposal: `getLocalScores(plannerIds)`

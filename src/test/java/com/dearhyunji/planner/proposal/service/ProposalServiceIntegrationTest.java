@@ -35,7 +35,6 @@ import com.dearhyunji.planner.proposal.dto.MyProposalRowResponse;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto.DraftDayDto;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto.DraftItemDto;
-import com.dearhyunji.planner.proposal.service.port.ProposalBasePrice;
 import com.dearhyunji.planner.proposal.service.port.ProposalUnlockTarget;
 import com.dearhyunji.planner.proposal.service.port.SlotPlace;
 import com.dearhyunji.support.GuestFixture;
@@ -73,6 +72,9 @@ class ProposalServiceIntegrationTest {
 
     @Autowired
     ProposalUnlockPortService unlockPorts;
+
+    @Autowired
+    ProposalBlindSlotAdapter blindSlots;
 
     @Autowired
     org.springframework.transaction.support.TransactionTemplate transactionTemplate;
@@ -304,20 +306,23 @@ class ProposalServiceIntegrationTest {
     }
 
     @Test
-    void 열람용_가격과_칸_장소는_제출본에서_읽고_임시저장이나_남의_칸은_404() {
+    void 열람용_가린_칸과_칸_장소는_제출본에서_읽고_임시저장이나_없는_칸은_404() {
         long plannerId = planner();
         long requestId = request();
         long placeId = libraryPlace(plannerId, "price-place", Set.of(), true);
-        long proposalId = commandService.submit(plannerId, fullDraft(requestId, placeId, 5));
+        long proposalId = commandService.submit(plannerId, draft(requestId, 4,
+                List.of(library("a", placeId, true, 2)),
+                List.of(library("b", placeId, false, 0)),
+                List.of(library("c", placeId, true, 3))));
         List<Long> slotIds = jdbcTemplate.queryForList(
                 "select id from proposal_slots where proposal_id = ? order by day_no, sort_order", Long.class,
                 proposalId);
 
-        assertThat(unlockPorts.getProposalBasePrice(proposalId, null))
-                .isEqualTo(new ProposalBasePrice(proposalId, 5, null, null, null));
-        assertThat(unlockPorts.getProposalBasePrice(proposalId, slotIds.get(0)))
-                .isEqualTo(new ProposalBasePrice(proposalId, 5, slotIds.get(0), 5, true));
-        assertThat(unlockPorts.getProposalBasePrice(proposalId, slotIds.get(1)).slotBlind()).isFalse();
+        // 가린 칸만 Day·순서대로. 여행이 끝나 EXPIRED가 돼도 같은 키 재요청 응답용으로 읽을 수 있다.
+        assertThat(blindSlots.getBlindSlotIds(proposalId)).containsExactly(slotIds.get(0), slotIds.get(2));
+        jdbcTemplate.update("update proposals set status = 'EXPIRED' where id = ?", proposalId);
+        assertThat(blindSlots.getBlindSlotIds(proposalId)).containsExactly(slotIds.get(0), slotIds.get(2));
+        jdbcTemplate.update("update proposals set status = 'SUBMITTED' where id = ?", proposalId);
 
         List<SlotPlace> places = unlockPorts.getSlotPlaces(List.of(slotIds.get(2), slotIds.get(0), slotIds.get(2)));
         assertThat(places).extracting(SlotPlace::slotId).containsExactly(slotIds.get(2), slotIds.get(0), slotIds.get(2));
@@ -325,16 +330,13 @@ class ProposalServiceIntegrationTest {
         assertThat(places.getFirst().name()).isEqualTo("장소함 카페");
         assertThat(places.getFirst().note()).isEqualTo("추천 문구");
 
-        long otherPlanner = planner();
-        long otherPlace = libraryPlace(otherPlanner, "other-price", Set.of(), true);
-        long otherProposal = commandService.submit(otherPlanner, fullDraft(requestId, otherPlace, 0));
         long draftOnlyRequest = request();
         commandService.saveDraft(plannerId, draftOnlyRequest, draft(draftOnlyRequest, 0,
                 List.of(library("a", placeId, false, 0)), List.of(), List.of()));
         long draftProposalId = count("select id from proposals where trip_request_id = ?", draftOnlyRequest);
 
-        expectCode(() -> unlockPorts.getProposalBasePrice(otherProposal, slotIds.get(0)), "NOT_FOUND");
-        expectCode(() -> unlockPorts.getProposalBasePrice(draftProposalId, null), "NOT_FOUND");
+        expectCode(() -> blindSlots.getBlindSlotIds(draftProposalId), "NOT_FOUND");
+        expectCode(() -> blindSlots.getBlindSlotIds(999_999_999L), "NOT_FOUND");
         expectCode(() -> unlockPorts.getSlotPlaces(List.of(slotIds.get(0), 999_999_999L)), "NOT_FOUND");
     }
 
@@ -362,7 +364,6 @@ class ProposalServiceIntegrationTest {
         assertThat(first.fullPriceOriginal()).isEqualTo(3);
         assertThat(second.firstUnlock()).isFalse();
         assertThat(status(proposalId)).isEqualTo("LOCKED");
-        assertThat(unlockPorts.getProposalBasePrice(proposalId, null).fullPriceOriginal()).isEqualTo(3);
         expectCode(() -> commandService.submit(plannerId, fullDraft(requestId, placeId, 0)), "PROPOSAL_LOCKED");
     }
 
