@@ -104,7 +104,7 @@ ADR-0005는 장소 등록 때 공공데이터로 정상 영업·폐업을 확인
 | 순서 | 조건 | 결과 | 장소함 처리 |
 |---|---|---|---|
 | 1 | 적재 데이터 조회 실패 | `UNAVAILABLE` | `KAKAO_ONLY` |
-| 2 | 카테고리가 대상 아님, 또는 후보 없음 | `NO_MATCH` | `KAKAO_ONLY` |
+| 2 | 카테고리가 대상 아님, 후보 없음, 또는 후보는 있지만 강한·약한 일치가 하나도 없음(100m 안에 있어도 상호가 안 맞음) | `NO_MATCH` | `KAKAO_ONLY` |
 | 3 | 강한 일치 중 `OPEN`이 하나라도 있음 | `VERIFIED_OPEN` | `PUBLIC_DATA_VERIFIED`, 가장 가까운 `OPEN` 행의 관리번호 저장 |
 | 4 | (3번이 아니고) 약한 일치 중 `OPEN`이 있음 | 1건이면 `VERIFIED_OPEN`(`PUBLIC_DATA_VERIFIED`), 2건 이상이면 `AMBIGUOUS`(`KAKAO_ONLY`) | 강한 일치가 폐업이어도 거절하지 않음 |
 | 5 | 강한 일치가 모두 `CLOSED` (`SUSPENDED`·`OTHER` 없음) | `CLOSED` | 신규 등록 422 `PLACE_CLOSED` |
