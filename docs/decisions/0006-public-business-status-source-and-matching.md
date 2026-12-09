@@ -29,10 +29,11 @@ ADR-0005는 장소 등록 때 공공데이터로 정상 영업·폐업을 확인
 
 | 서비스 카테고리 | 인허가 업종 (source 값) |
 |---|---|
-| `RESTAURANT` | 일반음식점 (`LOCALDATA_GENERAL_RESTAURANT`), 관광식당 (`LOCALDATA_TOURIST_RESTAURANT`) |
-| `CAFE` | 휴게음식점 (`LOCALDATA_REST_RESTAURANT`), 제과점영업 (`LOCALDATA_BAKERY`) |
+| `RESTAURANT`, `CAFE` | 음식 업종 4개를 함께 후보로 찾음: 일반음식점 (`LOCALDATA_GENERAL_RESTAURANT`), 관광식당 (`LOCALDATA_TOURIST_RESTAURANT`), 휴게음식점 (`LOCALDATA_REST_RESTAURANT`), 제과점영업 (`LOCALDATA_BAKERY`) |
 | `ACCOMMODATION` | 숙박업 (`LOCALDATA_LODGING`), 관광숙박업 (`LOCALDATA_TOURIST_LODGING`), 외국인관광도시민박업 (`LOCALDATA_FOREIGN_HOMESTAY`) |
 | `ATTRACTION`, `ACTIVITY`, `SHOPPING` | 대상 아님. 조회하지 않고 `NO_MATCH` → `KAKAO_ONLY` |
+
+- 식당·카페를 업종으로 나누지 않습니다. 술을 팔려고 일반음식점으로 등록한 카페, 카카오에서 음식점으로 분류된 빵집이 흔해서 나누면 `NO_MATCH`가 많아집니다.
 
 - source 값은 `place_library_items.public_data_source`에, 인허가 관리번호는 `public_data_id`에 저장합니다.
 - 대상 업종 추가는 source 값과 API 경로를 설정에 더하는 것으로 끝나야 하며, PlaceLibrary 코드와 공개 API는 바뀌지 않습니다.
@@ -48,7 +49,7 @@ ADR-0005는 장소 등록 때 공공데이터로 정상 영업·폐업을 확인
   - 폐업 재검증 배치(F-LIB-03)도 같은 테이블을 읽으면 됩니다.
 - 적재 범위: MVP는 시연 권역의 개방자치단체코드 목록(설정값 `public-business.sync.local-government-codes`)만 적재합니다. 전국 적재는 운영계정 트래픽 증설 또는 파일 데이터 초기 적재 후 결정합니다.
 - 초기 적재: 대상 업종 × 개방자치단체코드별로 현행 데이터를 전부 페이지 순회합니다. 폐업 사업장도 포함합니다.
-- 일간 동기화: 매일 04:10 (Asia/Seoul) 업종별로 `DAT_UPDT_PNT >= 마지막 성공 시점 - 3일`을 조회해 관리번호 기준 upsert합니다. 원천이 약 2일 늦게 반영되므로 3일을 겹쳐 읽습니다.
+- 일간 동기화: 다른 배치와 같이 `app.scheduling.enabled`를 따르므로 테스트에서는 돌지 않습니다. 매일 04:10 (Asia/Seoul) 업종별로 `DAT_UPDT_PNT >= 마지막 성공 시점 - 3일`을 조회해 관리번호 기준 upsert합니다. 원천이 약 2일 늦게 반영되므로 3일을 겹쳐 읽습니다.
 - 동기화 상태는 업종별 마지막 성공 시점을 저장합니다. 한 업종이 실패해도 시점을 올리지 않으므로 다음 실행에서 다시 읽습니다. 다른 업종은 계속 진행합니다.
 - 서비스 키는 운영 환경변수 `PUBLIC_DATA_SERVICE_KEY`로 주입하고 저장소에 커밋하지 않습니다. 키가 없으면 동기화 배치는 실행하지 않고 경고 로그만 남기며, 매칭은 적재된 데이터만으로 동작합니다(비어 있으면 모두 `NO_MATCH`).
 
@@ -79,7 +80,7 @@ ADR-0005는 장소 등록 때 공공데이터로 정상 영업·폐업을 확인
 - `(normalized_road_address)`, `(latitude, longitude)`, `(normalized_name)` 인덱스
 - `public_business_sync_states (source PK, last_success_point DATETIME(6), last_run_at, last_error VARCHAR(500))`
 - 원천 영업상태는 상태명 기준으로 묶습니다: 영업/정상 → `OPEN`, 휴업 → `SUSPENDED`, 폐업 → `CLOSED`, 취소·말소·만료·정지 등 나머지 → `OTHER`. 정확한 코드 값은 구현 첫 단계에서 실제 응답과 코드표로 확인해 테스트에 고정합니다.
-- 원천 좌표는 보정계수 미적용 Bessel 중부원점TM(EPSG:5174)입니다. 적재할 때 `proj4j`로 WGS84로 바꿔 저장하고, 알려진 지점 하나로 변환 오차를 테스트합니다.
+- 원천 좌표는 보정계수 미적용 Bessel 중부원점TM(EPSG:5174)으로 봅니다. EPSG:2097로 소개하는 자료도 있어 구현 첫 단계에서 알려진 지점 하나를 두 좌표계로 각각 바꿔 보고 오차가 작은 쪽으로 확정합니다. 적재할 때 `proj4j`로 WGS84로 바꿔 저장하고, 그 지점으로 변환 오차를 테스트에 고정합니다.
 - 이 테이블은 BusinessStatus 모듈 소유입니다. PlaceLibrary는 Entity·Repository를 직접 참조하지 않고 `BusinessStatusVerifier` Port만 씁니다.
 
 ### 4. 매칭 기준
@@ -98,23 +99,29 @@ ADR-0005는 장소 등록 때 공공데이터로 정상 영업·폐업을 확인
 
 **결과** (ADR-0005의 `BusinessStatusVerifier` 결과값을 그대로 씀)
 
-| 조건 | 결과 | 장소함 처리 |
-|---|---|---|
-| 카테고리가 대상 아님, 또는 후보 없음 | `NO_MATCH` | `KAKAO_ONLY` |
-| 강한 일치 중 `OPEN`이 하나라도 있음 | `VERIFIED_OPEN` | `PUBLIC_DATA_VERIFIED`, 가장 가까운 `OPEN` 행의 관리번호 저장 |
-| 강한 일치가 모두 `CLOSED`이고 `OPEN`·`SUSPENDED`가 없음 | `CLOSED` | 신규 등록 422 `PLACE_CLOSED` |
-| 강한 일치 없이 약한 일치 `OPEN`이 정확히 1건 | `VERIFIED_OPEN` | `PUBLIC_DATA_VERIFIED` |
-| 강한 일치 `SUSPENDED`, 약한 일치만 `CLOSED`, 약한 일치 `OPEN` 2건 이상, 그 밖에 판단 불가 | `AMBIGUOUS` | `KAKAO_ONLY` |
-| 적재 데이터 조회 실패 | `UNAVAILABLE` | `KAKAO_ONLY` |
+위에서부터 처음 맞는 줄을 씁니다.
 
-- 같은 자리에서 폐업 후 같은 상호로 새로 인허가를 받는 경우가 흔하므로, `OPEN`이 하나라도 강하게 일치하면 폐업 이력은 무시합니다.
-- 신규 등록 거절(`CLOSED`)은 강한 일치일 때만 합니다. 약한 일치로는 절대 등록을 막지 않습니다.
+| 순서 | 조건 | 결과 | 장소함 처리 |
+|---|---|---|---|
+| 1 | 적재 데이터 조회 실패 | `UNAVAILABLE` | `KAKAO_ONLY` |
+| 2 | 카테고리가 대상 아님, 또는 후보 없음 | `NO_MATCH` | `KAKAO_ONLY` |
+| 3 | 강한 일치 중 `OPEN`이 하나라도 있음 | `VERIFIED_OPEN` | `PUBLIC_DATA_VERIFIED`, 가장 가까운 `OPEN` 행의 관리번호 저장 |
+| 4 | (3번이 아니고) 약한 일치 중 `OPEN`이 있음 | 1건이면 `VERIFIED_OPEN`(`PUBLIC_DATA_VERIFIED`), 2건 이상이면 `AMBIGUOUS`(`KAKAO_ONLY`) | 강한 일치가 폐업이어도 거절하지 않음 |
+| 5 | 강한 일치가 모두 `CLOSED` (`SUSPENDED`·`OTHER` 없음) | `CLOSED` | 신규 등록 422 `PLACE_CLOSED` |
+| 6 | 강한 일치에 `SUSPENDED` 또는 `OTHER`가 있음 (`OTHER`만, `CLOSED`와 섞임 포함) | `AMBIGUOUS` | `KAKAO_ONLY` |
+| 7 | 약한 일치만 있고 `OPEN`이 없음 (`CLOSED`·`SUSPENDED`·`OTHER`) | `AMBIGUOUS` | `KAKAO_ONLY` |
+
+- 같은 자리에서 폐업 후 같은 상호로 새로 인허가를 받는 경우가 흔하므로, `OPEN`이 하나라도 강하게 일치하면 폐업 이력은 무시합니다(3번).
+- "카페A"가 폐업하고 같은 자리에 "카페A 본점"으로 다시 연 경우처럼, 강한 일치가 폐업이어도 약한 일치에 영업 중인 곳이 있으면 거절하지 않습니다(4번).
+- 신규 등록 거절(`CLOSED`)은 강한 일치가 모두 폐업이고 영업 중인 후보가 하나도 없을 때만 합니다(5번). 약한 일치로는 절대 등록을 막지 않습니다.
+- `OTHER`(취소·말소·만료 등)는 폐업과 같은 뜻인지 원천마다 달라 등록을 막지 않고 `AMBIGUOUS`로 둡니다(6번).
+- `AMBIGUOUS`는 판정 결과일 뿐 따로 저장하지 않습니다. 장소함에는 `NO_MATCH`와 같이 `KAKAO_ONLY`로 남아 화면에도 "카카오 정보만"으로 보이며, 플래너는 운영 정보를 직접 확인하면 제출할 수 있습니다.
 - 거리 기준(30m·50m·100m)은 설정값으로 두고, 시연 권역 실제 장소 표본으로 조정합니다.
 
 ### 5. 재검증 (F-LIB-03에서 구현)
 
 - `PUBLIC_DATA_VERIFIED` 장소는 저장된 `(public_data_source, public_data_id)` 행을 읽어 `CLOSED`면 `CLOSED`, `SUSPENDED`면 `SUSPECT_CLOSED`로 바꿉니다.
-- `KAKAO_ONLY` 장소는 4절 매칭을 다시 돌려 `VERIFIED_OPEN`이면 승격, 강한 일치 `CLOSED`이면 `SUSPECT_CLOSED`로 바꿉니다(등록 후에는 바로 `CLOSED`로 확정하지 않음).
+- `KAKAO_ONLY` 장소는 4절 매칭을 다시 돌려 `VERIFIED_OPEN`이면 승격, `CLOSED`(4절 표 5번)이면 `SUSPECT_CLOSED`로 바꿉니다(등록 후에는 바로 `CLOSED`로 확정하지 않음).
 - 적재 행이 사라졌거나 조회 실패면 상태를 바꾸지 않습니다(ADR-0005: 단순 미매칭·장애만으로 상태 변경 금지).
 - 대상은 `(status, public_data_checked_at, id)` 인덱스로 오래 확인하지 않은 장소부터 고릅니다.
 
@@ -123,6 +130,7 @@ ADR-0005는 장소 등록 때 공공데이터로 정상 영업·폐업을 확인
 - 장소 등록은 외부 API 호출 없이 로컬 DB 조회로 영업 상태를 확인합니다. 외부 장애는 동기화 지연으로만 나타나고 등록을 막지 않습니다.
 - PlaceLibrary 공개 API·DTO·오류 코드는 바뀌지 않습니다. 새 Flyway 테이블 2개와 운영 환경변수 `PUBLIC_DATA_SERVICE_KEY`, 시연 권역 코드 설정이 추가됩니다.
 - 볼거리·즐길거리·쇼핑은 영업 확인 대상이 아니며 계속 `KAKAO_ONLY`입니다. 화면에서는 "공공데이터 확인" 배지만 다르게 보입니다.
+- Guest 쪽 코드는 바뀌지 않습니다. 열람 뒤 재검증으로 `SUSPECT_CLOSED`가 된 장소를 내 일정(MyPlan)에서 경고로 보여 줄지는 MyPlan Owner(조석래)가 정하며, MVP에서는 보여 주지 않습니다.
 - 원천이 약 2일 늦게 반영되므로 최근 2~3일 안에 폐업한 곳은 정상으로 보일 수 있습니다. 제출 검증의 플래너 운영 정보 확인(30일)이 이 틈을 보완합니다.
 
 ## 구현 첫 단계에서 확인할 것
@@ -131,5 +139,6 @@ ADR-0005는 장소 등록 때 공공데이터로 정상 영업·폐업을 확인
 
 - 업종별 정확한 API 경로(`general_restaurants` 외)와 응답 필드명(관리번호, 영업상태코드·명, 폐업일자, 좌표, 도로명 주소)
 - 영업상태코드 값 목록
+- 원천 좌표계(EPSG:5174와 EPSG:2097 중 어느 쪽인지)
 - 업종별 개발계정 일 트래픽과 시연 권역 초기 적재에 필요한 호출 수
 - 관광식당·외국인관광도시민박업 등 소수 업종의 실제 데이터 존재 여부
