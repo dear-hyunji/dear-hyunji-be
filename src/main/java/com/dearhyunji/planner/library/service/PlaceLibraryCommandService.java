@@ -18,6 +18,8 @@ import com.dearhyunji.planner.library.domain.ClosedDay;
 import com.dearhyunji.planner.library.domain.PlaceLibraryErrorCode;
 import com.dearhyunji.planner.library.domain.PlaceLibraryItem;
 import com.dearhyunji.planner.library.repository.PlaceLibraryItemRepository;
+import com.dearhyunji.planner.library.service.port.BusinessStatusVerifier;
+import com.dearhyunji.planner.library.service.port.BusinessVerification;
 import com.dearhyunji.planner.library.service.port.PlaceSelectionVerifier;
 import com.dearhyunji.planner.profile.service.port.LibraryRegistrationLocker;
 
@@ -31,17 +33,20 @@ public class PlaceLibraryCommandService {
     private final PlaceLibraryItemRepository repository;
     private final LibraryRegistrationLocker registrationLocker;
     private final PlaceSelectionVerifier placeSelectionVerifier;
+    private final BusinessStatusVerifier businessStatusVerifier;
     private final TransactionTemplate writeTransaction;
     private final Clock clock;
 
     public PlaceLibraryCommandService(PlaceLibraryItemRepository repository,
             LibraryRegistrationLocker registrationLocker,
             PlaceSelectionVerifier placeSelectionVerifier,
+            BusinessStatusVerifier businessStatusVerifier,
             PlatformTransactionManager transactionManager,
             Clock clock) {
         this.repository = repository;
         this.registrationLocker = registrationLocker;
         this.placeSelectionVerifier = placeSelectionVerifier;
+        this.businessStatusVerifier = businessStatusVerifier;
         this.writeTransaction = new TransactionTemplate(transactionManager);
         this.clock = clock;
     }
@@ -56,10 +61,21 @@ public class PlaceLibraryCommandService {
                 memo, closedDays, operatingInfoConfirmed));
     }
 
+    /**
+     * 영업 상태 확인은 로컬 적재 테이블만 읽으므로 쓰기 트랜잭션·용량 잠금 전에 끝낸다(잠금을 짧게 유지).
+     * 강한 일치가 모두 폐업이면 신규 등록과 보관 해제 복원을 422로 거절한다 (ADR-0005 3절, ADR-0006 4절).
+     */
     public PlaceLibrarySnapshot register(long plannerId, PlaceRegistrationCommand command) {
         validate(command.memo(), command.closedDays(), command.operatingInfoConfirmed());
+        BusinessVerification verification = businessStatusVerifier.verify(new KakaoPlaceSnapshot(
+                command.kakaoPlaceId(), command.name(), command.category(), command.kakaoCategoryName(),
+                command.phone(), command.addressName(), command.roadAddressName(), command.longitude(),
+                command.latitude(), command.placeUrl()));
+        if (verification.result() == BusinessVerification.Result.CLOSED) {
+            throw new ApiException(PlaceLibraryErrorCode.PLACE_CLOSED);
+        }
         try {
-            return writeTransaction.execute(status -> registerInTransaction(plannerId, command));
+            return writeTransaction.execute(status -> registerInTransaction(plannerId, command, verification));
         } catch (DataIntegrityViolationException violation) {
             if (isDuplicatePlace(violation)) {
                 throw new ApiException(PlaceLibraryErrorCode.DUPLICATE_PLACE);
@@ -98,7 +114,9 @@ public class PlaceLibraryCommandService {
         }
     }
 
-    private PlaceLibrarySnapshot registerInTransaction(long plannerId, PlaceRegistrationCommand command) {
+    private PlaceLibrarySnapshot registerInTransaction(long plannerId, PlaceRegistrationCommand command,
+            BusinessVerification verification) {
+        boolean checked = verification.result() != BusinessVerification.Result.UNAVAILABLE;
         registrationLocker.lockForLibraryRegistration(plannerId);
         PlaceLibraryItem existing = repository
                 .findByPlannerIdAndKakaoPlaceId(plannerId, command.kakaoPlaceId())
@@ -116,6 +134,7 @@ public class PlaceLibraryCommandService {
             existing.updateMemoAndClosedDays(
                     command.memo(), command.closedDays(), command.operatingInfoConfirmed(), now);
             existing.restore(now);
+            existing.applyPublicDataCheck(checked, verification.publicDataSource(), verification.publicDataId(), now);
             return PlaceLibrarySnapshot.from(repository.saveAndFlush(existing));
         }
         PlaceLibraryItem created = PlaceLibraryItem.register(
@@ -134,6 +153,7 @@ public class PlaceLibraryCommandService {
                 command.closedDays(),
                 command.operatingInfoConfirmed(),
                 now);
+        created.applyPublicDataCheck(checked, verification.publicDataSource(), verification.publicDataId(), now);
         return PlaceLibrarySnapshot.from(repository.saveAndFlush(created));
     }
 

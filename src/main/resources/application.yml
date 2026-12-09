@@ -73,3 +73,9 @@ app:
     trial-subject-pepper: ${TRIAL_SUBJECT_PEPPER}
   cursor:
     secret: ${CURSOR_SECRET}
+  public-business:
+    # ADR-0006 4절. 시연 권역 실제 장소 표본으로 조정한다.
+    matching:
+      strong-meters: 30
+      weak-meters: 50
+      candidate-meters: 100

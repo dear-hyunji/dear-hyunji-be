@@ -30,7 +30,6 @@ import com.dearhyunji.region.dto.RegionOptionResponse;
 import com.dearhyunji.region.service.RegionQueryService;
 
 import static org.hamcrest.Matchers.endsWith;
-import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -187,7 +186,9 @@ class PlannerPlaceLibraryControllerIntegrationTest {
                 .andExpect(jsonPath("$.closedDays[1]").value("WEDNESDAY"))
                 .andExpect(jsonPath("$.closedDays[2]").value("SUNDAY"))
                 .andExpect(jsonPath("$.closedDaysCheckedAt").value(endsWith("+09:00")))
-                .andExpect(jsonPath("$.publicDataCheckedAt").value(nullValue()));
+                // 등록 때 적재된 공공데이터를 확인했으므로(일치는 없어 KAKAO_ONLY) 확인 시각이 남는다.
+                .andExpect(jsonPath("$.verificationStatus").value("KAKAO_ONLY"))
+                .andExpect(jsonPath("$.publicDataCheckedAt").value(endsWith("+09:00")));
     }
 
     @Test
