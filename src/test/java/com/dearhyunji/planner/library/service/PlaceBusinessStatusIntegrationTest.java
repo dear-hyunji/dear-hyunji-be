@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.Set;
 import java.util.UUID;
@@ -132,8 +133,8 @@ class PlaceBusinessStatusIntegrationTest {
         licenseRepository.save(PublicBusinessLicense.create(source, new PublicBusinessRecord(
                 managementNo, "9999999", name, "강원특별자치도 테스트시 " + road + " 1, 1층", null, status,
                 status == BusinessLicenseStatus.OPEN ? "01" : "03", null,
-                BigDecimal.valueOf(latitude + offset * 0.0001).setScale(8),
-                BigDecimal.valueOf(longitude).setScale(8), now), now));
+                BigDecimal.valueOf(latitude + offset * 0.0001).setScale(8, RoundingMode.HALF_UP),
+                BigDecimal.valueOf(longitude).setScale(8, RoundingMode.HALF_UP), now), now));
         return managementNo;
     }
 
@@ -141,7 +142,7 @@ class PlaceBusinessStatusIntegrationTest {
         return new PlaceRegistrationCommand(
                 "status-" + UUID.randomUUID().toString().substring(0, 30), name, category, "음식점 > 카페", null,
                 "강원 테스트시 지번 1", "강원 테스트시 " + road + " 1",
-                BigDecimal.valueOf(longitude).setScale(8), BigDecimal.valueOf(latitude).setScale(8),
+                BigDecimal.valueOf(longitude).setScale(8, RoundingMode.HALF_UP), BigDecimal.valueOf(latitude).setScale(8, RoundingMode.HALF_UP),
                 "https://place.map.kakao.com/1", "", Set.of(), false);
     }
 
