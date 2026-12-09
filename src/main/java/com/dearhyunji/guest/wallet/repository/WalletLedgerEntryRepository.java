@@ -1,7 +1,6 @@
 package com.dearhyunji.guest.wallet.repository;
 
 import java.time.LocalDateTime;
-import java.util.Collection;
 import java.util.List;
 
 import org.springframework.data.domain.Pageable;
@@ -40,7 +39,4 @@ public interface WalletLedgerEntryRepository extends JpaRepository<WalletLedgerE
             """)
     List<WalletLedgerEntry> findLatestBefore(@Param("walletId") Long walletId,
             @Param("createdAt") LocalDateTime createdAt, @Param("id") Long id, Pageable pageable);
-
-    @Query(value = "select id, amount_won from payments where id in (:paymentIds)", nativeQuery = true)
-    List<Object[]> findPaymentAmounts(@Param("paymentIds") Collection<Long> paymentIds);
 }

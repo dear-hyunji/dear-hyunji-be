@@ -28,6 +28,7 @@ import com.dearhyunji.guest.wallet.dto.LedgerItemResponse;
 import com.dearhyunji.guest.wallet.dto.WalletResponse;
 import com.dearhyunji.guest.wallet.repository.WalletLedgerEntryRepository;
 import com.dearhyunji.guest.wallet.repository.WalletRepository;
+import com.dearhyunji.guest.wallet.service.port.PaymentAmountReader;
 
 @Service
 public class WalletQueryService {
@@ -39,20 +40,24 @@ public class WalletQueryService {
     private final GuestProfileReader guestProfileReader;
     private final WalletRepository walletRepository;
     private final WalletLedgerEntryRepository ledgerRepository;
+    private final WalletLedgerService walletLedgerService;
+    private final PaymentAmountReader paymentAmountReader;
     private final CursorCodec cursorCodec;
 
     public WalletQueryService(GuestProfileReader guestProfileReader, WalletRepository walletRepository,
-            WalletLedgerEntryRepository ledgerRepository, CursorCodec cursorCodec) {
+            WalletLedgerEntryRepository ledgerRepository, WalletLedgerService walletLedgerService,
+            PaymentAmountReader paymentAmountReader, CursorCodec cursorCodec) {
         this.guestProfileReader = guestProfileReader;
         this.walletRepository = walletRepository;
         this.ledgerRepository = ledgerRepository;
+        this.walletLedgerService = walletLedgerService;
+        this.paymentAmountReader = paymentAmountReader;
         this.cursorCodec = cursorCodec;
     }
 
     @Transactional(readOnly = true)
     public WalletResponse wallet(long accountId) {
-        Wallet wallet = findWallet(guestProfileId(accountId));
-        return new WalletResponse(wallet.getPaidBalance(), wallet.getBonusBalance());
+        return WalletResponse.from(walletLedgerService.balance(guestProfileId(accountId)));
     }
 
     @Transactional(readOnly = true)
@@ -85,9 +90,7 @@ public class WalletQueryService {
     private Labels labels(List<WalletLedgerEntry> rows) {
         List<Long> paymentIds = rows.stream().map(WalletLedgerEntry::getPaymentId).filter(Objects::nonNull)
                 .distinct().toList();
-        Map<Long, Long> paymentAmounts = paymentIds.isEmpty() ? Map.of()
-                : ledgerRepository.findPaymentAmounts(paymentIds).stream().collect(Collectors.toMap(
-                        row -> ((Number) row[0]).longValue(), row -> ((Number) row[1]).longValue()));
+        Map<Long, Long> paymentAmounts = paymentAmountReader.getAmountsWon(paymentIds);
         List<Long> originalIds = rows.stream().map(WalletLedgerEntry::getReversalOfId).filter(Objects::nonNull)
                 .distinct().toList();
         Map<Long, LedgerKind> originalKinds = originalIds.isEmpty() ? Map.of()
