@@ -32,7 +32,13 @@ import com.dearhyunji.guest.proposal.domain.UnlockErrorCode;
 import com.dearhyunji.guest.proposal.dto.UnlockResultResponse;
 import com.dearhyunji.guest.proposal.service.UnlockService;
 import com.dearhyunji.common.exception.CommonErrorCode;
+import com.dearhyunji.common.pagination.InvalidCursorErrorCode;
+import com.dearhyunji.guest.proposal.service.port.SettlementEntryType;
+import com.dearhyunji.guest.proposal.service.port.SettlementSourceEntry;
+import com.dearhyunji.guest.proposal.service.port.SettlementSourcePage;
+import com.dearhyunji.guest.proposal.service.port.SettlementSourceReader;
 import com.dearhyunji.guest.proposal.service.port.UnlockReader;
+import com.dearhyunji.planner.subscription.domain.PlanType;
 import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
@@ -50,6 +56,9 @@ class UnlockServiceTest {
 
     @Autowired
     UnlockReader unlockReader;
+
+    @Autowired
+    SettlementSourceReader settlementSourceReader;
 
     @Autowired
     WalletLedgerService walletLedgerService;
@@ -238,6 +247,86 @@ class UnlockServiceTest {
         }
     }
 
+    @Test
+    void 정산_원천은_보너스를_포함한_열람과_되돌림을_그날_원장_순서로_준다() {
+        Guest guest = guest("settle-ok", 0);
+        walletLedgerService.credit(guest.profileId, LedgerKind.CHARGE, 25, null);
+        walletLedgerService.credit(guest.profileId, LedgerKind.BONUS, 10, null);
+        Proposal proposal = proposal(guest, 30, 10);
+        unlockService.unlockAll(guest.accountId, key("k-settle"), proposal.id());
+        long plannerId = plannerOf(proposal.id());
+        long unlockId = jdbcTemplate.queryForObject("select id from unlocks where proposal_id = ?", Long.class,
+                proposal.id());
+        long ledgerId = jdbcTemplate.queryForObject("select ledger_entry_id from unlocks where id = ?", Long.class,
+                unlockId);
+        long reversalId = walletLedgerService.reverse(guest.profileId, ledgerId);
+        LocalDate today = LocalDate.now(TimeConfig.BUSINESS_ZONE);
+
+        SettlementSourcePage first = settlementSourceReader.getSettlementSourceEntries(plannerId, today, null, 1);
+        assertThat(first.items()).singleElement().satisfies(entry -> {
+            assertThat(entry.sourceEntryId()).isEqualTo(ledgerId);
+            assertThat(entry.unlockId()).isEqualTo(unlockId);
+            assertThat(entry.entryType()).isEqualTo(SettlementEntryType.UNLOCK);
+            assertThat(entry.bonusSpent()).isEqualTo(10);
+            assertThat(entry.paidSpent()).isEqualTo(20);
+            assertThat(entry.grossRevenueWon()).isEqualTo(3000);
+            assertThat(entry.planAtUnlock()).isEqualTo(PlanType.BASIC);
+            assertThat(entry.feeRateBps()).isEqualTo(5000);
+            assertThat(entry.reversalOfSourceEntryId()).isNull();
+        });
+        assertThat(first.nextCursor()).isNotNull();
+
+        SettlementSourcePage second = settlementSourceReader.getSettlementSourceEntries(plannerId, today,
+                first.nextCursor(), 1);
+        assertThat(second.items()).singleElement().satisfies(entry -> {
+            assertThat(entry.sourceEntryId()).isEqualTo(reversalId);
+            assertThat(entry.entryType()).isEqualTo(SettlementEntryType.REVERSAL);
+            assertThat(entry.paidSpent()).isEqualTo(-20);
+            assertThat(entry.bonusSpent()).isEqualTo(-10);
+            assertThat(entry.grossRevenueWon()).isEqualTo(-3000);
+            assertThat(entry.reversalOfSourceEntryId()).isEqualTo(ledgerId);
+            assertThat(entry.feeRateBps()).isEqualTo(5000);
+        });
+        assertThat(second.nextCursor()).isNull();
+        assertThat(first.items().getFirst().grossRevenueWon() + second.items().getFirst().grossRevenueWon()).isZero();
+    }
+
+    @Test
+    void 정산_원천은_다른_날짜와_다른_플래너와_0도장_열람을_빼고_cursor는_조건에_묶인다() {
+        Guest paid = guest("settle-scope", 50);
+        Proposal proposal = proposal(paid, 30, 10);
+        unlockService.unlockAll(paid.accountId, key("k-scope"), proposal.id());
+        long plannerId = plannerOf(proposal.id());
+        Guest free = guest("settle-free", 0);
+        Proposal freeProposal = proposal(free, 0, 0);
+        unlockService.unlockAll(free.accountId, key("k-free"), freeProposal.id());
+        LocalDate today = LocalDate.now(TimeConfig.BUSINESS_ZONE);
+
+        assertThat(settlementSourceReader.getSettlementSourceEntries(plannerId, today.minusDays(1), null, 10)
+                .items()).isEmpty();
+        assertThat(settlementSourceReader.getSettlementSourceEntries(plannerOf(freeProposal.id()), today, null, 10)
+                .items()).isEmpty();
+        List<SettlementSourceEntry> items = settlementSourceReader.getSettlementSourceEntries(plannerId, today, null,
+                10).items();
+        assertThat(items).extracting(SettlementSourceEntry::grossRevenueWon).containsExactly(3000L);
+
+        Guest other = guest("settle-scope-2", 50);
+        unlockService.unlockAll(other.accountId, key("k-scope-2"), proposal(other, 20, 10).id());
+        String cursor = settlementSourceReader.getSettlementSourceEntries(plannerId, today, null, 1).nextCursor();
+        assertThat(cursor).isNull();
+        Guest more = guest("settle-scope-3", 50);
+        long samePlannerProposal = proposalFor(more, plannerId, 20);
+        unlockService.unlockAll(more.accountId, key("k-scope-3"), samePlannerProposal);
+        cursor = settlementSourceReader.getSettlementSourceEntries(plannerId, today, null, 1).nextCursor();
+        String issued = cursor;
+        expectError(() -> settlementSourceReader.getSettlementSourceEntries(plannerId, today.plusDays(1), issued, 1),
+                InvalidCursorErrorCode.INVALID_CURSOR);
+        expectError(() -> settlementSourceReader.getSettlementSourceEntries(plannerId + 1, today, issued, 1),
+                InvalidCursorErrorCode.INVALID_CURSOR);
+        expectError(() -> settlementSourceReader.getSettlementSourceEntries(plannerId, today, null, 0),
+                CommonErrorCode.BAD_REQUEST);
+    }
+
     record Guest(long accountId, long profileId, long tripRequestId) {
     }
 
@@ -257,7 +346,18 @@ class UnlockServiceTest {
     }
 
     Proposal proposal(Guest guest, int fullPrice, int slotPrice) {
-        long plannerId = planner("planner-of-" + guest.profileId);
+        return proposal(guest, planner("planner-of-" + guest.profileId), fullPrice, slotPrice);
+    }
+
+    long proposalFor(Guest guest, long plannerId, int fullPrice) {
+        return proposal(guest, plannerId, fullPrice, 10).id();
+    }
+
+    long plannerOf(long proposalId) {
+        return jdbcTemplate.queryForObject("select planner_id from proposals where id = ?", Long.class, proposalId);
+    }
+
+    Proposal proposal(Guest guest, long plannerId, int fullPrice, int slotPrice) {
         long rowId = jdbcTemplate.queryForObject(
                 "select min(id) from trip_request_regions where trip_request_id = ?", Long.class, guest.tripRequestId);
         LocalDateTime now = LocalDateTime.now(TimeConfig.BUSINESS_ZONE);
