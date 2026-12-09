@@ -31,6 +31,7 @@ public interface UnlockRepository extends JpaRepository<Unlock, Long> {
             select e, u from Unlock u
             join WalletLedgerEntry e on e.id = u.ledgerEntryId or e.reversalOfId = u.ledgerEntryId
             where u.plannerId = :plannerId
+              and u.createdAt < :to
               and e.createdAt >= :from and e.createdAt < :to
               and e.id > :afterId
             order by e.id
