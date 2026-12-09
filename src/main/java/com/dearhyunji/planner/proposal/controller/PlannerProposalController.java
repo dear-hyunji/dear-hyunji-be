@@ -27,6 +27,7 @@ import com.dearhyunji.planner.proposal.domain.ProposalErrorCode;
 import com.dearhyunji.planner.proposal.dto.MyProposalRowResponse;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto;
 import com.dearhyunji.planner.proposal.dto.ProposalSubmitResponse;
+import com.dearhyunji.planner.proposal.dto.ValidationResultResponse;
 import com.dearhyunji.planner.proposal.service.ProposalCommandService;
 import com.dearhyunji.planner.proposal.service.ProposalQueryService;
 
@@ -88,6 +89,26 @@ public class PlannerProposalController {
                     .withMessage("주소의 의뢰서와 본문의 의뢰서가 달라요."));
         }
         return commandService.saveDraft(plannerId(loginUser.accountId()), tripRequestId, request);
+    }
+
+    @PostMapping("/validate")
+    @Operation(summary = "제안서 제출 전 검증", description = "본문 작업본을 제출과 같은 규칙으로 검증만 하고 저장하지 않습니다. "
+            + "칸마다 정기 휴무 중복, 운영 정보 미확인, 확인 후 30일 초과, 장소함 장소의 폐업·폐업 의심을 VIOLATION으로 표시하고, "
+            + "빈 Day·전체 가격 초과까지 problems에 모읍니다. canSubmit=false면 제출이 422로 막힙니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "검증 완료. 위반이 있어도 200"),
+            @ApiResponse(responseCode = "400", description = "형식 오류 (INVALID_PROPOSAL_DRAFT), 장소 미선택 (MAP_PLACE_REQUIRED), "
+                    + "토큰 오류 (INVALID_PLACE_TOKEN, PLACE_TOKEN_EXPIRED), 휴무 요일 오류 (INVALID_CLOSED_DAYS)"),
+            @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
+            @ApiResponse(responseCode = "403", description = "Planner 온보딩 필요 또는 CSRF 토큰 누락 (FORBIDDEN), "
+                    + "내 의뢰서 (SELF_PROPOSAL)"),
+            @ApiResponse(responseCode = "404", description = "의뢰서 없음 (NOT_FOUND), 장소함에 없는 장소 (LIBRARY_PLACE_NOT_FOUND)"),
+            @ApiResponse(responseCode = "409", description = "열람된 제안서 (PROPOSAL_LOCKED), 마감된 의뢰서 (REQUEST_CLOSED)")
+    })
+    @SecurityRequirement(name = "csrfHeader")
+    ValidationResultResponse validate(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
+            @RequestBody ProposalDraftDto request) {
+        return commandService.validate(plannerId(loginUser.accountId()), request);
     }
 
     @PostMapping

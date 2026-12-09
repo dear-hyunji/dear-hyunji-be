@@ -2,6 +2,7 @@ package com.dearhyunji.planner.proposal.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -35,6 +36,8 @@ import com.dearhyunji.planner.proposal.dto.MyProposalRowResponse;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto.DraftDayDto;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto.DraftItemDto;
+import com.dearhyunji.planner.proposal.dto.ValidationResultResponse;
+import com.dearhyunji.planner.proposal.dto.ValidationResultResponse.ItemValidation;
 import com.dearhyunji.planner.proposal.service.port.ProposalUnlockTarget;
 import com.dearhyunji.planner.proposal.service.port.SlotPlace;
 import com.dearhyunji.support.GuestFixture;
@@ -202,6 +205,68 @@ class ProposalServiceIntegrationTest {
         assertThat(resubmitted).isEqualTo(proposalId);
         assertThat(count("select count(*) from proposal_slots where proposal_id = ? and blind = true", proposalId))
                 .isZero();
+    }
+
+    @Test
+    void 검증은_휴무_미확인_30일_초과_폐업_의심을_칸별_위반으로_돌려주고_제출도_같은_규칙으로_막는다() {
+        long plannerId = planner();
+        long requestId = request();
+        ClosedDay day1 = ClosedDay.valueOf(base.getDayOfWeek().name());
+        ClosedDay day3 = ClosedDay.valueOf(base.plusDays(2).getDayOfWeek().name());
+        long ok = libraryPlace(plannerId, "v-ok", Set.of(), true);
+        long closedOnDay1 = libraryPlace(plannerId, "v-closed", Set.of(day1), true);
+        long unconfirmed = libraryPlace(plannerId, "v-unconfirmed", Set.of(), false);
+        long stale = libraryPlace(plannerId, "v-stale", Set.of(), true);
+        long suspect = libraryPlace(plannerId, "v-suspect", Set.of(), true);
+        long verified = libraryPlace(plannerId, "v-verified", Set.of(), true);
+        jdbcTemplate.update("update place_library_items set closed_days_checked_at = ? where id = ?",
+                java.time.LocalDateTime.now(TimeConfig.BUSINESS_ZONE).minusDays(31), stale);
+        jdbcTemplate.update("update place_library_items set status = 'SUSPECT_CLOSED' where id = ?", suspect);
+        jdbcTemplate.update("update place_library_items set verification_status = 'PUBLIC_DATA_VERIFIED' where id = ?",
+                verified);
+        String token = placeTokenCodec.issue(kakaoPlace("v-direct"));
+        ProposalDraftDto draft = draft(requestId, 0,
+                List.of(library("ok", ok, false, 0), library("closed", closedOnDay1, false, 0),
+                        library("unconfirmed", unconfirmed, false, 0)),
+                List.of(library("stale", stale, false, 0)),
+                List.of(library("suspect", suspect, false, 0), library("verified", verified, false, 0),
+                        direct("direct", token, null, true, List.of(day3.name()))));
+
+        ValidationResultResponse result = commandService.validate(plannerId, draft);
+
+        assertThat(result.items()).extracting(ItemValidation::itemId, ItemValidation::kind, ItemValidation::source)
+                .containsExactly(
+                        tuple("ok", "PASS", "RULE"),
+                        tuple("closed", "VIOLATION", "RULE"),
+                        tuple("unconfirmed", "VIOLATION", "RULE"),
+                        tuple("stale", "VIOLATION", "RULE"),
+                        tuple("suspect", "VIOLATION", "PUBLIC_DATA"),
+                        tuple("verified", "PASS", "PUBLIC_DATA"),
+                        tuple("direct", "VIOLATION", "RULE"));
+        assertThat(result.items()).extracting(ItemValidation::message).containsExactly(
+                "통과 · 운영 정보 확인",
+                "위반 · 정기 휴무(" + weekdayLabel(day1) + ")",
+                "위반 · 운영 정보 미확인",
+                "위반 · 운영 정보 확인 후 30일 지남",
+                "위반 · 폐업 의심 장소",
+                "통과 · 공공데이터 기준",
+                "위반 · 정기 휴무(" + weekdayLabel(day3) + ")");
+        assertThat(result.steps()).extracting(ValidationResultResponse.Step::result, ValidationResultResponse.Step::kind)
+                .containsExactly(tuple("위반 4", "VIOLATION"), tuple("위반 1", "VIOLATION"));
+        assertThat(result.canSubmit()).isFalse();
+        assertThat(result.problems()).containsExactly("위반 5건을 고쳐야 제출돼요.");
+        assertThat(count("select count(*) from proposals where planner_id = ?", plannerId)).isZero();
+
+        expectCode(() -> commandService.submit(plannerId, draft), "VALIDATION_FAILED");
+
+        ValidationResultResponse clean = commandService.validate(plannerId, fullDraft(requestId, ok, 0));
+        assertThat(clean.canSubmit()).isTrue();
+        assertThat(clean.problems()).isEmpty();
+        assertThat(clean.steps()).extracting(ValidationResultResponse.Step::kind).containsOnly("PASS");
+    }
+
+    private static String weekdayLabel(ClosedDay day) {
+        return String.valueOf("월화수목금토일".charAt(day.ordinal()));
     }
 
     @Test
