@@ -78,6 +78,6 @@
 | GET | `/api/planner/me/proposals` | `myProposals` | `MyProposalRow[]` | 제출한 제안서만 최근 제출 순. `unlockCount`는 Unlock 구현 전까지 0 |
 | POST | `/api/planner/me/subscription` | `startPremium` | `PlannerMe` | 결제 시각부터 다음 달 같은 날짜·시각까지(말일 보정), 자동 갱신 켬. 체험 잔여 기간은 이어 붙이지 않음. MVP는 실제 PG 결제 없이 seed 상품으로 시작 |
 | PATCH | `/api/planner/me/subscription` | `setAutoRenew` | `PlannerMe` | 체험: 종료 후 프리미엄 자동 전환 여부. 프리미엄: 끄면 `CANCELED`(기간 끝까지 유지), 기간 안에 켜면 `ACTIVE` |
-| GET | `/api/planner/me/settlements?month=YYYY-MM` | `settlements` | `Settlement` |  |
+| GET | `/api/planner/me/settlements?month=YYYY-MM` | `settlements` | `Settlement` | month 없으면 이번 달, 형식 오류 400 `BAD_REQUEST`. 매일 00:30 배치가 어제까지(최근 3일 재확인) 정산원천 Port를 읽어 원천당 1행으로 저장하므로 오늘 열람은 다음 날부터 보임. `rows`는 날짜·요금제·수수료율별, 최근 날짜부터. 수수료 = 매출 × 열람 시점 수수료율(1원 미만 버림), 되돌림은 음수로 상쇄하고 `unlocks`에서 뺌. `months`는 내역 있는 달(없으면 이번 달). 지급 기능 전까지 `paid=false` |
 
 Guest `feed()`·`ledger()`의 배열 응답은 cursor envelope로 바뀌고 Planner `FeedSummary`에는 `nextCursor`가 추가됩니다. 두 프론트의 `src/api`, `types.ts`, Mock 서버는 연결된 프론트 PR에서 함께 변경해야 합니다.
