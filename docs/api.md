@@ -71,7 +71,7 @@
 | DELETE | `/api/planner/me/library-places/{id}?version={version}` | `removePlace` | `204 No Content` | 물리 삭제가 아니라 보관 해제. `version` 불일치 시 409 `PLACE_UPDATE_CONFLICT` |
 | GET | `/api/planner/me/proposals/draft?requestId={requestId}` | `draft` | `ProposalDraft` | 저장한 작업본, 없으면 내 활동 권역 기간만큼 빈 Day(저장 안 함). 열람됐거나 의뢰서 마감이면 `locked=true` |
 | PUT | `/api/planner/me/proposals/draft?requestId={requestId}` | `saveDraft` | `ProposalDraft` | 작업본만 저장(제출본은 다시 제출 전까지 그대로). 장소 정보는 서버가 장소함·`placeToken`으로 채움. `KAKAO_DIRECT`는 `placeToken`을 즉시 검증해 snapshot 저장하고, 이후 저장은 같은 칸 `id`·`kakaoId`면 토큰 없이 유지. 미확인 운영 정보도 임시저장 허용 |
-| POST | `/api/planner/me/proposals/validate` | `validate` | `ValidationResult` | 제출과 같은 규칙으로 검증만 하고 저장하지 않음. 칸마다 휴무 중복·운영 정보 미확인·확인 후 30일 초과(장소함·`KAKAO_DIRECT` 모두), 장소함 장소의 `SUSPECT_CLOSED`·`CLOSED`를 `VIOLATION`으로 표시. 빈 Day·전체 가격 초과·위반 건수는 `problems`. `steps`는 지금 `1 규칙`·`2 영업 상태` 두 단계, `needsResponse`는 AI 의미 검증 전까지 항상 `false`. 고칠 수 없는 제안서는 제출과 같은 409 |
+| POST | `/api/planner/me/proposals/validate` | `validate` | `ValidationResult` | 제출과 같은 규칙으로 검증만 하고 저장하지 않음. 칸마다 휴무 중복·운영 정보 미확인·확인 후 30일 초과(방문일이 아니라 검증 시점 기준, 장소함·`KAKAO_DIRECT` 모두), 장소함 장소의 `SUSPECT_CLOSED`·`CLOSED`를 `VIOLATION`으로 표시. 빈 Day·전체 가격 초과·위반 건수는 `problems`. `steps`는 지금 `1 규칙`·`2 영업 상태` 두 단계, `needsResponse`는 AI 의미 검증 전까지 항상 `false`. 고칠 수 없는 제안서는 제출과 같은 409 |
 | POST | `/api/planner/me/proposals/ai-picks` | `aiPicks` | `AiPick[]` |  |
 | POST | `/api/planner/me/proposals/route` | `route` | `RouteResult[]` |  |
 | POST | `/api/planner/me/proposals` | `submit` | `{ proposalId: string }` | `validate`의 `canSubmit=false`면 422 `VALIDATION_FAILED`(message는 `problems` 첫 번째). 열람 전이면 다시 제출해 같은 `proposalId`의 칸을 교체 |

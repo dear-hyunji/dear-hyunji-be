@@ -84,7 +84,8 @@ public class ProposalValidator {
         }
         long violatingItems = items.stream().filter(item -> VIOLATION.equals(item.kind())).count();
         if (violatingItems > 0) {
-            problems.add("규칙 위반 " + violatingItems + "건을 고쳐야 제출돼요.");
+            // 규칙 위반과 영업 상태 위반(폐업·폐업 의심)을 합친 칸 수다.
+            problems.add("위반 " + violatingItems + "건을 고쳐야 제출돼요.");
         }
 
         List<Step> steps = List.of(
@@ -93,6 +94,10 @@ public class ProposalValidator {
         return new ValidationResultResponse(items, steps, problems.isEmpty(), problems);
     }
 
+    /**
+     * 30일은 방문일이 아니라 검증(제출) 시점 기준이다. 방문일 기준이면 30일보다 먼 여행은 오늘 다시 확인해도
+     * 통과할 수 없다. 방문 직전 변동은 제출 전 재확인과 장소함 재검증 배치(폐업 의심)로 보완한다.
+     */
     private static List<String> ruleReasons(DraftContent.Item item, ClosedDay weekday, LocalDateTime now) {
         List<String> reasons = new ArrayList<>();
         if (!item.operatingInfoConfirmed()) {

@@ -254,7 +254,7 @@ class ProposalServiceIntegrationTest {
         assertThat(result.steps()).extracting(ValidationResultResponse.Step::result, ValidationResultResponse.Step::kind)
                 .containsExactly(tuple("위반 4", "VIOLATION"), tuple("위반 1", "VIOLATION"));
         assertThat(result.canSubmit()).isFalse();
-        assertThat(result.problems()).containsExactly("규칙 위반 5건을 고쳐야 제출돼요.");
+        assertThat(result.problems()).containsExactly("위반 5건을 고쳐야 제출돼요.");
         assertThat(count("select count(*) from proposals where planner_id = ?", plannerId)).isZero();
 
         expectCode(() -> commandService.submit(plannerId, draft), "VALIDATION_FAILED");
