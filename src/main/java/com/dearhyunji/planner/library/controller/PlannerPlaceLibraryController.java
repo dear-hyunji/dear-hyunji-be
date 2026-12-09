@@ -94,7 +94,8 @@ public class PlannerPlaceLibraryController {
     @Operation(
             summary = "장소함 등록 또는 복원",
             description = "카카오 검색에서 받은 유효한 placeToken으로 장소를 등록합니다. 보관 해제했던 같은 장소라면 "
-                    + "최신 카카오 스냅샷과 입력값으로 복원하며, 신규 등록과 복원 모두 활성 장소 300개 제한을 적용합니다.")
+                    + "최신 카카오 스냅샷과 입력값으로 복원하며, 신규 등록과 복원 모두 활성 장소 300개 제한을 적용합니다. "
+                    + "식당·카페·숙소는 적재된 인허가데이터로 영업 상태를 확인해 verificationStatus를 정합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "등록 또는 복원 성공"),
             @ApiResponse(responseCode = "400", description = "필수값 누락 (BAD_REQUEST), 토큰 오류 (INVALID_PLACE_TOKEN), "
@@ -102,7 +103,8 @@ public class PlannerPlaceLibraryController {
             @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
             @ApiResponse(responseCode = "403", description = "Planner 온보딩 필요 또는 CSRF 토큰 누락 (FORBIDDEN)"),
             @ApiResponse(responseCode = "409", description = "이미 활성 장소로 저장됨 (DUPLICATE_PLACE), "
-                    + "활성 장소 300개 초과 (LIBRARY_FULL)")
+                    + "활성 장소 300개 초과 (LIBRARY_FULL)"),
+            @ApiResponse(responseCode = "422", description = "공공데이터에서 이미 폐업한 장소로 확인됨 (PLACE_CLOSED)")
     })
     @SecurityRequirement(name = "csrfHeader")
     LibraryPlaceResponse add(

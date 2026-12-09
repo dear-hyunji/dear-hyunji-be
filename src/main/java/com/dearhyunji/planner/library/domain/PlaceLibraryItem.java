@@ -201,6 +201,23 @@ public class PlaceLibraryItem {
         this.updatedAt = refreshed;
     }
 
+    /**
+     * 등록·복원 때 공공데이터로 확인한 결과를 남긴다. 영업 중과 매칭되면 PUBLIC_DATA_VERIFIED, 확인했지만 매칭이 없거나
+     * 판단할 수 없으면 KAKAO_ONLY다. 조회 실패(checked=false)는 장애만으로 상태를 바꾸지 않도록 아무것도 바꾸지 않는다.
+     */
+    public void applyPublicDataCheck(boolean checked, String source, String publicDataId, LocalDateTime now) {
+        if (!checked) {
+            return;
+        }
+        LocalDateTime checkedAt = Objects.requireNonNull(now, "now");
+        boolean verified = source != null && publicDataId != null;
+        this.verificationStatus = verified ? PlaceVerificationStatus.PUBLIC_DATA_VERIFIED : PlaceVerificationStatus.KAKAO_ONLY;
+        this.publicDataSource = verified ? optionalText(source, "publicDataSource", 50) : null;
+        this.publicDataId = verified ? optionalText(publicDataId, "publicDataId", 100) : null;
+        this.publicDataCheckedAt = checkedAt;
+        this.updatedAt = checkedAt;
+    }
+
     public void archive(LocalDateTime now) {
         LocalDateTime archived = Objects.requireNonNull(now, "now");
         if (archivedAt == null) {

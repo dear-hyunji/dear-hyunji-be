@@ -1,6 +1,6 @@
 # ADR-0006: 영업 상태 공공데이터 공급자와 카카오 장소 매칭 기준
 
-- 상태: 제안 (Reviewer 승인 후 확정)
+- 상태: 확정 (#25 Reviewer 승인, 2026-12-09)
 - 날짜: 2026-12-08
 - Owner: 홍정현 / PlaceLibrary·BusinessStatus
 - 필수 Reviewer: 조석래 / Guest API·Unlock·MyPlan
@@ -79,8 +79,8 @@ ADR-0005는 장소 등록 때 공공데이터로 정상 영업·폐업을 확인
 - `UNIQUE (source, management_no)`
 - `(normalized_road_address)`, `(latitude, longitude)`, `(normalized_name)` 인덱스
 - `public_business_sync_states (source PK, last_success_point DATETIME(6), last_run_at, last_error VARCHAR(500))`
-- 원천 영업상태는 상태명 기준으로 묶습니다: 영업/정상 → `OPEN`, 휴업 → `SUSPENDED`, 폐업 → `CLOSED`, 취소·말소·만료·정지 등 나머지 → `OTHER`. 정확한 코드 값은 구현 첫 단계에서 실제 응답과 코드표로 확인해 테스트에 고정합니다.
-- 원천 좌표는 보정계수 미적용 Bessel 중부원점TM(EPSG:5174)으로 봅니다. EPSG:2097로 소개하는 자료도 있어 구현 첫 단계에서 알려진 지점 하나를 두 좌표계로 각각 바꿔 보고 오차가 작은 쪽으로 확정합니다. 적재할 때 `proj4j`로 WGS84로 바꿔 저장하고, 그 지점으로 변환 오차를 테스트에 고정합니다.
+- 원천 영업상태는 상태명(`SALS_STTS_NM`) 기준으로 묶습니다: 폐업 → `CLOSED`, 휴업 → `SUSPENDED`, 영업/정상 → `OPEN`, 취소·말소·만료·정지 등 나머지 → `OTHER`. 실제 값은 아래 "실제 호출로 확인한 것"에 있습니다.
+- 원천 좌표는 보정계수 미적용 Bessel 중부원점TM(EPSG:5174)입니다(실제 지점으로 확인, 아래 참고). 적재할 때 `proj4j`로 WGS84로 바꿔 저장합니다.
 - 이 테이블은 BusinessStatus 모듈 소유입니다. PlaceLibrary는 Entity·Repository를 직접 참조하지 않고 `BusinessStatusVerifier` Port만 씁니다.
 
 ### 4. 매칭 기준
@@ -133,12 +133,31 @@ ADR-0005는 장소 등록 때 공공데이터로 정상 영업·폐업을 확인
 - Guest 쪽 코드는 바뀌지 않습니다. 열람 뒤 재검증으로 `SUSPECT_CLOSED`가 된 장소를 내 일정(MyPlan)에서 경고로 보여 줄지는 MyPlan Owner(조석래)가 정하며, MVP에서는 보여 주지 않습니다.
 - 원천이 약 2일 늦게 반영되므로 최근 2~3일 안에 폐업한 곳은 정상으로 보일 수 있습니다. 제출 검증의 플래너 운영 정보 확인(30일)이 이 틈을 보완합니다.
 
-## 구현 첫 단계에서 확인할 것
+## 실제 호출로 확인한 것 (2026-12-09, 일반음식점)
 
-공식 문서에 응답 필드 목록이 나와 있지 않아, 아래는 실제 호출로 확인한 뒤 이 문서를 고칩니다.
+공식 문서에 응답 필드 목록이 없어 개발계정 키로 직접 호출해 확인했습니다.
 
-- 업종별 정확한 API 경로(`general_restaurants` 외)와 응답 필드명(관리번호, 영업상태코드·명, 폐업일자, 좌표, 도로명 주소)
-- 영업상태코드 값 목록
-- 원천 좌표계(EPSG:5174와 EPSG:2097 중 어느 쪽인지)
-- 업종별 개발계정 일 트래픽과 시연 권역 초기 적재에 필요한 호출 수
-- 관광식당·외국인관광도시민박업 등 소수 업종의 실제 데이터 존재 여부
+- 호출 주소는 `https://apis.data.go.kr/1741000/general_restaurants/info`입니다. 문서의 기본 주소 끝에 `/info`가 필요하며, 없으면 `NO_OPENAPI_SERVICE_ERROR`입니다. 요청: `serviceKey`, `pageNo`, `numOfRows`(최대 100), `returnType=json`, 조건 `cond[필드::EQ|GTE|LT|LIKE]`.
+- 응답 필드(`response.body.items.item[]`):
+
+| 필드 | 뜻 | 적재 컬럼 |
+|---|---|---|
+| `MNG_NO` | 관리번호 (예 `5730000-101-2026-00486`) | `management_no` |
+| `OPN_ATMY_GRP_CD` | 개방자치단체코드 | `local_government_code` |
+| `BPLC_NM` | 사업장명 | `business_name` |
+| `ROAD_NM_ADDR`, `LOTNO_ADDR` | 도로명·지번 주소 | `road_address`, `jibun_address` |
+| `SALS_STTS_CD`, `SALS_STTS_NM` | 영업상태 `01` 영업/정상, `03` 폐업 | `status_code`, `status` |
+| `DTL_SALS_STTS_CD`, `DTL_SALS_STTS_NM` | 상세 영업상태 (`01` 영업, `02` 폐업) | 적재 안 함 |
+| `CLSBIZ_YMD` | 폐업일자 `YYYY-MM-DD`, 영업 중이면 빈 문자열 | `closed_date` |
+| `CRD_INFO_X`, `CRD_INFO_Y` | 중부원점TM 좌표, 없으면 빈 문자열 | `longitude`, `latitude` (WGS84 변환) |
+| `DAT_UPDT_PNT` | 데이터갱신시점 `YYYY-MM-DD HH:mm:ss` | `source_updated_at` |
+
+- 좌표계는 **EPSG:5174로 확정**했습니다. 신세계백화점 본점(서울 중구 소공로 63) 입점 업소 좌표를 5174로 바꾸면 실제 위치와 약 15m, 2097로 바꾸면 약 250m 서쪽으로 어긋납니다. 이 지점을 `TmCoordinateConverterTest`에 고정했습니다.
+- 응답이 매우 느립니다. 100건 한 페이지에 약 40초가 걸리고, `LIKE` 조건을 넣으면 시간 초과로 `HTTP_ERROR`(04)가 납니다. 등록 때 실시간 호출하지 않고 적재하는 2절 결정이 맞으며, 동기화는 `EQ`·`GTE` 조건만 씁니다.
+- 일반음식점 전국 약 231만 건 중 폐업이 약 164만 건입니다.
+
+## 다음 단계에서 확인할 것
+
+- 일반음식점 외 업종의 API 경로와 필드 차이(제과점 `bakeries`, 숙박업 `lodgings`, 관광숙박업 `tourist_accommodations`는 카탈로그에서 확인, 휴게음식점·외국인관광도시민박업은 미확인)
+- 휴업·취소 등 `01`·`03` 밖의 영업상태 코드 값
+- 응답 속도를 고려한 시연 권역 초기 적재 호출 수와 일간 동기화 소요 시간

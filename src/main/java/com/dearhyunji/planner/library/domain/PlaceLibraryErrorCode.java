@@ -10,7 +10,8 @@ public enum PlaceLibraryErrorCode implements ErrorCode {
     LIBRARY_PLACE_NOT_FOUND(HttpStatus.NOT_FOUND, "현재 장소함에서 해당 장소를 찾을 수 없어요."),
     LIBRARY_FULL(HttpStatus.CONFLICT, "장소함에는 활성 장소를 최대 300곳까지 저장할 수 있어요."),
     DUPLICATE_PLACE(HttpStatus.CONFLICT, "이미 장소함에 저장된 장소예요."),
-    PLACE_UPDATE_CONFLICT(HttpStatus.CONFLICT, "장소가 다른 요청에서 수정됐어요. 최신 정보를 다시 확인해 주세요.");
+    PLACE_UPDATE_CONFLICT(HttpStatus.CONFLICT, "장소가 다른 요청에서 수정됐어요. 최신 정보를 다시 확인해 주세요."),
+    PLACE_CLOSED(HttpStatus.UNPROCESSABLE_CONTENT, "공공데이터에서 이미 폐업한 장소로 확인돼 담을 수 없어요.");
 
     private final HttpStatus status;
     private final String message;
