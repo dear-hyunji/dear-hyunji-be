@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -29,6 +30,9 @@ import com.dearhyunji.guest.proposal.domain.UnlockScope;
 import com.dearhyunji.guest.proposal.dto.UnlockResultResponse;
 import com.dearhyunji.guest.proposal.repository.UnlockRepository;
 import com.dearhyunji.guest.proposal.service.port.ProposalBlindSlotReader;
+import com.dearhyunji.guest.proposal.service.port.ProposalSlotPriceReader;
+import com.dearhyunji.guest.proposal.service.port.ProposalSlotPrices;
+import com.dearhyunji.guest.proposal.service.port.ProposalSlotPrices.BlindSlotPrice;
 import com.dearhyunji.guest.proposal.service.port.UnlockReader;
 import com.dearhyunji.guest.proposal.service.port.UnlockedSlots;
 import com.dearhyunji.guest.triprequest.domain.TripRequest;
@@ -51,6 +55,7 @@ public class UnlockService implements UnlockReader {
     private final WalletLedgerService walletLedgerService;
     private final ProposalUnlockLocker proposalLocker;
     private final ProposalBlindSlotReader blindSlotReader;
+    private final ProposalSlotPriceReader slotPriceReader;
     private final SubscriptionSnapshotReader subscriptionReader;
     private final TransactionTemplate readTransaction;
     private final TransactionTemplate writeTransaction;
@@ -62,6 +67,7 @@ public class UnlockService implements UnlockReader {
             WalletLedgerService walletLedgerService,
             ProposalUnlockLocker proposalLocker,
             ProposalBlindSlotReader blindSlotReader,
+            ProposalSlotPriceReader slotPriceReader,
             SubscriptionSnapshotReader subscriptionReader,
             PlatformTransactionManager transactionManager,
             Clock clock) {
@@ -71,6 +77,7 @@ public class UnlockService implements UnlockReader {
         this.walletLedgerService = walletLedgerService;
         this.proposalLocker = proposalLocker;
         this.blindSlotReader = blindSlotReader;
+        this.slotPriceReader = slotPriceReader;
         this.subscriptionReader = subscriptionReader;
         this.readTransaction = new TransactionTemplate(transactionManager);
         this.readTransaction.setReadOnly(true);
@@ -81,8 +88,22 @@ public class UnlockService implements UnlockReader {
     public UnlockResultResponse unlockAll(long accountId, IdempotencyKey key, long proposalId) {
         long guestProfileId = guestProfileId(accountId);
         String requestHash = IdempotencyKey.requestHash("scope=ALL&proposalId=" + proposalId);
+        return execute(guestProfileId, key, requestHash,
+                () -> unlockAllLocked(guestProfileId, key, proposalId, requestHash));
+    }
+
+    public UnlockResultResponse unlockSlot(long accountId, IdempotencyKey key, long proposalId, long slotId) {
+        long guestProfileId = guestProfileId(accountId);
+        String requestHash = IdempotencyKey.requestHash(
+                "scope=SLOT&proposalId=" + proposalId + "&slotId=" + slotId);
+        return execute(guestProfileId, key, requestHash,
+                () -> unlockSlotLocked(guestProfileId, key, proposalId, slotId, requestHash));
+    }
+
+    private UnlockResultResponse execute(long guestProfileId, IdempotencyKey key, String requestHash,
+            Supplier<UnlockResultResponse> unlock) {
         try {
-            return writeTransaction.execute(status -> unlockAllLocked(guestProfileId, key, proposalId, requestHash));
+            return writeTransaction.execute(status -> unlock.get());
         } catch (DataIntegrityViolationException raced) {
             return readTransaction.execute(status -> unlockRepository
                     .findByGuestProfileIdAndIdempotencyKey(guestProfileId, key.value())
@@ -147,6 +168,42 @@ public class UnlockService implements UnlockReader {
         return result(unlock, blindSlotReader.getBlindSlotIds(proposalId));
     }
 
+    private UnlockResultResponse unlockSlotLocked(long guestProfileId, IdempotencyKey key, long proposalId,
+            long slotId, String requestHash) {
+        walletLedgerService.lock(guestProfileId);
+        var existing = unlockRepository.findByGuestProfileIdAndIdempotencyKey(guestProfileId, key.value());
+        if (existing.isPresent()) {
+            return replay(existing.get(), requestHash);
+        }
+        if (unlockRepository.existsByGuestProfileIdAndProposalIdAndScope(guestProfileId, proposalId,
+                UnlockScope.ALL)
+                || unlockRepository.existsByGuestProfileIdAndProposalSlotId(guestProfileId, slotId)) {
+            throw new ApiException(UnlockErrorCode.ALREADY_UNLOCKED);
+        }
+
+        ProposalUnlockTarget target = proposalLocker.lockForUnlock(proposalId);
+        requireUnlockable(guestProfileId, target.tripRequestId());
+        BlindSlotPrice slot = slotPriceReader.getSlotPrices(proposalId).find(slotId)
+                .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
+
+        long slotPaid = unlockRepository.sumPrice(guestProfileId, proposalId, UnlockScope.SLOT);
+        long remaining = Math.max(0, target.fullPriceOriginal() - slotPaid);
+        long price = Math.min(slot.price(), remaining);
+        PlanSnapshot plan = subscriptionReader.getSubscriptionSnapshot(target.plannerId());
+        long balanceBefore = walletLedgerService.balance(guestProfileId).total();
+
+        Unlock unlock = unlockRepository.saveAndFlush(Unlock.slot(guestProfileId, proposalId, slotId,
+                target.plannerId(), target.tripRequestId(), price, plan.plan(), plan.feeRateBps(), balanceBefore,
+                key.value(), requestHash, LocalDateTime.now(clock)));
+        if (price > 0) {
+            SpendResult spent = walletLedgerService.spend(guestProfileId, LedgerKind.UNLOCK_SLOT, price,
+                    unlock.getId());
+            unlock.recordSpend(spent.ledgerEntryId(), spent.balanceAfter().total());
+        }
+        return new UnlockResultResponse(price, unlock.getBalanceAfter(), remaining - price,
+                List.of(String.valueOf(slotId)));
+    }
+
     private void requireUnlockable(long guestProfileId, long tripRequestId) {
         TripRequest request = tripRequestRepository.findById(tripRequestId)
                 .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
@@ -164,6 +221,13 @@ public class UnlockService implements UnlockReader {
     private UnlockResultResponse replay(Unlock unlock, String requestHash) {
         if (!unlock.matchesRequest(requestHash)) {
             throw new ApiException(IdempotencyErrorCode.IDEMPOTENCY_KEY_REUSED);
+        }
+        if (unlock.getScope() == UnlockScope.SLOT) {
+            ProposalSlotPrices prices = slotPriceReader.getSlotPrices(unlock.getProposalId());
+            long slotPaid = unlockRepository.sumSlotPriceUpTo(unlock.getGuestProfileId(), unlock.getProposalId(),
+                    unlock.getId());
+            return new UnlockResultResponse(unlock.getPriceSnapshot(), unlock.getBalanceAfter(),
+                    Math.max(0, prices.fullPrice() - slotPaid), List.of(String.valueOf(unlock.getProposalSlotId())));
         }
         return result(unlock, blindSlotReader.getBlindSlotIds(unlock.getProposalId()));
     }

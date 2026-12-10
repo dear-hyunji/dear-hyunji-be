@@ -74,14 +74,32 @@ public class Unlock {
     public static Unlock all(long guestProfileId, long proposalId, long plannerId, long tripRequestId,
             long price, PlanType plan, int feeRateBps, long balanceBefore,
             String idempotencyKey, String requestHash, LocalDateTime now) {
+        Unlock unlock = create(guestProfileId, proposalId, plannerId, tripRequestId, price, plan, feeRateBps,
+                balanceBefore, idempotencyKey, requestHash, now);
+        unlock.fullProposalId = proposalId;
+        unlock.scope = UnlockScope.ALL;
+        return unlock;
+    }
+
+    public static Unlock slot(long guestProfileId, long proposalId, long slotId, long plannerId, long tripRequestId,
+            long price, PlanType plan, int feeRateBps, long balanceBefore,
+            String idempotencyKey, String requestHash, LocalDateTime now) {
+        Unlock unlock = create(guestProfileId, proposalId, plannerId, tripRequestId, price, plan, feeRateBps,
+                balanceBefore, idempotencyKey, requestHash, now);
+        unlock.proposalSlotId = slotId;
+        unlock.scope = UnlockScope.SLOT;
+        return unlock;
+    }
+
+    private static Unlock create(long guestProfileId, long proposalId, long plannerId, long tripRequestId,
+            long price, PlanType plan, int feeRateBps, long balanceBefore,
+            String idempotencyKey, String requestHash, LocalDateTime now) {
         if (price < 0) {
             throw new IllegalArgumentException("price must not be negative");
         }
         Unlock unlock = new Unlock();
         unlock.guestProfileId = guestProfileId;
         unlock.proposalId = proposalId;
-        unlock.fullProposalId = proposalId;
-        unlock.scope = UnlockScope.ALL;
         unlock.plannerId = plannerId;
         unlock.tripRequestId = tripRequestId;
         unlock.priceSnapshot = price;

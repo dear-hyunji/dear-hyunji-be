@@ -41,7 +41,7 @@
 | GET | `/api/trip-requests/{id}/proposals?sort={sort}` | `proposalsOf` | `ProposalSummary[]` |  |
 | GET | `/api/proposals/{id}` | `proposal` | `Proposal` | 잠긴 칸은 실제 좌표 대신 0~100 상대좌표 `mapPos`만 반환 |
 | GET | `/api/proposals/{proposalId}/slots/{slotId}/content` | `slotContent` | `SlotContent` | 공개 칸 또는 열람 권한 확인 후 제출 당시 장소 snapshot 반환 |
-| POST | `/api/proposals/{proposalId}/unlocks` | `unlock` | `UnlockResult` | Idempotency-Key. 의뢰서 주인만(403 `FORBIDDEN`). 지금은 `scope=ALL`만, `SLOT`은 400 `SLOT_UNLOCK_NOT_SUPPORTED`(F-CRD-05). 차감 = max(0, 전체가 - 이미 연 칸 가격 합), 0이면 원장 기록 없음. 없거나 제출 전 제안서 404 `NOT_FOUND`, 기한 지난 제안서 409 `INVALID_TRANSITION`. 첫 열람이면 제안서가 `LOCKED`가 됨 |
+| POST | `/api/proposals/{proposalId}/unlocks` | `unlock` | `UnlockResult` | Idempotency-Key. 의뢰서 주인만(403 `FORBIDDEN`). `scope=ALL`은 전부, `scope=SLOT`은 `slotId` 칸 하나(없으면 400 `BAD_REQUEST`). 전체 열기 차감 = max(0, 전체가 - 이미 연 칸 가격 합), 칸 열기 차감 = min(칸 가격, 남은 전체가), 0이면 원장 기록 없음. `fullPriceNow`는 열고 난 뒤 남은 전체가(전체 열기는 0). 이미 연 칸이나 전체 열기 뒤 칸 열기 409 `ALREADY_UNLOCKED`. 없거나 제출 전 제안서, 그 제안서의 가린 칸이 아니면 404 `NOT_FOUND`, 기한 지난 제안서 409 `INVALID_TRANSITION`. 첫 열람이면 제안서가 `LOCKED`가 됨 |
 | GET | `/api/me/wallet` | `wallet` | `Wallet` | 충전 도장 `paid`, 보너스 도장 `bonus`. 설정 전 409 `SETUP_REQUIRED` |
 | GET | `/api/me/ledger?cursor={cursor?}&limit={1..100}` | `ledger` | `CursorPage<LedgerItem>` | 원장 최신순. `amount`는 충전·보너스·되돌림 양수, 열람 음수. `at`은 +09:00 ISO-8601. cursor는 로그인 사용자에 묶임 |
 | GET | `/api/charge-packages` | `chargePackages` | `ChargePackage[]` | 인증 불필요. 판매 중 상품만 표시 순서대로 |
