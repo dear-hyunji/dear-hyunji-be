@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -32,7 +33,8 @@ import com.dearhyunji.planner.proposal.service.ProposalCommandService;
  * 의뢰서에 맞는 장소함 장소 추천(F-LIB-04).
  * 코드가 먼저 후보를 거르고(OPEN만, 여행 기간 내내 휴무인 곳 제외) 목적 점수로 줄인 뒤, LLM은 그중에서 고르고 이유만 쓴다.
  * LLM이 없거나 실패하거나 후보에 없는 장소만 내놓으면 목적 점수로 대신 추천한다.
- * DB 트랜잭션 밖에서 LLM을 부른다.
+ * DB 트랜잭션 밖에서 LLM을 부른다. 같은 데이터면 지난 결과를 다시 쓰고 플래너별 호출 수를 제한한다(AiPickCallGuard).
+ * 외부로 보내는 메모·요청사항의 전화번호·이메일은 가린다.
  */
 @Service
 public class AiPickService {
@@ -40,7 +42,13 @@ public class AiPickService {
     static final int MAX_PICKS = 5;
     static final int MAX_LLM_CANDIDATES = 40;
     static final int MAX_MEMO_LENGTH = 200;
-    static final int MAX_REASON_LENGTH = 100;
+    static final int MAX_REASON_LENGTH = 80;
+    static final String CONTACT_MASK = "[연락처]";
+
+    // 외부 LLM으로 보내는 플래너 메모·의뢰서 요청사항에서 전화번호(휴대폰·지역번호, +82 포함)와 이메일을 가린다.
+    private static final Pattern PHONE = Pattern.compile(
+            "(?<!\\d)(?:\\+82[-.\\s]?|0)\\d{1,2}[-.\\s]?\\d{3,4}[-.\\s]?\\d{4}(?!\\d)");
+    private static final Pattern EMAIL = Pattern.compile("[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+");
 
     static final String SYSTEM_PROMPT = """
             너는 한국 여행 플래너가 제안서를 쓸 때 장소 고르기를 돕는 도우미다.
@@ -55,15 +63,18 @@ public class AiPickService {
     private final ProposalCommandService commandService;
     private final RecommendablePlaceReader placeReader;
     private final LlmClient llmClient;
+    private final AiPickCallGuard callGuard;
     private final ObjectMapper objectMapper;
 
     public AiPickService(ProposalCommandService commandService,
             RecommendablePlaceReader placeReader,
             LlmClient llmClient,
+            AiPickCallGuard callGuard,
             ObjectMapper objectMapper) {
         this.commandService = commandService;
         this.placeReader = placeReader;
         this.llmClient = llmClient;
+        this.callGuard = callGuard;
         this.objectMapper = objectMapper;
     }
 
@@ -83,12 +94,29 @@ public class AiPickService {
         if (ranked.isEmpty()) {
             return List.of();
         }
+        // 목적 점수가 0인 장소도 LLM 후보에는 남긴다. 요청사항("기념품 사고 싶어요")이나 메모로 맞을 수 있어서다.
+        // 점수순이라 뒤쪽에 놓이고, 규칙 추천에서는 근거를 댈 수 없어 뺀다.
         List<RecommendablePlace> shortlist = ranked.subList(0, Math.min(MAX_LLM_CANDIDATES, ranked.size()));
-        return llmPicks(request, shortlist).orElseGet(() -> rulePicks(request, ranked));
+        return llmPicks(plannerId, request, shortlist).orElseGet(() -> rulePicks(request, ranked));
     }
 
-    private Optional<List<AiPickResponse>> llmPicks(TripRequestView request, List<RecommendablePlace> shortlist) {
-        Optional<String> answer = llmClient.completeJson(SYSTEM_PROMPT, userData(request, shortlist));
+    /** 같은 데이터의 지난 결과가 있으면 그대로, 호출 한도를 넘었으면 부르지 않고 빈 값(규칙 추천으로 대신). */
+    private Optional<List<AiPickResponse>> llmPicks(long plannerId, TripRequestView request,
+            List<RecommendablePlace> shortlist) {
+        String data = userData(request, shortlist);
+        Optional<List<AiPickResponse>> cached = callGuard.cached(plannerId, data);
+        if (cached.isPresent()) {
+            return cached;
+        }
+        if (!callGuard.tryAcquire(plannerId)) {
+            return Optional.empty();
+        }
+        Optional<List<AiPickResponse>> picks = parse(llmClient.completeJson(SYSTEM_PROMPT, data), shortlist);
+        picks.ifPresent(found -> callGuard.remember(plannerId, data, found));
+        return picks;
+    }
+
+    private Optional<List<AiPickResponse>> parse(Optional<String> answer, List<RecommendablePlace> shortlist) {
         if (answer.isEmpty()) {
             return Optional.empty();
         }
@@ -149,7 +177,7 @@ public class AiPickService {
         requestData.put("budgetPerPersonWon", request.budgetPerPersonWon());
         requestData.put("excludedTransports", request.excludedTransports().stream()
                 .sorted().map(Transport::label).toList());
-        requestData.put("notes", request.notes() == null ? "" : request.notes());
+        requestData.put("notes", maskContacts(request.notes()));
         requestData.put("startDate", request.regionStartDate().toString());
         requestData.put("endDate", request.regionEndDate().toString());
 
@@ -160,7 +188,7 @@ public class AiPickService {
             candidate.put("name", place.name());
             candidate.put("category", PlaceCategoryValue.from(place.category()));
             candidate.put("kakaoCategory", place.kakaoCategoryName());
-            candidate.put("memo", truncate(place.memo(), MAX_MEMO_LENGTH));
+            candidate.put("memo", truncate(maskContacts(place.memo()), MAX_MEMO_LENGTH));
             candidates.add(candidate);
         }
         Map<String, Object> data = new LinkedHashMap<>();
@@ -175,6 +203,13 @@ public class AiPickService {
             days.add(ClosedDay.valueOf(date.getDayOfWeek().name()));
         }
         return days;
+    }
+
+    static String maskContacts(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        return PHONE.matcher(EMAIL.matcher(text).replaceAll(CONTACT_MASK)).replaceAll(CONTACT_MASK);
     }
 
     private static String truncate(String value, int max) {

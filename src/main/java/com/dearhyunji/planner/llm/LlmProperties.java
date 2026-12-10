@@ -18,13 +18,18 @@ public record LlmProperties(
         Duration readTimeout
 ) {
 
+    public static final URI DEFAULT_BASE_URL = URI.create("https://api.openai.com/v1");
+    public static final String DEFAULT_MODEL = "gpt-6-luna";
+
+    /** LLM_BASE_URL=, LLM_MODEL= 처럼 환경 변수를 빈 값으로 두면 yml 기본값 대신 빈 값이 들어오므로 여기서 기본값으로 바꾼다. */
     public LlmProperties {
-        if (baseUrl == null || !"https".equalsIgnoreCase(baseUrl.getScheme())) {
+        if (baseUrl == null || baseUrl.toString().isBlank()) {
+            baseUrl = DEFAULT_BASE_URL;
+        }
+        if (!"https".equalsIgnoreCase(baseUrl.getScheme())) {
             throw new IllegalArgumentException("app.llm.base-url must be an HTTPS URL");
         }
-        if (model == null || model.isBlank()) {
-            throw new IllegalArgumentException("app.llm.model is required");
-        }
+        model = model == null || model.isBlank() ? DEFAULT_MODEL : model.strip();
         if (connectTimeout == null || connectTimeout.isZero() || connectTimeout.isNegative()) {
             throw new IllegalArgumentException("app.llm.connect-timeout must be positive");
         }

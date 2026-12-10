@@ -96,7 +96,8 @@ public final class RouteEstimator {
         if (!excluded.contains(Transport.TAXI)) {
             return Mode.TAXI;
         }
-        return walk ? Mode.WALK : null;
+        // 탈것을 모두 뺐어도 도보 거리가 아니면 걷게 두지 않는다(20km 도보 5시간 같은 안내 방지). 플래너가 직접 확인한다.
+        return null;
     }
 
     static int minutes(double roadMeters, Mode mode) {

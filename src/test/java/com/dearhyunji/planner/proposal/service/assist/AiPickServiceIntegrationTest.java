@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -129,6 +130,25 @@ class AiPickServiceIntegrationTest {
                 .contains("\"id\":\"" + cafe + "\"", "\"memo\":\"오션뷰 2층 창가\"", "\"notes\":\"조용한 곳\"",
                         "\"purposes\":[\"힐링\",\"먹거리\"]", "\"excludedTransports\":[\"렌터카\"]")
                 .doesNotContain("폐업 의심 카페");
+    }
+
+    @Test
+    void 같은_데이터로_다시_열면_LLM을_다시_부르지_않고_장소함이_바뀌면_새로_부르며_연락처는_가려서_보낸다() {
+        long plannerId = planner();
+        long requestId = request();
+        long cafe = place(plannerId, "바다 카페", PlaceCategory.CAFE, "사장님 010-1234-5678", Set.of());
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
+                "{\"picks\":[{\"id\":\"" + cafe + "\",\"reason\":\"힐링 1순위에 맞아요.\"}]}"));
+
+        List<AiPickResponse> first = aiPickService.aiPicks(plannerId, requestId);
+        assertThat(aiPickService.aiPicks(plannerId, requestId)).isEqualTo(first);
+        verify(llmClient, times(1)).completeJson(anyString(), anyString());
+
+        place(plannerId, "물회집", PlaceCategory.RESTAURANT, "", Set.of());
+        aiPickService.aiPicks(plannerId, requestId);
+        ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);
+        verify(llmClient, times(2)).completeJson(anyString(), data.capture());
+        assertThat(data.getValue()).contains("사장님 [연락처]").doesNotContain("010-1234-5678");
     }
 
     @Test

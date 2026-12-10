@@ -31,9 +31,11 @@ class RouteEstimatorTest {
                 .isEqualTo(Mode.PUBLIC_TRANSIT);
         assertThat(RouteEstimator.choose(5_000, Set.of(Transport.OWN_CAR, Transport.RENTAL_CAR,
                 Transport.PUBLIC_TRANSIT))).isEqualTo(Mode.TAXI);
-        // 탈것을 모두 뺐으면 멀어도 걷는다. 도보까지 빼면 고를 수단이 없다.
-        assertThat(RouteEstimator.choose(5_000, Set.of(Transport.OWN_CAR, Transport.RENTAL_CAR,
-                Transport.PUBLIC_TRANSIT, Transport.TAXI))).isEqualTo(Mode.WALK);
+        // 탈것을 모두 뺐으면 도보 거리까지만 걷고, 그보다 멀면 고를 수단이 없다. 도보를 빼면 가까워도 탈것을 쓴다.
+        Set<Transport> noVehicle = Set.of(Transport.OWN_CAR, Transport.RENTAL_CAR, Transport.PUBLIC_TRANSIT,
+                Transport.TAXI);
+        assertThat(RouteEstimator.choose(1_000, noVehicle)).isEqualTo(Mode.WALK);
+        assertThat(RouteEstimator.choose(5_000, noVehicle)).isNull();
         assertThat(RouteEstimator.choose(500, Set.of(Transport.WALK))).isEqualTo(Mode.OWN_CAR);
         assertThat(RouteEstimator.choose(500, Set.of(Transport.WALK, Transport.OWN_CAR, Transport.RENTAL_CAR,
                 Transport.PUBLIC_TRANSIT, Transport.TAXI))).isNull();
