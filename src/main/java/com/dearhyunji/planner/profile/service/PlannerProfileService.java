@@ -3,9 +3,11 @@ package com.dearhyunji.planner.profile.service;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -78,6 +80,12 @@ public class PlannerProfileService implements PlannerProfileReader, RegisteredRe
     @Transactional(readOnly = true)
     public boolean isOnboarded(long accountId) {
         return profileRepository.existsByAccountId(accountId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> findPlannerIdsAfter(long afterId, int size) {
+        return profileRepository.findIdsAfter(afterId, PageRequest.ofSize(size));
     }
 
     @Override
