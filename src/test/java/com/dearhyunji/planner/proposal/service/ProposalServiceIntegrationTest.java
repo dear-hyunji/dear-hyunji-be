@@ -23,6 +23,8 @@ import com.dearhyunji.auth.service.AccountLinkService;
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.idempotency.IdempotencyKey;
 import com.dearhyunji.guest.proposal.service.UnlockService;
+import com.dearhyunji.guest.proposal.service.port.ProposalSlotPrices;
+import com.dearhyunji.guest.proposal.service.port.ProposalSlotPrices.BlindSlotPrice;
 import com.dearhyunji.guest.wallet.domain.LedgerKind;
 import com.dearhyunji.guest.wallet.service.WalletLedgerService;
 import com.dearhyunji.common.time.TimeConfig;
@@ -88,6 +90,9 @@ class ProposalServiceIntegrationTest {
 
     @Autowired
     ProposalBlindSlotAdapter blindSlots;
+
+    @Autowired
+    ProposalSlotPriceAdapter slotPrices;
 
     @Autowired
     org.springframework.transaction.support.TransactionTemplate transactionTemplate;
@@ -415,8 +420,14 @@ class ProposalServiceIntegrationTest {
 
         // 가린 칸만 Day·순서대로. 여행이 끝나 EXPIRED가 돼도 같은 키 재요청 응답용으로 읽을 수 있다.
         assertThat(blindSlots.getBlindSlotIds(proposalId)).containsExactly(slotIds.get(0), slotIds.get(2));
+        // 칸 하나 열기 가격: 전체 열기 가격과 가린 칸 가격만 같은 순서로. 공개 칸은 빠진다.
+        ProposalSlotPrices prices = slotPrices.getSlotPrices(proposalId);
+        assertThat(prices.fullPrice()).isEqualTo(4);
+        assertThat(prices.blindSlots()).containsExactly(
+                new BlindSlotPrice(slotIds.get(0), 2), new BlindSlotPrice(slotIds.get(2), 3));
         jdbcTemplate.update("update proposals set status = 'EXPIRED' where id = ?", proposalId);
         assertThat(blindSlots.getBlindSlotIds(proposalId)).containsExactly(slotIds.get(0), slotIds.get(2));
+        assertThat(slotPrices.getSlotPrices(proposalId)).isEqualTo(prices);
         jdbcTemplate.update("update proposals set status = 'SUBMITTED' where id = ?", proposalId);
 
         List<SlotPlace> places = unlockPorts.getSlotPlaces(List.of(slotIds.get(2), slotIds.get(0), slotIds.get(2)));
@@ -432,6 +443,8 @@ class ProposalServiceIntegrationTest {
 
         expectCode(() -> blindSlots.getBlindSlotIds(draftProposalId), "NOT_FOUND");
         expectCode(() -> blindSlots.getBlindSlotIds(999_999_999L), "NOT_FOUND");
+        expectCode(() -> slotPrices.getSlotPrices(draftProposalId), "NOT_FOUND");
+        expectCode(() -> slotPrices.getSlotPrices(999_999_999L), "NOT_FOUND");
         expectCode(() -> unlockPorts.getSlotPlaces(List.of(slotIds.get(0), 999_999_999L)), "NOT_FOUND");
     }
 

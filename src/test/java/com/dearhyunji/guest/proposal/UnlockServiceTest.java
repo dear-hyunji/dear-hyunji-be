@@ -17,10 +17,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -37,8 +33,6 @@ import com.dearhyunji.guest.proposal.dto.UnlockResultResponse;
 import com.dearhyunji.guest.proposal.service.UnlockService;
 import com.dearhyunji.common.exception.CommonErrorCode;
 import com.dearhyunji.common.pagination.InvalidCursorErrorCode;
-import com.dearhyunji.guest.proposal.service.port.ProposalSlotPriceReader;
-import com.dearhyunji.guest.proposal.service.port.ProposalSlotPrices;
 import com.dearhyunji.guest.proposal.service.port.SettlementEntryType;
 import com.dearhyunji.guest.proposal.service.port.SettlementSourceEntry;
 import com.dearhyunji.guest.proposal.service.port.SettlementSourcePage;
@@ -55,24 +49,7 @@ import com.dearhyunji.support.GuestFixture;
 
 @ActiveProfiles("test")
 @SpringBootTest
-@Import(UnlockServiceTest.SlotPriceConfig.class)
 class UnlockServiceTest {
-
-    @TestConfiguration
-    static class SlotPriceConfig {
-
-        @Bean
-        @Primary
-        ProposalSlotPriceReader testSlotPriceReader(JdbcTemplate jdbcTemplate) {
-            return proposalId -> new ProposalSlotPrices(
-                    jdbcTemplate.queryForObject("select full_price from proposals where id = ?", Integer.class,
-                            proposalId),
-                    jdbcTemplate.query("select id, price from proposal_slots where proposal_id = ? and blind = true "
-                                    + "order by day_no, sort_order",
-                            (rs, i) -> new ProposalSlotPrices.BlindSlotPrice(rs.getLong(1), rs.getInt(2)),
-                            proposalId));
-        }
-    }
 
     @Autowired
     UnlockService unlockService;
