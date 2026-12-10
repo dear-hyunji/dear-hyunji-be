@@ -46,8 +46,8 @@
 | GET | `/api/me/ledger?cursor={cursor?}&limit={1..100}` | `ledger` | `CursorPage<LedgerItem>` | 원장 최신순. `amount`는 충전·보너스·되돌림 양수, 열람 음수. `at`은 +09:00 ISO-8601. cursor는 로그인 사용자에 묶임 |
 | GET | `/api/charge-packages` | `chargePackages` | `ChargePackage[]` | 인증 불필요. 판매 중 상품만 표시 순서대로 |
 | POST | `/api/payments` | `pay` | `PaymentResult` | Idempotency-Key. 200. 같은 키 재요청은 첫 결과 반환. 승인 여부 불명이면 409 `PAYMENT_RESULT_UNKNOWN`, 같은 키 재요청 때 PG 조회로 확정. 프로토타입은 FakePaymentGateway로 즉시 승인 |
-| GET | `/api/proposals/{proposalId}/review-target` | `reviewTarget` | `ReviewTarget` |  |
-| POST | `/api/proposals/{proposalId}/reviews` | `writeReview` | `void` |  |
+| GET | `/api/proposals/{proposalId}/review-target` | `reviewTarget` | `ReviewTarget` | 작성과 같은 조건을 미리 확인. `title`은 `권역 → 권역 · 시작일 ~ 종료일`, `deadline`은 종료일 + 14일 |
+| POST | `/api/proposals/{proposalId}/reviews` | `writeReview` | `204 No Content` | 도장을 1개 이상 써서 연 제안서만(0도장·되돌린 열람·안 연 제안서는 403 `NOT_UNLOCKED`). 여행 종료 다음 날부터 14일까지(전 409 `REVIEW_NOT_OPEN`, 후 409 `REVIEW_CLOSED`). 제안서당 1번. `text`는 비워도 되고 앞뒤 공백 제거 후 200자까지. 같은 여행자가 같은 현지에게 같은 달(Asia/Seoul)에 쓴 후기는 첫 번째만 현지력에 반영 |
 | GET | `/api/me/unlocked-proposals` | `unlockedProposals` | `UnlockedProposal[]` |  |
 | GET | `/api/me/trip-requests/{requestId}/my-plan` | `myPlan` | `MyPlan` |  |
 | PUT | `/api/me/trip-requests/{requestId}/my-plan` | `saveMyPlan` | `MyPlan` |  |

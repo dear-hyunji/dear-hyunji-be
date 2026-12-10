@@ -90,8 +90,10 @@
 | HTTP | code | 언제 |
 |---|---|---|
 | 400 | `INVALID_SCORE` | 점수 0~100, 5점 단위 |
+| 400 | `REVIEW_TEXT_TOO_LONG` | 후기 글 200자 초과 [BE 추가] |
 | 409 | `ALREADY_REVIEWED` | 같은 제안서에 두 번 |
-| 409 | `REVIEW_CLOSED` | 의뢰서 `ENDED` 이후 [BE 추가] |
+| 409 | `REVIEW_NOT_OPEN` | 여행이 끝나기 전(종료일 당일 포함) [BE 추가] |
+| 409 | `REVIEW_CLOSED` | 의뢰서 `ENDED` 이후(종료일 + 14일 지남) [BE 추가] |
 
 ## 현지: 라이브러리·제안서·구독
 

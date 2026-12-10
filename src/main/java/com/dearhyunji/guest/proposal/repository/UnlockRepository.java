@@ -39,6 +39,15 @@ public interface UnlockRepository extends JpaRepository<Unlock, Long> {
             @Param("scope") UnlockScope scope);
 
     @Query("""
+            select u from Unlock u
+            where u.guestProfileId = :guestProfileId and u.proposalId = :proposalId and u.priceSnapshot > 0
+              and not exists (select r.id from WalletLedgerEntry r where r.reversalOfId = u.ledgerEntryId)
+            order by u.id
+            """)
+    List<Unlock> findPaidUnlocks(@Param("guestProfileId") Long guestProfileId,
+            @Param("proposalId") Long proposalId);
+
+    @Query("""
             select u.proposalId, count(distinct u.guestProfileId) from Unlock u
             where u.proposalId in :proposalIds
             group by u.proposalId

@@ -145,6 +145,10 @@ public class Unlock {
         return plannerId;
     }
 
+    public Long getTripRequestId() {
+        return tripRequestId;
+    }
+
     public long getPriceSnapshot() {
         return priceSnapshot;
     }
