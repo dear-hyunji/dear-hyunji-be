@@ -32,6 +32,7 @@ class OpenAiCompatibleLlmClientTest {
                 .andExpect(header("Authorization", "Bearer secret-key"))
                 .andExpect(jsonPath("$.model").value("test-model"))
                 .andExpect(jsonPath("$.response_format.type").value("json_object"))
+                .andExpect(jsonPath("$.temperature").doesNotExist())
                 .andExpect(jsonPath("$.messages[0].role").value("system"))
                 .andExpect(jsonPath("$.messages[0].content").value("지시문"))
                 .andExpect(jsonPath("$.messages[1].role").value("user"))

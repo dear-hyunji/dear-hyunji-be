@@ -23,7 +23,6 @@ import org.springframework.web.client.RestClientException;
 public class OpenAiCompatibleLlmClient implements LlmClient {
 
     private static final Logger log = LoggerFactory.getLogger(OpenAiCompatibleLlmClient.class);
-    private static final double TEMPERATURE = 0.3;
 
     private final LlmProperties properties;
     private final RestClient restClient;
@@ -57,7 +56,7 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
         }
         ChatRequest request = new ChatRequest(properties.model(),
                 List.of(new Message("system", systemPrompt), new Message("user", userData)),
-                new ResponseFormat("json_object"), TEMPERATURE);
+                new ResponseFormat("json_object"));
         try {
             ChatResponse response = restClient.post()
                     .uri("/chat/completions")
@@ -85,11 +84,11 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
         return Optional.of(first.message().content());
     }
 
+    // temperature는 보내지 않는다. 최신 경량 모델(gpt-6-luna 등)은 기본값 1 외에는 400으로 거절한다.
     record ChatRequest(
             String model,
             List<Message> messages,
-            @JsonProperty("response_format") ResponseFormat responseFormat,
-            double temperature) {
+            @JsonProperty("response_format") ResponseFormat responseFormat) {
     }
 
     record Message(String role, String content) {

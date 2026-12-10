@@ -77,7 +77,7 @@ app:
     # OpenAI 호환 API. 키가 비어 있으면 호출하지 않고 규칙 기반 결과를 쓴다.
     base-url: ${LLM_BASE_URL:https://api.openai.com/v1}
     api-key: ${LLM_API_KEY:}
-    model: ${LLM_MODEL:gpt-4o-mini}
+    model: ${LLM_MODEL:gpt-6-luna}
     connect-timeout: 2s
     read-timeout: 15s
   public-business:
