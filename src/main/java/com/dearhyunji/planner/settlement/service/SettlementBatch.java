@@ -2,6 +2,7 @@ package com.dearhyunji.planner.settlement.service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -74,7 +75,12 @@ public class SettlementBatch {
                 break;
             }
         }
-        return settleDates(from, yesterday, now);
+        Result result = settleDates(from, yesterday, now);
+        if (result.incompleteDates().contains(floor)) {
+            // 다음 실행부터는 자동 범위(MAX_CATCH_UP_DAYS일)를 벗어나 다시 시도하지 않는다. 운영자가 settleDates로 직접 다시 돌려야 한다.
+            log.error("settlement date left catch-up window without completing date={}", floor);
+        }
+        return result;
     }
 
     /**
@@ -84,6 +90,7 @@ public class SettlementBatch {
     public Result settleDates(LocalDate from, LocalDate to, LocalDateTime now) {
         int created = 0;
         int failed = 0;
+        List<LocalDate> incompleteDates = new ArrayList<>();
         for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
             LocalDate settlementDate = date;
             int failedBefore = failed;
@@ -102,14 +109,28 @@ public class SettlementBatch {
                 }
                 afterId = plannerIds.isEmpty() ? afterId : plannerIds.getLast();
             } while (plannerIds.size() == PLANNER_PAGE_SIZE);
-            if (failed == failedBefore) {
-                writeTransaction.executeWithoutResult(status -> markCompleted(settlementDate, now));
+            if (failed != failedBefore || !markCompleted(settlementDate, now)) {
+                incompleteDates.add(settlementDate);
             }
         }
-        return new Result(created, failed);
+        return new Result(created, failed, List.copyOf(incompleteDates));
     }
 
-    private void markCompleted(LocalDate date, LocalDateTime now) {
+    /**
+     * 완료 기록에 실패해도 다음 날짜 정산은 이어간다. 서버 두 대가 같은 날짜를 동시에 기록해 PK가 겹친 경우라면
+     * 이미 다른 쪽이 완료로 남겼고, 다른 이유라면 다음 실행이 그 날짜부터 다시 정산한다(이미 정산한 원천은 건너뛴다).
+     */
+    private boolean markCompleted(LocalDate date, LocalDateTime now) {
+        try {
+            writeTransaction.executeWithoutResult(status -> saveCompleted(date, now));
+            return true;
+        } catch (RuntimeException exception) {
+            log.warn("settlement run record failed date={}", date, exception);
+            return false;
+        }
+    }
+
+    private void saveCompleted(LocalDate date, LocalDateTime now) {
         runRepository.findById(date).ifPresentOrElse(
                 run -> run.completeAgain(now),
                 () -> runRepository.save(SettlementRun.completed(date, now)));
@@ -138,7 +159,8 @@ public class SettlementBatch {
         return saved;
     }
 
-    public record Result(int created, int failed) {
+    /** @param incompleteDates 실패가 있었거나 완료 기록을 남기지 못해 다음 실행이 다시 정산할 날짜 */
+    public record Result(int created, int failed, List<LocalDate> incompleteDates) {
 
         public boolean changed() {
             return created + failed > 0;

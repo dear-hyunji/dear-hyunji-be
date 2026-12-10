@@ -31,6 +31,10 @@ public class SettlementRun {
         return run;
     }
 
+    public LocalDate settlementDate() {
+        return settlementDate;
+    }
+
     public void completeAgain(LocalDateTime now) {
         this.completedAt = Objects.requireNonNull(now, "now");
     }

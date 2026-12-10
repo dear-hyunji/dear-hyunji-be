@@ -31,5 +31,8 @@ public class SettlementScheduler {
         if (result.changed()) {
             log.info("settlement batch created={} failed={}", result.created(), result.failed());
         }
+        if (!result.incompleteDates().isEmpty()) {
+            log.warn("settlement batch incomplete dates={}", result.incompleteDates());
+        }
     }
 }
