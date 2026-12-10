@@ -13,6 +13,8 @@ public interface ProposalSlotRepository extends JpaRepository<ProposalSlot, Long
 
     List<ProposalSlot> findByProposalIdOrderByDayNoAscSortOrderAsc(Long proposalId);
 
+    List<ProposalSlot> findByProposalIdAndBlindTrueOrderByDayNoAscSortOrderAsc(Long proposalId);
+
     @Query("""
             select s.id from ProposalSlot s
             where s.proposalId = :proposalId and s.blind = true
