@@ -5,11 +5,13 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.dearhyunji.guest.proposal.service.port.UnlockReader;
 import com.dearhyunji.guest.triprequest.domain.TripRequestStatus;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestReader;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestView;
@@ -25,15 +27,18 @@ public class ProposalQueryService {
     private final ProposalRepository proposalRepository;
     private final TripRequestReader tripRequestReader;
     private final RegionReader regionReader;
+    private final UnlockReader unlockReader;
     private final Clock clock;
 
     public ProposalQueryService(ProposalRepository proposalRepository,
             TripRequestReader tripRequestReader,
             RegionReader regionReader,
+            UnlockReader unlockReader,
             Clock clock) {
         this.proposalRepository = proposalRepository;
         this.tripRequestReader = tripRequestReader;
         this.regionReader = regionReader;
+        this.unlockReader = unlockReader;
         this.clock = clock;
     }
 
@@ -44,8 +49,11 @@ public class ProposalQueryService {
     @Transactional(readOnly = true)
     public List<MyProposalRowResponse> myProposals(long plannerId) {
         LocalDateTime now = LocalDateTime.now(clock);
+        List<Proposal> proposals = proposalRepository.findSubmittedByPlanner(plannerId);
+        // 열람 수는 제안서마다 묻지 않고 한 번에 센다. 요청한 ID는 열람이 없어도 0으로 들어온다.
+        Map<Long, Long> unlockCounts = unlockReader.countUnlocks(proposals.stream().map(Proposal::getId).toList());
         List<MyProposalRowResponse> rows = new ArrayList<>();
-        for (Proposal proposal : proposalRepository.findSubmittedByPlanner(plannerId)) {
+        for (Proposal proposal : proposals) {
             Optional<TripRequestView> found = tripRequestReader.findForProposal(
                     proposal.getTripRequestId(), proposal.getRegionId());
             if (found.isEmpty()) {
@@ -59,8 +67,7 @@ public class ProposalQueryService {
                     regionName + " · " + monthDay(view.regionStartDate()) + " ~ " + monthDay(view.regionEndDate()),
                     people(view.women(), view.men()),
                     requestStatusLabel(view, now),
-                    // TODO(Unlock): 조석래 님 Unlock 구현 후 열람 수 배치 조회 Port로 채운다. 지금은 열람 기능이 없어 0.
-                    0,
+                    Math.toIntExact(unlockCounts.getOrDefault(proposal.getId(), 0L)),
                     editState(proposal, view, now)));
         }
         return rows;

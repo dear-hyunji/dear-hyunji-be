@@ -75,7 +75,7 @@
 | POST | `/api/planner/me/proposals/ai-picks` | `aiPicks` | `AiPick[]` |  |
 | POST | `/api/planner/me/proposals/route` | `route` | `RouteResult[]` |  |
 | POST | `/api/planner/me/proposals` | `submit` | `{ proposalId: string }` | `validate`의 `canSubmit=false`면 422 `VALIDATION_FAILED`(message는 `problems` 첫 번째). 열람 전이면 다시 제출해 같은 `proposalId`의 칸을 교체 |
-| GET | `/api/planner/me/proposals` | `myProposals` | `MyProposalRow[]` | 제출한 제안서만 최근 제출 순. `unlockCount`는 Unlock 구현 전까지 0 |
+| GET | `/api/planner/me/proposals` | `myProposals` | `MyProposalRow[]` | 제출한 제안서만 최근 제출 순. `unlockCount`는 그 제안서를 연 여행자 수(전체·칸 열기 구분 없이 중복 제외, `countUnlocks` Port로 한 번에 조회) |
 | POST | `/api/planner/me/subscription` | `startPremium` | `PlannerMe` | 결제 시각부터 다음 달 같은 날짜·시각까지(말일 보정), 자동 갱신 켬. 체험 잔여 기간은 이어 붙이지 않음. MVP는 실제 PG 결제 없이 seed 상품으로 시작 |
 | PATCH | `/api/planner/me/subscription` | `setAutoRenew` | `PlannerMe` | 체험: 종료 후 프리미엄 자동 전환 여부. 프리미엄: 끄면 `CANCELED`(기간 끝까지 유지), 기간 안에 켜면 `ACTIVE` |
 | GET | `/api/planner/me/settlements?month=YYYY-MM` | `settlements` | `Settlement` |  |
