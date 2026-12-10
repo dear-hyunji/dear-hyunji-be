@@ -24,28 +24,35 @@ import com.dearhyunji.common.exception.CommonErrorCode;
 import com.dearhyunji.planner.profile.domain.PlannerProfileErrorCode;
 import com.dearhyunji.planner.profile.service.port.PlannerProfileReader;
 import com.dearhyunji.planner.proposal.domain.ProposalErrorCode;
+import com.dearhyunji.planner.proposal.dto.AiPickRequest;
+import com.dearhyunji.planner.proposal.dto.AiPickResponse;
 import com.dearhyunji.planner.proposal.dto.MyProposalRowResponse;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto;
 import com.dearhyunji.planner.proposal.dto.ProposalSubmitResponse;
+import com.dearhyunji.planner.proposal.dto.RouteResultResponse;
 import com.dearhyunji.planner.proposal.dto.ValidationResultResponse;
 import com.dearhyunji.planner.proposal.service.ProposalCommandService;
 import com.dearhyunji.planner.proposal.service.ProposalQueryService;
+import com.dearhyunji.planner.proposal.service.assist.AiPickService;
 
 @RestController
 @RequestMapping("/api/planner/me/proposals")
-@Tag(name = "Planner Proposal", description = "제안서 작성·임시저장·제출과 내 제안서 목록")
+@Tag(name = "Planner Proposal", description = "제안서 작성·임시저장·검증·제출, AI 장소 추천·동선 계산과 내 제안서 목록")
 @SecurityRequirement(name = "sessionCookie")
 public class PlannerProposalController {
 
     private final ProposalCommandService commandService;
     private final ProposalQueryService queryService;
+    private final AiPickService aiPickService;
     private final PlannerProfileReader plannerProfileReader;
 
     public PlannerProposalController(ProposalCommandService commandService,
             ProposalQueryService queryService,
+            AiPickService aiPickService,
             PlannerProfileReader plannerProfileReader) {
         this.commandService = commandService;
         this.queryService = queryService;
+        this.aiPickService = aiPickService;
         this.plannerProfileReader = plannerProfileReader;
     }
 
@@ -109,6 +116,43 @@ public class PlannerProposalController {
     ValidationResultResponse validate(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
             @RequestBody ProposalDraftDto request) {
         return commandService.validate(plannerId(loginUser.accountId()), request);
+    }
+
+    @PostMapping("/ai-picks")
+    @Operation(summary = "AI 장소 추천", description = "내 장소함에서 의뢰서에 맞는 장소를 최대 5곳 추천합니다. 코드가 먼저 폐업·폐업 의심, "
+            + "여행 기간 내내 휴무인 장소를 빼고, LLM은 남은 후보 중에서 고르고 이유만 씁니다. LLM이 없거나 실패하면 여행 목적과 "
+            + "장소 분류로 대신 추천합니다. 열람·마감으로 더 고칠 수 없는 제안서면 빈 배열입니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "추천 성공. 맞는 장소가 없으면 빈 배열"),
+            @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
+            @ApiResponse(responseCode = "403", description = "Planner 온보딩 필요 또는 CSRF 토큰 누락 (FORBIDDEN), "
+                    + "내 의뢰서 (SELF_PROPOSAL)"),
+            @ApiResponse(responseCode = "404", description = "의뢰서가 없거나 내 활동 권역이 들어 있지 않음 (NOT_FOUND)")
+    })
+    @SecurityRequirement(name = "csrfHeader")
+    List<AiPickResponse> aiPicks(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
+            @RequestBody AiPickRequest request) {
+        return aiPickService.aiPicks(plannerId(loginUser.accountId()), parseRequestId(request.requestId()));
+    }
+
+    @PostMapping("/route")
+    @Operation(summary = "동선 계산", description = "본문 작업본의 Day마다 칸 사이 이동 시간과 거리를 장소 좌표로 추정합니다. 저장하지 않습니다. "
+            + "직선거리 × 1.3으로 도로 거리를 잡고, 1.2km 이하는 도보, 그보다 멀면 자차·렌터카·대중교통·택시 중 의뢰서에서 "
+            + "빼지 않은 수단을 이 순서로 씁니다. 검증과 같은 이유로 고칠 수 없는 제안서는 409입니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "계산 성공"),
+            @ApiResponse(responseCode = "400", description = "형식 오류 (INVALID_PROPOSAL_DRAFT), 장소 미선택 (MAP_PLACE_REQUIRED), "
+                    + "토큰 오류 (INVALID_PLACE_TOKEN, PLACE_TOKEN_EXPIRED), 휴무 요일 오류 (INVALID_CLOSED_DAYS)"),
+            @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
+            @ApiResponse(responseCode = "403", description = "Planner 온보딩 필요 또는 CSRF 토큰 누락 (FORBIDDEN), "
+                    + "내 의뢰서 (SELF_PROPOSAL)"),
+            @ApiResponse(responseCode = "404", description = "의뢰서 없음 (NOT_FOUND), 장소함에 없는 장소 (LIBRARY_PLACE_NOT_FOUND)"),
+            @ApiResponse(responseCode = "409", description = "열람된 제안서 (PROPOSAL_LOCKED), 마감된 의뢰서 (REQUEST_CLOSED)")
+    })
+    @SecurityRequirement(name = "csrfHeader")
+    List<RouteResultResponse> route(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
+            @RequestBody ProposalDraftDto request) {
+        return commandService.route(plannerId(loginUser.accountId()), request);
     }
 
     @PostMapping

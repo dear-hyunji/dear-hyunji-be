@@ -1,0 +1,146 @@
+package com.dearhyunji.planner.proposal.service.assist;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import com.dearhyunji.guest.triprequest.domain.Transport;
+import com.dearhyunji.planner.businessstatus.matching.GeoDistance;
+import com.dearhyunji.planner.proposal.domain.DraftContent;
+import com.dearhyunji.planner.proposal.dto.RouteResultResponse;
+
+/**
+ * 칸 사이 이동을 좌표로 추정한다. 외부 길찾기 없이 직선거리 × 우회 계수로 도로 거리를 잡고 수단별 평균 속도로 시간을 낸다.
+ * 가까우면 도보, 멀면 자차·렌터카 → 대중교통 → 택시 순으로 의뢰서에서 빼지 않은 수단을 고른다.
+ */
+public final class RouteEstimator {
+
+    static final double DETOUR_FACTOR = 1.3;
+    static final double WALK_MAX_METERS = 1_200;
+
+    private static final String SINGLE_PLACE_NOTE = "장소가 2곳 이상이면 이동 시간을 계산해요.";
+    private static final String ESTIMATE_NOTE = "직선거리로 계산해 실제 길과 다를 수 있어요.";
+    private static final List<Transport> GROUND = List.of(
+            Transport.WALK, Transport.OWN_CAR, Transport.RENTAL_CAR, Transport.PUBLIC_TRANSIT, Transport.TAXI);
+
+    private RouteEstimator() {
+    }
+
+    /** 수단별 평균 속도(m/분)와 타고 내리는 데 드는 고정 시간(분). */
+    enum Mode {
+        WALK("도보", 75, 0),
+        OWN_CAR("자차", 500, 3),
+        RENTAL_CAR("렌터카", 500, 3),
+        PUBLIC_TRANSIT("대중교통", 250, 8),
+        TAXI("택시", 500, 5);
+
+        final String label;
+        final double metersPerMinute;
+        final int overheadMinutes;
+
+        Mode(String label, double metersPerMinute, int overheadMinutes) {
+            this.label = label;
+            this.metersPerMinute = metersPerMinute;
+            this.overheadMinutes = overheadMinutes;
+        }
+    }
+
+    public static List<RouteResultResponse> estimate(DraftContent content, Set<Transport> excluded) {
+        List<RouteResultResponse> results = new ArrayList<>();
+        for (DraftContent.Day day : content.days()) {
+            results.add(day(day, excluded));
+        }
+        return results;
+    }
+
+    private static RouteResultResponse day(DraftContent.Day day, Set<Transport> excluded) {
+        List<DraftContent.Item> items = day.items();
+        if (items.size() < 2) {
+            return new RouteResultResponse(day.day(), List.of(), SINGLE_PLACE_NOTE);
+        }
+        List<String> legs = new ArrayList<>();
+        Set<String> used = new LinkedHashSet<>();
+        for (int i = 0; i + 1 < items.size(); i++) {
+            Double meters = roadMeters(items.get(i).place(), items.get(i + 1).place());
+            if (meters == null) {
+                legs.add("위치 확인 필요");
+                continue;
+            }
+            Mode mode = choose(meters, excluded);
+            if (mode == null) {
+                legs.add("이동수단 확인 필요 · " + distance(meters));
+                continue;
+            }
+            used.add(mode.label);
+            legs.add(mode.label + " " + duration(minutes(meters, mode)) + " · " + distance(meters));
+        }
+        return new RouteResultResponse(day.day(), legs, note(excluded, used));
+    }
+
+    static Mode choose(double roadMeters, Set<Transport> excluded) {
+        boolean walk = !excluded.contains(Transport.WALK);
+        if (walk && roadMeters <= WALK_MAX_METERS) {
+            return Mode.WALK;
+        }
+        if (!excluded.contains(Transport.OWN_CAR)) {
+            return Mode.OWN_CAR;
+        }
+        if (!excluded.contains(Transport.RENTAL_CAR)) {
+            return Mode.RENTAL_CAR;
+        }
+        if (!excluded.contains(Transport.PUBLIC_TRANSIT)) {
+            return Mode.PUBLIC_TRANSIT;
+        }
+        if (!excluded.contains(Transport.TAXI)) {
+            return Mode.TAXI;
+        }
+        // 탈것을 모두 뺐어도 도보 거리가 아니면 걷게 두지 않는다(20km 도보 5시간 같은 안내 방지). 플래너가 직접 확인한다.
+        return null;
+    }
+
+    static int minutes(double roadMeters, Mode mode) {
+        return Math.max(1, (int) Math.ceil(roadMeters / mode.metersPerMinute) + mode.overheadMinutes);
+    }
+
+    private static Double roadMeters(DraftContent.Place from, DraftContent.Place to) {
+        if (from == null || to == null || from.latitude() == null || from.longitude() == null
+                || to.latitude() == null || to.longitude() == null) {
+            return null;
+        }
+        double straight = GeoDistance.meters(from.latitude().doubleValue(), from.longitude().doubleValue(),
+                to.latitude().doubleValue(), to.longitude().doubleValue());
+        return straight * DETOUR_FACTOR;
+    }
+
+    static String distance(double meters) {
+        if (meters < 1_000) {
+            return Math.max(100, Math.round(meters / 100) * 100) + "m";
+        }
+        double km = meters / 1_000;
+        if (km >= 10) {
+            return Math.round(km) + "km";
+        }
+        long tenths = Math.round(km * 10);
+        return tenths % 10 == 0 ? (tenths / 10) + "km" : (tenths / 10) + "." + (tenths % 10) + "km";
+    }
+
+    static String duration(int minutes) {
+        if (minutes < 60) {
+            return minutes + "분";
+        }
+        int rest = minutes % 60;
+        return (minutes / 60) + "시간" + (rest == 0 ? "" : " " + rest + "분");
+    }
+
+    private static String note(Set<Transport> excluded, Set<String> used) {
+        String basis = used.isEmpty() ? "" : String.join("·", used) + " 기준으로 추정했어요. ";
+        String excludedLabels = GROUND.stream()
+                .filter(excluded::contains)
+                .map(Transport::label)
+                .collect(Collectors.joining("·"));
+        String condition = excludedLabels.isEmpty() ? "" : excludedLabels + " 제외 조건에 맞춰 ";
+        return condition + basis + ESTIMATE_NOTE;
+    }
+}

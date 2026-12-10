@@ -28,10 +28,12 @@ import com.dearhyunji.planner.proposal.domain.Proposal;
 import com.dearhyunji.planner.proposal.domain.ProposalErrorCode;
 import com.dearhyunji.planner.proposal.domain.ProposalSlot;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto;
+import com.dearhyunji.planner.proposal.dto.RouteResultResponse;
 import com.dearhyunji.planner.proposal.dto.ValidationResultResponse;
 import com.dearhyunji.planner.proposal.repository.ProposalRef;
 import com.dearhyunji.planner.proposal.repository.ProposalRepository;
 import com.dearhyunji.planner.proposal.repository.ProposalSlotRepository;
+import com.dearhyunji.planner.proposal.service.assist.RouteEstimator;
 import com.dearhyunji.planner.proposal.service.draft.DraftAssembler;
 import com.dearhyunji.planner.proposal.service.draft.DraftContentCodec;
 
@@ -119,8 +121,44 @@ public class ProposalCommandService {
      */
     @Transactional(readOnly = true)
     public ValidationResultResponse validate(long plannerId, ProposalDraftDto request) {
-        long tripRequestId = parseRequestId(request.requestId());
         LocalDateTime now = LocalDateTime.now(clock);
+        CheckTarget target = checkTarget(plannerId, request, now);
+        return validator.validate(plannerId, target.content(), now);
+    }
+
+    /**
+     * 동선 계산. validate처럼 본문 작업본을 서버 장소 정보로 채운 뒤 칸 사이 이동을 좌표로 추정한다. 저장하지 않는다.
+     * 이동 시간은 LLM에 맡기지 않는다(지어낸 숫자 방지). 의뢰서에서 뺀 이동수단은 쓰지 않는다.
+     */
+    @Transactional(readOnly = true)
+    public List<RouteResultResponse> route(long plannerId, ProposalDraftDto request) {
+        CheckTarget target = checkTarget(plannerId, request, LocalDateTime.now(clock));
+        return RouteEstimator.estimate(target.content(), target.view().excludedTransports());
+    }
+
+    /**
+     * AI 장소 추천용 의뢰서. 고칠 수 있는 제안서면 의뢰서를, 열람·마감으로 더 고칠 수 없으면 빈 값을 준다.
+     * 작성 화면을 열 때 함께 부르므로 잠긴 제안서에서도 화면이 깨지지 않게 오류 대신 빈 값이다.
+     * 없는 의뢰서는 404, 내 의뢰서는 403 SELF_PROPOSAL.
+     */
+    @Transactional(readOnly = true)
+    public Optional<TripRequestView> editableRequest(long plannerId, long tripRequestId) {
+        Optional<Proposal> existing = latest(plannerId, tripRequestId);
+        TripRequestView view = view(tripRequestId, existing.map(Proposal::getRegionId), plannerId);
+        if (existing.isPresent() && !existing.get().getStatus().isEditable()) {
+            return Optional.empty();
+        }
+        return switch (proposalGate.canPropose(view.tripRequestRegionId(), plannerId).reason()) {
+            case ALLOWED -> Optional.of(view);
+            case REQUEST_CLOSED -> Optional.empty();
+            case REQUEST_NOT_FOUND -> throw new ApiException(CommonErrorCode.NOT_FOUND);
+            case OWN_REQUEST -> throw new ApiException(TripRequestErrorCode.SELF_PROPOSAL);
+        };
+    }
+
+    /** 검증·동선 계산 공통: 고칠 수 있는 제안서인지 확인하고 본문을 서버 장소 정보로 채운다. */
+    private CheckTarget checkTarget(long plannerId, ProposalDraftDto request, LocalDateTime now) {
+        long tripRequestId = parseRequestId(request.requestId());
         Optional<Proposal> existing = latest(plannerId, tripRequestId);
         TripRequestView view = view(tripRequestId, existing.map(Proposal::getRegionId), plannerId);
         existing.ifPresent(ProposalCommandService::requireEditableStatus);
@@ -128,8 +166,10 @@ public class ProposalCommandService {
 
         DraftContent previous = existing.map(proposal -> draftContentCodec.read(proposal.getDraftContent()))
                 .orElse(null);
-        DraftContent content = draftAssembler.assemble(plannerId, request, dates(view), previous, now);
-        return validator.validate(plannerId, content, now);
+        return new CheckTarget(view, draftAssembler.assemble(plannerId, request, dates(view), previous, now));
+    }
+
+    private record CheckTarget(TripRequestView view, DraftContent content) {
     }
 
     /**
