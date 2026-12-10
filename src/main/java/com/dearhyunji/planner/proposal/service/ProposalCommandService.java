@@ -11,10 +11,7 @@ import java.util.Optional;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.CommonErrorCode;
@@ -54,7 +51,6 @@ public class ProposalCommandService {
     private final TripRequestProposalGate proposalGate;
     private final RegisteredRegionReader registeredRegionReader;
     private final Clock clock;
-    private final TransactionTemplate readOnlyNew;
 
     public ProposalCommandService(ProposalRepository proposalRepository,
             ProposalSlotRepository slotRepository,
@@ -64,8 +60,7 @@ public class ProposalCommandService {
             TripRequestReader tripRequestReader,
             TripRequestProposalGate proposalGate,
             RegisteredRegionReader registeredRegionReader,
-            Clock clock,
-            PlatformTransactionManager transactionManager) {
+            Clock clock) {
         this.proposalRepository = proposalRepository;
         this.slotRepository = slotRepository;
         this.draftAssembler = draftAssembler;
@@ -75,9 +70,6 @@ public class ProposalCommandService {
         this.proposalGate = proposalGate;
         this.registeredRegionReader = registeredRegionReader;
         this.clock = clock;
-        this.readOnlyNew = new TransactionTemplate(transactionManager);
-        this.readOnlyNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        this.readOnlyNew.setReadOnly(true);
     }
 
     /** 저장한 작업본이 있으면 그대로, 없으면 의뢰서 권역 기간만큼 빈 Day를 만들어 돌려준다(저장하지 않음). */
@@ -149,10 +141,10 @@ public class ProposalCommandService {
     public long submit(long plannerId, ProposalDraftDto request) {
         long tripRequestId = parseRequestId(request.requestId());
         LocalDateTime now = LocalDateTime.now(clock);
-        // 잠그기 전에는 어느 권역 줄인지만 찾는다. 의뢰서 엔티티를 이 트랜잭션에 올려 두면 Gate의 잠금 조회가
-        // 영속성 컨텍스트의 옛 상태(수정 전 권역 줄)를 돌려주므로 별도 읽기 트랜잭션에서 찾는다.
-        Long rowId = readOnlyNew.execute(status -> view(tripRequestId,
-                latestRef(plannerId, tripRequestId).map(ProposalRef::regionId), plannerId).tripRequestRegionId());
+        // 잠그기 전에는 어느 권역 줄인지만 찾는다. 그사이 의뢰서가 고쳐져도 Gate가 잠근 뒤 최신 의뢰서·권역 줄을
+        // 다시 읽어 판단하므로(#30) 같은 트랜잭션에서 읽어도 된다. 사라진 권역 줄은 Gate가 404로 막는다.
+        long rowId = view(tripRequestId, latestRef(plannerId, tripRequestId).map(ProposalRef::regionId), plannerId)
+                .tripRequestRegionId();
 
         // 의뢰서 행을 먼저 잠그고(자동 마감·의뢰서 수정과 직렬화) 제안서 행을 잠근다. 잠근 뒤 읽은 값으로만 판단한다.
         ProposalTarget target = proposalGate.checkAndLockForProposalSubmission(rowId, plannerId);

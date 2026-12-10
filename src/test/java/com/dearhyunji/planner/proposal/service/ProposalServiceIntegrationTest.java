@@ -21,6 +21,10 @@ import org.springframework.test.context.ActiveProfiles;
 import com.dearhyunji.auth.domain.AuthProvider;
 import com.dearhyunji.auth.service.AccountLinkService;
 import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.common.idempotency.IdempotencyKey;
+import com.dearhyunji.guest.proposal.service.UnlockService;
+import com.dearhyunji.guest.wallet.domain.LedgerKind;
+import com.dearhyunji.guest.wallet.service.WalletLedgerService;
 import com.dearhyunji.common.time.TimeConfig;
 import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
@@ -72,6 +76,12 @@ class ProposalServiceIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    UnlockService unlockService;
+
+    @Autowired
+    WalletLedgerService walletLedgerService;
 
     @Autowired
     ProposalUnlockPortService unlockPorts;
@@ -167,6 +177,26 @@ class ProposalServiceIntegrationTest {
                 new DraftDayDto(1, base.toString(), List.of()),
                 new DraftDayDto(2, base.plusDays(1).toString(), List.of())), 0, false);
         expectCode(() -> commandService.saveDraft(plannerId, requestId, twoDays), "INVALID_PROPOSAL_DRAFT");
+    }
+
+    @Test
+    void 내_제안서_목록의_열람_수는_실제로_연_여행자_수다() {
+        long plannerId = planner();
+        String guestProviderId = "proposal-guest-" + UUID.randomUUID();
+        long guestAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, guestProviderId);
+        long guestProfileId = guestFixture.guestProfile(guestProviderId);
+        walletLedgerService.credit(guestProfileId, LedgerKind.CHARGE, 50, null);
+        long openedRequest = tripRequestCommandService.create(guestAccountId, input());
+        long untouchedRequest = request();
+        long placeId = libraryPlace(plannerId, "count-place", Set.of(), true);
+        long opened = commandService.submit(plannerId, fullDraft(openedRequest, placeId, 5));
+        long untouched = commandService.submit(plannerId, fullDraft(untouchedRequest, placeId, 5));
+
+        unlockService.unlockAll(guestAccountId, IdempotencyKey.from("count-" + UUID.randomUUID()), opened);
+
+        assertThat(queryService.myProposals(plannerId))
+                .extracting(MyProposalRowResponse::proposalId, MyProposalRowResponse::unlockCount)
+                .containsExactlyInAnyOrder(tuple(String.valueOf(opened), 1), tuple(String.valueOf(untouched), 0));
     }
 
     @Test
