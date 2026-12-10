@@ -19,9 +19,11 @@ import com.dearhyunji.planner.library.domain.PlaceLibraryItem;
 import com.dearhyunji.planner.library.repository.PlaceLibraryItemRepository;
 import com.dearhyunji.planner.library.service.port.OwnedPlaceReader;
 import com.dearhyunji.planner.library.service.port.OwnedPlaceSnapshot;
+import com.dearhyunji.planner.library.service.port.RecommendablePlace;
+import com.dearhyunji.planner.library.service.port.RecommendablePlaceReader;
 
 @Service
-public class PlaceLibraryQueryService implements OwnedPlaceReader {
+public class PlaceLibraryQueryService implements OwnedPlaceReader, RecommendablePlaceReader {
 
     private final PlaceLibraryItemRepository repository;
 
@@ -63,6 +65,20 @@ public class PlaceLibraryQueryService implements OwnedPlaceReader {
         }
         return libraryPlaceIds.stream()
                 .map(id -> toOwnedSnapshot(found.get(id)))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RecommendablePlace> findRecommendablePlaces(long plannerId) {
+        return repository.findAllActive(plannerId, null, LibraryPlaceStatus.OPEN).stream()
+                .map(item -> new RecommendablePlace(
+                        item.getId(),
+                        item.getName(),
+                        item.getCategory(),
+                        item.getKakaoCategoryName(),
+                        item.getMemo(),
+                        item.getClosedDays()))
                 .toList();
     }
 

@@ -136,6 +136,14 @@ getOwnedActivePlaces(plannerId, libraryPlaceIds)
 
 반환값은 장소함 ID, 카카오 ID, 장소명, 카테고리, 주소, 좌표, 전화번호, 카카오맵 URL, 휴무 요일·출처·확인 시각, 상태, 검증 상태, 공공데이터 확인 시각입니다. 플래너 내부 메모는 반환하지 않습니다. 요청 순서를 보존하고 하나라도 타인 소유·보관 해제·누락이면 전체 요청을 실패시킵니다.
 
+AI 장소 추천(F-LIB-04)은 후보를 다음 Port로 받습니다.
+
+```text
+findRecommendablePlaces(plannerId)
+```
+
+보관 해제되지 않은 `OPEN` 장소만 최근 등록 순으로 장소함 ID, 장소명, 카테고리, 카카오 분류명, 휴무 요일, 플래너 메모를 반환합니다. 추천 이유는 플래너 본인에게만 보이므로 메모를 포함하며, 이 값은 제안서 칸 snapshot이나 게스트 응답에 넣지 않습니다.
+
 Unlock·MyPlan은 열람 가능한 장소 내용을 위해 Proposal Owner의 다음 Port를 사용합니다.
 
 ```text

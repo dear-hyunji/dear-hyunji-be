@@ -1,5 +1,6 @@
 package com.dearhyunji.planner.proposal.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -171,6 +172,53 @@ class PlannerProposalControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body(requestId, placeId, true)))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void AI_추천은_LLM_키가_없으면_여행_목적으로_대신_추천한다() throws Exception {
+        long accountId = plannerAccount();
+        long placeId = libraryPlace(accountId);
+        long requestId = request();
+
+        mockMvc.perform(post(PATH + "/ai-picks").with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"requestId\":\"%d\"}".formatted(requestId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].placeId").value(String.valueOf(placeId)))
+                .andExpect(jsonPath("$[0].name").value("컨트롤러 카페"))
+                .andExpect(jsonPath("$[0].reason").value("여행 목적 '힐링'(1순위)에 맞는 카페예요."));
+    }
+
+    @Test
+    void 동선_계산은_Day마다_칸_사이_이동을_돌려주고_저장하지_않는다() throws Exception {
+        long accountId = plannerAccount();
+        long placeId = libraryPlace(accountId);
+        long requestId = request();
+        String item = """
+                {"id":"%s","source":"LIBRARY","placeId":"%d","time":"12:00","meal":null,"memo":"",
+                 "blind":false,"ownerRecommended":false,"price":0,"hint":"","response":"","closedDays":[]}
+                """;
+        String twoOnDay1 = """
+                {"id":null,"requestId":"%d","fullPrice":0,"locked":false,"days":[
+                  {"day":1,"date":"%s","items":[%s,%s]},
+                  {"day":2,"date":"%s","items":[]}
+                ]}
+                """.formatted(requestId, base, item.formatted("a", placeId), item.formatted("b", placeId),
+                base.plusDays(1));
+
+        mockMvc.perform(post(PATH + "/route").with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(twoOnDay1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].day").value(1))
+                .andExpect(jsonPath("$[0].legs[0]").value("도보 1분 · 100m"))
+                .andExpect(jsonPath("$[1].legs.length()").value(0))
+                .andExpect(jsonPath("$[1].note").value("장소가 2곳 이상이면 이동 시간을 계산해요."));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from proposals where trip_request_id = ?", Long.class, requestId)).isZero();
     }
 
     private String body(long requestId, long placeId, boolean fillSecondDay) {

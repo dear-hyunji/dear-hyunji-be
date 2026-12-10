@@ -27,6 +27,12 @@ app:
       rest-api-key: test-kakao-rest-api-key
       connect-timeout: 2s
       read-timeout: 3s
+  llm:
+    base-url: https://api.openai.com/v1
+    api-key: ""
+    model: test-model
+    connect-timeout: 1s
+    read-timeout: 1s
   place-token:
     secret: test-place-token-secret-at-least-32-characters
     ttl: 10m
