@@ -75,7 +75,6 @@
 | 409 | `IDEMPOTENCY_IN_PROGRESS` | 같은 키 요청이 아직 처리 중. 잠시 후 같은 키로 다시 보내면 결과를 받음 [BE 추가] |
 | 402 | `INSUFFICIENT_STAMPS` | 잔액 부족. message에 모자란 개수 |
 | 409 | `ALREADY_UNLOCKED` | 이미 연 칸 / 이미 전부 엶 |
-| 400 | `SLOT_UNLOCK_NOT_SUPPORTED` | 칸 하나 열기(`scope=SLOT`)는 F-CRD-05 전까지 미지원 [BE 추가] |
 | 403 | `NOT_UNLOCKED` | 열람 기록 없는 칸의 내용 요청, 열람 안 한 제안서에 후기, 안 연 칸을 내 일정에 담기 |
 | 409 | `REQUEST_NOT_OPEN_FOR_UNLOCK` | 여행 완료 이후 열람 시도 [BE 추가] |
 | 404 | `WALLET_NOT_FOUND` | 첫 정보 설정 전이라 지갑이 없음 [BE 추가] |

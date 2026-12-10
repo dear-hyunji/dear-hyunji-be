@@ -31,7 +31,7 @@ class UnlockControllerTest {
     GuestFixture guestFixture;
 
     @Test
-    void 키_없으면_400_칸_열기는_아직_400_없는_제안서는_404_로그인_안_하면_401() throws Exception {
+    void 키_없으면_400_칸_열기에_slotId_없으면_400_없는_제안서는_404_로그인_안_하면_401() throws Exception {
         MockHttpSession session = loginWithSetup("unlock-http");
 
         mockMvc.perform(withCsrf(post("/api/proposals/1/unlocks").session(session))
@@ -40,9 +40,9 @@ class UnlockControllerTest {
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REQUIRED"));
         mockMvc.perform(withCsrf(post("/api/proposals/1/unlocks").session(session))
                         .header("Idempotency-Key", "k1")
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"scope\":\"SLOT\",\"slotId\":\"3\"}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"scope\":\"SLOT\"}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("SLOT_UNLOCK_NOT_SUPPORTED"));
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
         mockMvc.perform(withCsrf(post("/api/proposals/1/unlocks").session(session))
                         .header("Idempotency-Key", "k2")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"scope\":\"ALL\"}"))

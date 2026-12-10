@@ -21,6 +21,16 @@ public interface UnlockRepository extends JpaRepository<Unlock, Long> {
 
     List<Unlock> findByGuestProfileIdAndProposalId(Long guestProfileId, Long proposalId);
 
+    boolean existsByGuestProfileIdAndProposalSlotId(Long guestProfileId, Long proposalSlotId);
+
+    @Query("""
+            select coalesce(sum(u.priceSnapshot), 0) from Unlock u
+            where u.guestProfileId = :guestProfileId and u.proposalId = :proposalId
+              and u.scope = com.dearhyunji.guest.proposal.domain.UnlockScope.SLOT and u.id <= :upToId
+            """)
+    long sumSlotPriceUpTo(@Param("guestProfileId") Long guestProfileId, @Param("proposalId") Long proposalId,
+            @Param("upToId") Long upToId);
+
     @Query("""
             select coalesce(sum(u.priceSnapshot), 0) from Unlock u
             where u.guestProfileId = :guestProfileId and u.proposalId = :proposalId and u.scope = :scope

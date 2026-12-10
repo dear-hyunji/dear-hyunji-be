@@ -17,6 +17,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -33,6 +37,8 @@ import com.dearhyunji.guest.proposal.dto.UnlockResultResponse;
 import com.dearhyunji.guest.proposal.service.UnlockService;
 import com.dearhyunji.common.exception.CommonErrorCode;
 import com.dearhyunji.common.pagination.InvalidCursorErrorCode;
+import com.dearhyunji.guest.proposal.service.port.ProposalSlotPriceReader;
+import com.dearhyunji.guest.proposal.service.port.ProposalSlotPrices;
 import com.dearhyunji.guest.proposal.service.port.SettlementEntryType;
 import com.dearhyunji.guest.proposal.service.port.SettlementSourceEntry;
 import com.dearhyunji.guest.proposal.service.port.SettlementSourcePage;
@@ -49,7 +55,24 @@ import com.dearhyunji.support.GuestFixture;
 
 @ActiveProfiles("test")
 @SpringBootTest
+@Import(UnlockServiceTest.SlotPriceConfig.class)
 class UnlockServiceTest {
+
+    @TestConfiguration
+    static class SlotPriceConfig {
+
+        @Bean
+        @Primary
+        ProposalSlotPriceReader testSlotPriceReader(JdbcTemplate jdbcTemplate) {
+            return proposalId -> new ProposalSlotPrices(
+                    jdbcTemplate.queryForObject("select full_price from proposals where id = ?", Integer.class,
+                            proposalId),
+                    jdbcTemplate.query("select id, price from proposal_slots where proposal_id = ? and blind = true "
+                                    + "order by day_no, sort_order",
+                            (rs, i) -> new ProposalSlotPrices.BlindSlotPrice(rs.getLong(1), rs.getInt(2)),
+                            proposalId));
+        }
+    }
 
     @Autowired
     UnlockService unlockService;
@@ -339,6 +362,110 @@ class UnlockServiceTest {
                 .containsEntry(untouched.id(), 0L)
                 .hasSize(2);
         assertThat(unlockReader.countUnlocks(List.of())).isEmpty();
+    }
+
+    @Test
+    void 칸_열기는_칸_가격만큼_차감하고_전체_열기_가격을_그만큼_내린다() {
+        Guest guest = guest("slot-ok", 50);
+        Proposal proposal = proposal(guest, 25, 10);
+        long first = proposal.slotIds().get(0);
+
+        UnlockResultResponse result = unlockService.unlockSlot(guest.accountId, key("s-1"), proposal.id(), first);
+
+        assertThat(result.spent()).isEqualTo(10);
+        assertThat(result.balanceAfter()).isEqualTo(40);
+        assertThat(result.fullPriceNow()).isEqualTo(15);
+        assertThat(result.unlockedSlotIds()).containsExactly(String.valueOf(first));
+        assertThat(proposalStatus(proposal.id())).isEqualTo("LOCKED");
+        assertThat(ledgerCount(guest.profileId, LedgerKind.UNLOCK_SLOT)).isEqualTo(1);
+        assertThat(unlockReader.getUnlockedSlots(guest.profileId, proposal.id()).isUnlocked(first)).isTrue();
+        assertThat(unlockReader.getUnlockedSlots(guest.profileId, proposal.id())
+                .isUnlocked(proposal.slotIds().get(1))).isFalse();
+
+        UnlockResultResponse all = unlockService.unlockAll(guest.accountId, key("s-all"), proposal.id());
+        assertThat(all.spent()).isEqualTo(15);
+        assertThat(walletLedgerService.balance(guest.profileId).total()).isEqualTo(25);
+    }
+
+    @Test
+    void 칸_가격_합이_전체_가격을_넘으면_남은_전체_가격까지만_받고_0이면_원장에_기록하지_않는다() {
+        Guest guest = guest("slot-cap", 50);
+        Proposal proposal = proposal(guest, 25, 10);
+        List<Long> slots = proposal.slotIds();
+
+        unlockService.unlockSlot(guest.accountId, key("c-1"), proposal.id(), slots.get(0));
+        unlockService.unlockSlot(guest.accountId, key("c-2"), proposal.id(), slots.get(1));
+        UnlockResultResponse third = unlockService.unlockSlot(guest.accountId, key("c-3"), proposal.id(),
+                slots.get(2));
+
+        assertThat(third.spent()).isEqualTo(5);
+        assertThat(third.fullPriceNow()).isZero();
+        assertThat(walletLedgerService.balance(guest.profileId).total()).isEqualTo(25);
+
+        UnlockResultResponse all = unlockService.unlockAll(guest.accountId, key("c-all"), proposal.id());
+        assertThat(all.spent()).isZero();
+        assertThat(ledgerCount(guest.profileId, LedgerKind.UNLOCK_SLOT)).isEqualTo(3);
+        assertThat(ledgerCount(guest.profileId, LedgerKind.UNLOCK_ALL)).isZero();
+    }
+
+    @Test
+    void 칸_열기_같은_키는_첫_결과_이미_연_칸이나_전체_열기_뒤에는_409_남의_칸은_404() {
+        Guest guest = guest("slot-replay", 50);
+        Proposal proposal = proposal(guest, 25, 10);
+        Proposal otherProposal = proposal(guest("slot-replay-2", 0), 25, 10);
+        long first = proposal.slotIds().get(0);
+        UnlockResultResponse firstResult = unlockService.unlockSlot(guest.accountId, key("r-1"), proposal.id(), first);
+        unlockService.unlockSlot(guest.accountId, key("r-2"), proposal.id(), proposal.slotIds().get(1));
+
+        assertThat(unlockService.unlockSlot(guest.accountId, key("r-1"), proposal.id(), first))
+                .isEqualTo(firstResult);
+        expectError(() -> unlockService.unlockSlot(guest.accountId, key("r-1"), proposal.id(),
+                proposal.slotIds().get(2)), IdempotencyErrorCode.IDEMPOTENCY_KEY_REUSED);
+        expectError(() -> unlockService.unlockSlot(guest.accountId, key("r-again"), proposal.id(), first),
+                UnlockErrorCode.ALREADY_UNLOCKED);
+        expectError(() -> unlockService.unlockSlot(guest.accountId, key("r-other"), proposal.id(),
+                otherProposal.slotIds().get(0)), CommonErrorCode.NOT_FOUND);
+
+        unlockService.unlockAll(guest.accountId, key("r-all"), proposal.id());
+        expectError(() -> unlockService.unlockSlot(guest.accountId, key("r-after-all"), proposal.id(),
+                proposal.slotIds().get(2)), UnlockErrorCode.ALREADY_UNLOCKED);
+        assertThat(ledgerCount(guest.profileId, LedgerKind.UNLOCK_SLOT)).isEqualTo(2);
+    }
+
+    @Test
+    void 가리지_않은_칸은_404이고_남의_의뢰서는_403() {
+        Guest owner = guest("slot-owner", 50);
+        Guest other = guest("slot-other", 50);
+        Proposal proposal = proposal(owner, 25, 10);
+        long open = proposal.slotIds().get(0);
+        jdbcTemplate.update("update proposal_slots set blind = false, price = 0 where id = ?", open);
+
+        expectError(() -> unlockService.unlockSlot(owner.accountId, key("o-open"), proposal.id(), open),
+                CommonErrorCode.NOT_FOUND);
+        expectError(() -> unlockService.unlockSlot(other.accountId, key("o-other"), proposal.id(),
+                proposal.slotIds().get(1)), SecurityErrorCode.FORBIDDEN);
+        assertThat(unlockCount(owner.profileId) + unlockCount(other.profileId)).isZero();
+    }
+
+    @Test
+    void 같은_칸을_다른_키로_동시에_100번_열어도_차감은_한_번() throws Exception {
+        Guest guest = guest("slot-race", 50);
+        Proposal proposal = proposal(guest, 25, 10);
+        long slot = proposal.slotIds().get(0);
+        AtomicInteger ok = new AtomicInteger();
+
+        runConcurrently(100, index -> {
+            try {
+                unlockService.unlockSlot(guest.accountId, key("race-" + index), proposal.id(), slot);
+                ok.incrementAndGet();
+            } catch (ApiException e) {
+                assertThat(e.errorCode()).isEqualTo(UnlockErrorCode.ALREADY_UNLOCKED);
+            }
+        });
+
+        assertThat(ok).hasValue(1);
+        assertThat(walletLedgerService.balance(guest.profileId).total()).isEqualTo(40);
+        assertThat(ledgerCount(guest.profileId, LedgerKind.UNLOCK_SLOT)).isEqualTo(1);
     }
 
     record Guest(long accountId, long profileId, long tripRequestId) {
