@@ -265,6 +265,22 @@ public class ProposalSlot {
         return price;
     }
 
+    public String getVisitTime() {
+        return visitTime;
+    }
+
+    public String getMeal() {
+        return meal;
+    }
+
+    public boolean isOwnerRecommended() {
+        return ownerRecommended;
+    }
+
+    public String getHint() {
+        return hint;
+    }
+
     public BadgeKind getBadgeKind() {
         return badgeKind;
     }

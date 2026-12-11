@@ -14,15 +14,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.CommonErrorCode;
-import com.dearhyunji.common.security.SecurityErrorCode;
-import com.dearhyunji.guest.profile.domain.GuestProfileErrorCode;
-import com.dearhyunji.guest.profile.service.port.GuestProfileReader;
-import com.dearhyunji.guest.profile.service.port.GuestProfileSnapshot;
 import com.dearhyunji.guest.proposal.service.port.UnlockSummary;
 import com.dearhyunji.guest.proposal.service.port.UnlockSummaryReader;
 import com.dearhyunji.guest.review.service.port.LocalScore;
 import com.dearhyunji.guest.review.service.port.LocalScoreReader;
-import com.dearhyunji.guest.triprequest.service.port.TripRequestOwnerReader;
 import com.dearhyunji.planner.proposal.domain.Proposal;
 import com.dearhyunji.planner.proposal.dto.ProposalSummaryResponse;
 import com.dearhyunji.planner.proposal.repository.ProposalReadRepository;
@@ -31,7 +26,6 @@ import com.dearhyunji.planner.proposal.repository.ProposalSlotRepository;
 import com.dearhyunji.planner.proposal.repository.SlotStats;
 import com.dearhyunji.planner.subscription.domain.PlanType;
 import com.dearhyunji.planner.subscription.service.port.PlannerPlanReader;
-import com.dearhyunji.region.service.port.RegionReader;
 
 /**
  * 여행자가 받은 제안서 목록(F-PRO-06). 의뢰서 주인만 본다. 임시저장은 빼고 제출·열람·기한 지난 제안서를 보여 준다.
@@ -45,43 +39,31 @@ public class ReceivedProposalQueryService {
     private final ProposalRepository proposalRepository;
     private final ProposalSlotRepository slotRepository;
     private final ProposalReadRepository readRepository;
-    private final GuestProfileReader guestProfileReader;
-    private final TripRequestOwnerReader ownerReader;
+    private final ReceivedProposalAccess access;
     private final UnlockSummaryReader unlockSummaryReader;
     private final LocalScoreReader localScoreReader;
     private final PlannerPlanReader plannerPlanReader;
-    private final RegionReader regionReader;
 
     public ReceivedProposalQueryService(ProposalRepository proposalRepository,
             ProposalSlotRepository slotRepository,
             ProposalReadRepository readRepository,
-            GuestProfileReader guestProfileReader,
-            TripRequestOwnerReader ownerReader,
+            ReceivedProposalAccess access,
             UnlockSummaryReader unlockSummaryReader,
             LocalScoreReader localScoreReader,
-            PlannerPlanReader plannerPlanReader,
-            RegionReader regionReader) {
+            PlannerPlanReader plannerPlanReader) {
         this.proposalRepository = proposalRepository;
         this.slotRepository = slotRepository;
         this.readRepository = readRepository;
-        this.guestProfileReader = guestProfileReader;
-        this.ownerReader = ownerReader;
+        this.access = access;
         this.unlockSummaryReader = unlockSummaryReader;
         this.localScoreReader = localScoreReader;
         this.plannerPlanReader = plannerPlanReader;
-        this.regionReader = regionReader;
     }
 
     @Transactional(readOnly = true)
     public List<ProposalSummaryResponse> list(long accountId, long tripRequestId, ProposalListSort sort) {
-        long guestProfileId = guestProfileReader.findByAccountId(accountId)
-                .map(GuestProfileSnapshot::guestProfileId)
-                .orElseThrow(() -> new ApiException(GuestProfileErrorCode.SETUP_REQUIRED));
-        long ownerId = ownerReader.findOwnerGuestProfileId(tripRequestId)
-                .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
-        if (ownerId != guestProfileId) {
-            throw new ApiException(SecurityErrorCode.FORBIDDEN);
-        }
+        long guestProfileId = access.guestProfileId(accountId);
+        access.requireOwner(guestProfileId, tripRequestId);
 
         List<Proposal> proposals = proposalRepository.findSubmittedByTripRequest(tripRequestId);
         if (proposals.isEmpty()) {
@@ -96,7 +78,7 @@ public class ReceivedProposalQueryService {
         Set<Long> read = new HashSet<>(readRepository.findReadProposalIds(guestProfileId, proposalIds));
         Map<Long, SlotStats> stats = slotRepository.findSlotStats(proposalIds).stream()
                 .collect(Collectors.toMap(SlotStats::proposalId, Function.identity()));
-        Map<Long, String> regionNames = new HashMap<>();
+        Map<Long, String> labels = new HashMap<>();
 
         return proposals.stream()
                 .sorted(sort.comparator(proposal -> scores.getOrDefault(proposal.getPlannerId(), NO_SCORE).score()))
@@ -104,11 +86,9 @@ public class ReceivedProposalQueryService {
                     LocalScore score = scores.getOrDefault(proposal.getPlannerId(), NO_SCORE);
                     UnlockSummary unlock = unlocks.getOrDefault(proposal.getId(), UnlockSummary.NONE);
                     SlotStats slot = stats.getOrDefault(proposal.getId(), SlotStats.empty(proposal.getId()));
-                    String regionName = regionNames.computeIfAbsent(proposal.getRegionId(),
-                            id -> regionReader.getRegion(id).name());
                     return new ProposalSummaryResponse(
                             String.valueOf(proposal.getId()),
-                            regionName + " 현지",
+                            labels.computeIfAbsent(proposal.getRegionId(), access::plannerLabel),
                             plans.getOrDefault(proposal.getPlannerId(), PlanType.BASIC) != PlanType.BASIC,
                             score.score(),
                             score.ratingCount(),
