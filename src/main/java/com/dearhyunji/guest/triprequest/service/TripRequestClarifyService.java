@@ -1,5 +1,7 @@
 package com.dearhyunji.guest.triprequest.service;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -15,6 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.CommonErrorCode;
 import com.dearhyunji.common.llm.ContactMasker;
+import com.dearhyunji.common.llm.LlmCallGuard;
 import com.dearhyunji.common.llm.LlmClient;
 import com.dearhyunji.guest.profile.domain.GuestProfileErrorCode;
 import com.dearhyunji.guest.profile.repository.GuestProfileRepository;
@@ -43,18 +46,23 @@ public class TripRequestClarifyService {
             응답은 JSON 객체 하나: {"questions":[{"quote":"...","question":"...","options":["...","..."]}]}
             """;
 
+    static final Duration CACHE_TTL = Duration.ofMinutes(10);
+    static final int MAX_CACHE_ENTRIES = 1_000;
+    static final Duration LIMIT_WINDOW = Duration.ofHours(1);
+    static final int CALLS_PER_WINDOW = 10;
+
     private final GuestProfileRepository guestProfileRepository;
     private final LlmClient llmClient;
-    private final ClarifyCallGuard callGuard;
+    private final LlmCallGuard<List<ClarifyQuestionResponse>> callGuard;
     private final ObjectMapper objectMapper;
 
     public TripRequestClarifyService(GuestProfileRepository guestProfileRepository,
             LlmClient llmClient,
-            ClarifyCallGuard callGuard,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            Clock clock) {
         this.guestProfileRepository = guestProfileRepository;
         this.llmClient = llmClient;
-        this.callGuard = callGuard;
+        this.callGuard = new LlmCallGuard<>(clock, CACHE_TTL, MAX_CACHE_ENTRIES, LIMIT_WINDOW, CALLS_PER_WINDOW);
         this.objectMapper = objectMapper;
     }
 
@@ -81,7 +89,7 @@ public class TripRequestClarifyService {
         }
         Optional<List<ClarifyQuestionResponse>> questions =
                 parse(llmClient.completeJson(SYSTEM_PROMPT, userData), masked);
-        questions.ifPresent(found -> callGuard.remember(accountId, llmInput, found));
+        questions.ifPresent(found -> callGuard.remember(accountId, llmInput, List.copyOf(found)));
         return questions.orElse(List.of());
     }
 
