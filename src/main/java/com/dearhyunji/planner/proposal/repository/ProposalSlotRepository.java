@@ -1,5 +1,6 @@
 package com.dearhyunji.planner.proposal.repository;
 
+import java.util.Collection;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -30,6 +31,20 @@ public interface ProposalSlotRepository extends JpaRepository<ProposalSlot, Long
             order by s.dayNo, s.sortOrder
             """)
     List<ProposalSlot> findBlindSlotsForShare(@Param("proposalId") Long proposalId);
+
+    /** 받은 제안서 목록 카드의 칸 수·가린 칸 수·배지 수. 칸이 없는 제안서는 결과에 없다. */
+    @Query("""
+            select new com.dearhyunji.planner.proposal.repository.SlotStats(
+                s.proposalId,
+                count(s),
+                sum(case when s.blind = true then 1 else 0 end),
+                sum(case when s.badgeKind = com.dearhyunji.planner.proposal.domain.BadgeKind.PASS then 1 else 0 end),
+                sum(case when s.badgeKind = com.dearhyunji.planner.proposal.domain.BadgeKind.CHECK then 1 else 0 end))
+            from ProposalSlot s
+            where s.proposalId in :proposalIds
+            group by s.proposalId
+            """)
+    List<SlotStats> findSlotStats(@Param("proposalIds") Collection<Long> proposalIds);
 
     @Modifying(flushAutomatically = true)
     @Query("delete from ProposalSlot s where s.proposalId = :proposalId")

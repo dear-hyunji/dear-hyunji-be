@@ -20,6 +20,8 @@ public interface PlannerSubscriptionRepository extends JpaRepository<PlannerSubs
 
     Optional<PlannerSubscription> findByPlannerId(Long plannerId);
 
+    List<PlannerSubscription> findByPlannerIdIn(Collection<Long> plannerIds);
+
     /** 결제·자동 갱신 변경·배치가 같은 구독 행을 동시에 바꾸지 않도록 행을 잠근다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from PlannerSubscription s where s.plannerId = :plannerId")

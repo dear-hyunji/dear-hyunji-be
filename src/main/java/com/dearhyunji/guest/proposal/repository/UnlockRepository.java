@@ -48,6 +48,14 @@ public interface UnlockRepository extends JpaRepository<Unlock, Long> {
             @Param("proposalId") Long proposalId);
 
     @Query("""
+            select u.proposalId, u.scope, count(u), coalesce(sum(u.priceSnapshot), 0) from Unlock u
+            where u.guestProfileId = :guestProfileId and u.proposalId in :proposalIds
+            group by u.proposalId, u.scope
+            """)
+    List<Object[]> summarizeByProposal(@Param("guestProfileId") Long guestProfileId,
+            @Param("proposalIds") Collection<Long> proposalIds);
+
+    @Query("""
             select u.proposalId, count(distinct u.guestProfileId) from Unlock u
             where u.proposalId in :proposalIds
             group by u.proposalId
