@@ -4,10 +4,6 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -28,8 +24,6 @@ import com.dearhyunji.guest.review.domain.ReviewErrorCode;
 import com.dearhyunji.guest.review.dto.ReviewRequest;
 import com.dearhyunji.guest.review.dto.ReviewTargetResponse;
 import com.dearhyunji.guest.review.repository.ReviewRepository;
-import com.dearhyunji.guest.review.service.port.LocalScore;
-import com.dearhyunji.guest.review.service.port.LocalScoreReader;
 import com.dearhyunji.guest.triprequest.domain.TripRequest;
 import com.dearhyunji.guest.triprequest.domain.TripRequestRegion;
 import com.dearhyunji.guest.triprequest.domain.TripRequestStatus;
@@ -38,10 +32,7 @@ import com.dearhyunji.guest.triprequest.service.TripRequestStatusBatch;
 import com.dearhyunji.region.service.port.RegionReader;
 
 @Service
-public class ReviewService implements LocalScoreReader {
-
-    public static final int PRIOR_SCORE = 50;
-    public static final int PRIOR_WEIGHT = 5;
+public class ReviewService {
 
     private final ReviewRepository reviewRepository;
     private final UnlockRepository unlockRepository;
@@ -92,26 +83,6 @@ public class ReviewService implements LocalScoreReader {
                 throw new ApiException(ReviewErrorCode.ALREADY_REVIEWED);
             }
         }
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public Map<Long, LocalScore> getLocalScores(List<Long> plannerIds) {
-        if (plannerIds.isEmpty()) {
-            return Map.of();
-        }
-        Map<Long, LocalScore> scores = new HashMap<>();
-        plannerIds.forEach(id -> scores.put(id, new LocalScore(PRIOR_SCORE, 0)));
-        reviewRepository.sumCountedScores(Set.copyOf(plannerIds)).forEach(row -> {
-            long count = (Long) row[1];
-            long sum = ((Number) row[2]).longValue();
-            scores.put((Long) row[0], new LocalScore(bayesian(sum, count), count));
-        });
-        return scores;
-    }
-
-    static int bayesian(long sum, long count) {
-        return (int) Math.round((double) (PRIOR_SCORE * PRIOR_WEIGHT + sum) / (PRIOR_WEIGHT + count));
     }
 
     private void insert(long guestProfileId, long proposalId, Integer score, String text, boolean countable) {
