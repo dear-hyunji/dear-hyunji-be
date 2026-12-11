@@ -7,7 +7,9 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -24,6 +26,7 @@ import com.dearhyunji.auth.service.AccountLinkService;
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.idempotency.IdempotencyKey;
 import com.dearhyunji.guest.proposal.service.UnlockService;
+import com.dearhyunji.guest.proposal.service.port.ProposalCard;
 import com.dearhyunji.guest.proposal.service.port.ProposalSlotPrices;
 import com.dearhyunji.guest.proposal.service.port.ProposalSlotPrices.BlindSlotPrice;
 import com.dearhyunji.guest.wallet.domain.LedgerKind;
@@ -100,6 +103,9 @@ class ProposalServiceIntegrationTest {
 
     @Autowired
     ProposalSlotPriceAdapter slotPrices;
+
+    @Autowired
+    ProposalCardAdapter proposalCards;
 
     @Autowired
     TransactionTemplate transactionTemplate;
@@ -649,6 +655,39 @@ class ProposalServiceIntegrationTest {
         expectCode(() -> slotPrices.getSlotPrices(draftProposalId), "NOT_FOUND");
         expectCode(() -> slotPrices.getSlotPrices(999_999_999L), "NOT_FOUND");
         expectCode(() -> unlockPorts.getSlotPlaces(List.of(slotIds.get(0), 999_999_999L)), "NOT_FOUND");
+    }
+
+    @Test
+    void 열어_본_제안서_카드는_권역과_제출본_칸_수를_요청한_ID마다_주고_임시저장이나_없는_ID가_섞이면_404() {
+        long plannerId = planner();
+        long placeId = libraryPlace(plannerId, "card-place", Set.of(), true);
+        long first = request();
+        long second = request();
+        long firstProposal = commandService.submit(plannerId, draft(first, 4,
+                List.of(library("a", placeId, true, 2), library("a2", placeId, false, 0)),
+                List.of(library("b", placeId, false, 0)),
+                List.of(library("c", placeId, true, 3))));
+        long secondProposal = commandService.submit(plannerId, draft(second, 0,
+                List.of(library("a", placeId, false, 0)),
+                List.of(library("b", placeId, false, 0)),
+                List.of(library("c", placeId, false, 0))));
+        long regionId = count("select region_id from proposals where id = ?", firstProposal);
+
+        Map<Long, ProposalCard> cards = proposalCards.getProposalCards(
+                Arrays.asList(secondProposal, firstProposal, null, secondProposal));
+
+        // 요청 순서대로, null은 빼고 중복은 하나로.
+        assertThat(cards).containsExactly(
+                Map.entry(secondProposal, new ProposalCard(regionId, 3)),
+                Map.entry(firstProposal, new ProposalCard(regionId, 4)));
+        assertThat(proposalCards.getProposalCards(List.of())).isEmpty();
+
+        long draftOnlyRequest = request();
+        commandService.saveDraft(plannerId, draftOnlyRequest, draft(draftOnlyRequest, 0,
+                List.of(library("a", placeId, false, 0)), List.of(), List.of()));
+        long draftProposalId = count("select id from proposals where trip_request_id = ?", draftOnlyRequest);
+        expectCode(() -> proposalCards.getProposalCards(List.of(firstProposal, draftProposalId)), "NOT_FOUND");
+        expectCode(() -> proposalCards.getProposalCards(List.of(firstProposal, 999_999_999L)), "NOT_FOUND");
     }
 
     @Test
