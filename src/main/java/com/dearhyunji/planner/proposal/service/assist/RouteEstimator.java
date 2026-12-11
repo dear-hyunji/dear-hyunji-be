@@ -1,5 +1,6 @@
 package com.dearhyunji.planner.proposal.service.assist;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -56,14 +57,27 @@ public final class RouteEstimator {
     }
 
     private static RouteResultResponse day(DraftContent.Day day, Set<Transport> excluded) {
-        List<DraftContent.Item> items = day.items();
-        if (items.size() < 2) {
+        List<Stop> stops = day.items().stream()
+                .map(item -> item.place() == null ? new Stop(null, null)
+                        : new Stop(item.place().latitude(), item.place().longitude()))
+                .toList();
+        if (stops.size() < 2) {
             return new RouteResultResponse(day.day(), List.of(), SINGLE_PLACE_NOTE);
         }
-        List<String> legs = new ArrayList<>();
         Set<String> used = new LinkedHashSet<>();
-        for (int i = 0; i + 1 < items.size(); i++) {
-            Double meters = roadMeters(items.get(i).place(), items.get(i + 1).place());
+        List<String> legs = legs(stops, excluded, used);
+        return new RouteResultResponse(day.day(), legs, note(excluded, used));
+    }
+
+    /** 제출된 칸처럼 좌표만 있을 때 쓴다. legs[i]는 i번째 칸에서 i+1번째 칸으로 가는 이동이다. */
+    public static List<String> legs(List<Stop> stops, Set<Transport> excluded) {
+        return legs(stops, excluded, new LinkedHashSet<>());
+    }
+
+    private static List<String> legs(List<Stop> stops, Set<Transport> excluded, Set<String> used) {
+        List<String> legs = new ArrayList<>();
+        for (int i = 0; i + 1 < stops.size(); i++) {
+            Double meters = roadMeters(stops.get(i), stops.get(i + 1));
             if (meters == null) {
                 legs.add("위치 확인 필요");
                 continue;
@@ -76,7 +90,11 @@ public final class RouteEstimator {
             used.add(mode.label);
             legs.add(mode.label + " " + duration(minutes(meters, mode)) + " · " + distance(meters));
         }
-        return new RouteResultResponse(day.day(), legs, note(excluded, used));
+        return legs;
+    }
+
+    /** 칸 하나의 좌표. 장소 정보가 없으면 둘 다 null이고 그 앞뒤 이동은 "위치 확인 필요"다. */
+    public record Stop(BigDecimal latitude, BigDecimal longitude) {
     }
 
     static Mode choose(double roadMeters, Set<Transport> excluded) {
@@ -104,8 +122,8 @@ public final class RouteEstimator {
         return Math.max(1, (int) Math.ceil(roadMeters / mode.metersPerMinute) + mode.overheadMinutes);
     }
 
-    private static Double roadMeters(DraftContent.Place from, DraftContent.Place to) {
-        if (from == null || to == null || from.latitude() == null || from.longitude() == null
+    private static Double roadMeters(Stop from, Stop to) {
+        if (from.latitude() == null || from.longitude() == null
                 || to.latitude() == null || to.longitude() == null) {
             return null;
         }

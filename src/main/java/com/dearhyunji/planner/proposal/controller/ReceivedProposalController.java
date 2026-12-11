@@ -18,7 +18,9 @@ import org.springframework.web.bind.annotation.RestController;
 import com.dearhyunji.auth.security.LoginUser;
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.CommonErrorCode;
+import com.dearhyunji.planner.proposal.dto.ProposalDetailResponse;
 import com.dearhyunji.planner.proposal.dto.ProposalSummaryResponse;
+import com.dearhyunji.planner.proposal.service.ReceivedProposalDetailService;
 import com.dearhyunji.planner.proposal.service.ReceivedProposalQueryService;
 import com.dearhyunji.planner.proposal.service.ReceivedProposalQueryService.ProposalListSort;
 
@@ -27,9 +29,12 @@ import com.dearhyunji.planner.proposal.service.ReceivedProposalQueryService.Prop
 public class ReceivedProposalController {
 
     private final ReceivedProposalQueryService queryService;
+    private final ReceivedProposalDetailService detailService;
 
-    public ReceivedProposalController(ReceivedProposalQueryService queryService) {
+    public ReceivedProposalController(ReceivedProposalQueryService queryService,
+            ReceivedProposalDetailService detailService) {
         this.queryService = queryService;
+        this.detailService = detailService;
     }
 
     @GetMapping("/api/trip-requests/{tripRequestId}/proposals")
@@ -51,6 +56,23 @@ public class ReceivedProposalController {
             @Parameter(description = "score(현지력순, 기본) 또는 latest(최신순)")
             @RequestParam(required = false) String sort) {
         return queryService.list(loginUser.accountId(), parseId(tripRequestId), ProposalListSort.from(sort));
+    }
+
+    @GetMapping("/api/proposals/{proposalId}")
+    @Operation(summary = "받은 제안서 상세",
+            description = "의뢰서 주인만 봅니다. 이 여행자가 열지 않은 가린 칸은 서버가 place를 비우고 "
+                    + "mapPos를 10 단위 대략 위치로만 보냅니다. 처음 열면 목록의 안 읽음 표시가 꺼집니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "조회 성공"),
+            @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
+            @ApiResponse(responseCode = "403", description = "내 의뢰서의 제안서가 아님 (FORBIDDEN)"),
+            @ApiResponse(responseCode = "404", description = "없거나 임시저장인 제안서 (NOT_FOUND)"),
+            @ApiResponse(responseCode = "409", description = "여행자 최초 설정 필요 (SETUP_REQUIRED)")
+    })
+    @SecurityRequirement(name = "sessionCookie")
+    ProposalDetailResponse detail(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable String proposalId) {
+        return detailService.detail(loginUser.accountId(), parseId(proposalId));
     }
 
     private static long parseId(String raw) {

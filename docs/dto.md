@@ -201,7 +201,8 @@ export interface ProposalSummary {
 }
 
 export type BadgeKind = 'PASS' | 'CHECK' | 'VIOLATION'
-export type BadgeSource = 'PUBLIC_DATA' | 'AI'
+// RULE: 플래너가 확인한 운영 정보로 통과 [BE 추가]
+export type BadgeSource = 'PUBLIC_DATA' | 'AI' | 'RULE'
 
 export interface SlotBadge {
   kind: BadgeKind
