@@ -20,11 +20,13 @@ import com.dearhyunji.planner.proposal.domain.SlotSource;
 import com.dearhyunji.planner.proposal.dto.ValidationResultResponse;
 import com.dearhyunji.planner.proposal.dto.ValidationResultResponse.ItemValidation;
 import com.dearhyunji.planner.proposal.dto.ValidationResultResponse.Step;
+import com.dearhyunji.planner.proposal.service.assist.SemanticCheck;
 
 /**
  * 제출 전 규칙 검증(F-VER-01). 판정은 코드로만 하고, 검증 화면과 제출이 같은 결과를 쓴다.
  * VIOLATION이 하나라도 있으면 제출할 수 없다(ADR-0005: 휴무 중복·운영 정보 미확인·확인 후 30일 초과·폐업 의심).
- * 식약처 재료 대조와 AI 의미 검증(CHECK·needsResponse)은 아직 없다. 이동수단·예산은 칸에 정보가 없어 경로 검증에서 다룬다.
+ * AI 의미 검증(F-VER-04)은 위반이 아닌 칸에만 CHECK(대응 방법을 적으면 PASS)로 붙이며 제출을 막지 않는다.
+ * 식약처 재료 대조는 아직 없다. 이동수단·예산은 칸에 정보가 없어 경로 검증에서 다룬다.
  */
 @Component
 public class ProposalValidator {
@@ -32,6 +34,7 @@ public class ProposalValidator {
     static final int CONFIRMATION_VALID_DAYS = 30;
     private static final String PASS = "PASS";
     private static final String VIOLATION = "VIOLATION";
+    private static final String CHECK = "CHECK";
     private static final Map<ClosedDay, String> DAY_LABELS = Map.of(
             ClosedDay.MONDAY, "월", ClosedDay.TUESDAY, "화", ClosedDay.WEDNESDAY, "수", ClosedDay.THURSDAY, "목",
             ClosedDay.FRIDAY, "금", ClosedDay.SATURDAY, "토", ClosedDay.SUNDAY, "일");
@@ -43,13 +46,15 @@ public class ProposalValidator {
     }
 
     /** @param content DraftAssembler가 방금 만든 작업본. 장소함 칸의 휴무·확인 시각은 이미 최신 장소함 값이다. */
-    public ValidationResultResponse validate(long plannerId, DraftContent content, LocalDateTime now) {
+    public ValidationResultResponse validate(long plannerId, DraftContent content, SemanticCheck semantic,
+            LocalDateTime now) {
         Map<Long, OwnedPlaceSnapshot> places = libraryPlaces(plannerId, content);
         List<ItemValidation> items = new ArrayList<>();
         List<String> problems = new ArrayList<>();
         int emptyDays = 0;
         int ruleViolations = 0;
         int statusViolations = 0;
+        int aiChecks = 0;
 
         for (DraftContent.Day day : content.days()) {
             if (day.items().isEmpty()) {
@@ -72,9 +77,23 @@ public class ProposalValidator {
                     reasons.addAll(ruleReasons);
                     ruleViolations++;
                 }
-                items.add(reasons.isEmpty() ? pass(item, place) : new ItemValidation(item.id(), VIOLATION,
-                        ruleReasons.isEmpty() ? "PUBLIC_DATA" : "RULE",
-                        "위반 · " + String.join(" · ", reasons), false));
+                if (!reasons.isEmpty()) {
+                    // 규칙·영업 상태 위반이 먼저다. AI 판단은 위반을 덮거나 뒤집지 못한다.
+                    items.add(new ItemValidation(item.id(), VIOLATION,
+                            ruleReasons.isEmpty() ? "PUBLIC_DATA" : "RULE",
+                            "위반 · " + String.join(" · ", reasons), false));
+                    continue;
+                }
+                SemanticCheck.Flag flag = semantic.flags().get(item.id());
+                if (flag == null) {
+                    items.add(pass(item, place));
+                } else if (item.response() == null || item.response().isBlank()) {
+                    aiChecks++;
+                    items.add(new ItemValidation(item.id(), CHECK, "AI",
+                            "확인 필요 · ‘" + flag.condition() + "’와 겹칠 수 있어요. " + flag.reason(), true));
+                } else {
+                    items.add(new ItemValidation(item.id(), PASS, "AI", "통과 · AI 판단 (대응 방법 확인)", true));
+                }
             }
         }
 
@@ -90,8 +109,21 @@ public class ProposalValidator {
 
         List<Step> steps = List.of(
                 step("1 규칙 (일수·휴무·운영 정보)", emptyDays + ruleViolations),
-                step("2 영업 상태", statusViolations));
+                step("2 영업 상태", statusViolations),
+                semanticStep(semantic, aiChecks));
         return new ValidationResultResponse(items, steps, problems.isEmpty(), problems);
+    }
+
+    /** 확인 필요는 제출을 막지 않는다. AI에 연결하지 못하면 통과로 보이지 않게 확인 필요로 알린다. */
+    private static Step semanticStep(SemanticCheck semantic, int aiChecks) {
+        String label = "3 AI 의미 검증";
+        return switch (semantic.status()) {
+            case NO_CONDITIONS -> new Step(label, "통과 (요청사항 없음)", PASS);
+            case UNAVAILABLE -> new Step(label, "AI 확인 못 함", CHECK);
+            case CHECKED -> aiChecks > 0
+                    ? new Step(label, "확인 필요 " + aiChecks, CHECK)
+                    : new Step(label, "통과", PASS);
+        };
     }
 
     /**

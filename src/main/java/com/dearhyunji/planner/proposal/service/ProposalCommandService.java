@@ -14,7 +14,9 @@ import java.util.stream.Collectors;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.CommonErrorCode;
@@ -40,6 +42,8 @@ import com.dearhyunji.planner.proposal.repository.ProposalRef;
 import com.dearhyunji.planner.proposal.repository.ProposalRepository;
 import com.dearhyunji.planner.proposal.repository.ProposalSlotRepository;
 import com.dearhyunji.planner.proposal.service.assist.RouteEstimator;
+import com.dearhyunji.planner.proposal.service.assist.SemanticCheck;
+import com.dearhyunji.planner.proposal.service.assist.SemanticChecker;
 import com.dearhyunji.planner.proposal.service.draft.DraftAssembler;
 import com.dearhyunji.planner.proposal.service.draft.DraftContentCodec;
 
@@ -58,6 +62,8 @@ public class ProposalCommandService {
     private final TripRequestReader tripRequestReader;
     private final TripRequestProposalGate proposalGate;
     private final RegisteredRegionReader registeredRegionReader;
+    private final SemanticChecker semanticChecker;
+    private final TransactionTemplate readTransaction;
     private final Clock clock;
 
     public ProposalCommandService(ProposalRepository proposalRepository,
@@ -68,6 +74,8 @@ public class ProposalCommandService {
             TripRequestReader tripRequestReader,
             TripRequestProposalGate proposalGate,
             RegisteredRegionReader registeredRegionReader,
+            SemanticChecker semanticChecker,
+            PlatformTransactionManager transactionManager,
             Clock clock) {
         this.proposalRepository = proposalRepository;
         this.slotRepository = slotRepository;
@@ -77,6 +85,9 @@ public class ProposalCommandService {
         this.tripRequestReader = tripRequestReader;
         this.proposalGate = proposalGate;
         this.registeredRegionReader = registeredRegionReader;
+        this.semanticChecker = semanticChecker;
+        this.readTransaction = new TransactionTemplate(transactionManager);
+        this.readTransaction.setReadOnly(true);
         this.clock = clock;
     }
 
@@ -123,13 +134,28 @@ public class ProposalCommandService {
 
     /**
      * 본문 작업본을 제출과 같은 규칙으로 검증만 한다. 저장하지 않으며, 저장한 작업본은 KAKAO_DIRECT 칸 snapshot을 이어 받는 데만 쓴다.
-     * 고칠 수 없는 제안서(열람·마감)는 제출처럼 거절한다.
+     * 고칠 수 없는 제안서(열람·마감)는 제출처럼 거절한다. AI 의미 검증(F-VER-04) 결과를 칸 배지에 합친다.
      */
-    @Transactional(readOnly = true)
     public ValidationResultResponse validate(long plannerId, ProposalDraftDto request) {
         LocalDateTime now = LocalDateTime.now(clock);
-        CheckTarget target = checkTarget(plannerId, request, now);
-        return validator.validate(plannerId, target.content(), now);
+        CheckTarget target = readTransaction.execute(status -> checkTarget(plannerId, request, now));
+        // AI 의미 검증은 DB 트랜잭션(연결)을 잡지 않은 채로 부른다.
+        SemanticCheck semantic = semanticChecker.check(plannerId, target.view(), target.content());
+        return readTransaction.execute(status -> validator.validate(plannerId, target.content(), semantic, now));
+    }
+
+    /**
+     * 제출 전에 트랜잭션 밖에서 AI 의미 검증을 받아 둔다. 제출은 잠금을 잡은 채 LLM을 기다리지 않도록 이 결과(캐시)만 쓴다.
+     * 고칠 수 없는 제안서 같은 오류는 여기서 내지 않고 제출이 같은 기준으로 판단한다.
+     */
+    public void prepareSubmit(long plannerId, ProposalDraftDto request) {
+        try {
+            CheckTarget target = readTransaction.execute(
+                    status -> checkTarget(plannerId, request, LocalDateTime.now(clock)));
+            semanticChecker.check(plannerId, target.view(), target.content());
+        } catch (ApiException rejected) {
+            // 제출이 잠근 뒤 최신 값으로 같은 오류를 낸다.
+        }
     }
 
     /**
@@ -189,8 +215,9 @@ public class ProposalCommandService {
         LocalDateTime now = LocalDateTime.now(clock);
         // 잠그기 전에는 어느 권역 줄인지만 찾는다. 그사이 의뢰서가 고쳐져도 Gate가 잠근 뒤 최신 의뢰서·권역 줄을
         // 다시 읽어 판단하므로(#30) 같은 트랜잭션에서 읽어도 된다. 사라진 권역 줄은 Gate가 404로 막는다.
-        long rowId = view(tripRequestId, latestRef(plannerId, tripRequestId).map(ProposalRef::regionId), plannerId)
-                .tripRequestRegionId();
+        TripRequestView requestView = view(tripRequestId,
+                latestRef(plannerId, tripRequestId).map(ProposalRef::regionId), plannerId);
+        long rowId = requestView.tripRequestRegionId();
 
         // 의뢰서 행을 먼저 잠그고(자동 마감·의뢰서 수정과 직렬화) 제안서 행을 잠근다. 잠근 뒤 읽은 값으로만 판단한다.
         ProposalTarget target = proposalGate.checkAndLockForProposalSubmission(rowId, plannerId);
@@ -204,7 +231,9 @@ public class ProposalCommandService {
         DraftContent previous = proposal == null ? null : draftContentCodec.read(proposal.getDraftContent());
         DraftContent content = draftAssembler.assemble(plannerId, request,
                 dates(target.startDate(), target.endDate()), previous, now);
-        ValidationResultResponse validation = validator.validate(plannerId, content, now);
+        // 잠금 안에서는 LLM을 부르지 않고 prepareSubmit·검증 화면이 같은 내용으로 받아 둔 결과만 쓴다.
+        SemanticCheck semantic = semanticChecker.cachedOnly(plannerId, requestView, content);
+        ValidationResultResponse validation = validator.validate(plannerId, content, semantic, now);
         if (!validation.canSubmit()) {
             throw new ApiException(ProposalErrorCode.VALIDATION_FAILED.withMessage(validation.problems().getFirst()));
         }

@@ -488,7 +488,9 @@ class ProposalServiceIntegrationTest {
                 "통과 · 공공데이터 기준",
                 "위반 · 정기 휴무(" + weekdayLabel(day3) + ")");
         assertThat(result.steps()).extracting(ValidationResultResponse.Step::result, ValidationResultResponse.Step::kind)
-                .containsExactly(tuple("위반 4", "VIOLATION"), tuple("위반 1", "VIOLATION"));
+                .containsExactly(tuple("위반 4", "VIOLATION"), tuple("위반 1", "VIOLATION"),
+                        // 테스트에는 LLM 키가 없어 AI 의미 검증은 확인하지 못한다(제출은 막지 않음).
+                        tuple("AI 확인 못 함", "CHECK"));
         assertThat(result.canSubmit()).isFalse();
         assertThat(result.problems()).containsExactly("위반 5건을 고쳐야 제출돼요.");
         assertThat(count("select count(*) from proposals where planner_id = ?", plannerId)).isZero();
@@ -498,7 +500,7 @@ class ProposalServiceIntegrationTest {
         ValidationResultResponse clean = commandService.validate(plannerId, fullDraft(requestId, ok, 0));
         assertThat(clean.canSubmit()).isTrue();
         assertThat(clean.problems()).isEmpty();
-        assertThat(clean.steps()).extracting(ValidationResultResponse.Step::kind).containsOnly("PASS");
+        assertThat(clean.steps()).extracting(ValidationResultResponse.Step::kind).containsExactly("PASS", "PASS", "CHECK");
     }
 
     private static String weekdayLabel(ClosedDay day) {

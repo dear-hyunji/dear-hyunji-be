@@ -173,7 +173,10 @@ public class PlannerProposalController {
     @SecurityRequirement(name = "csrfHeader")
     ProposalSubmitResponse submit(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
             @RequestBody ProposalDraftDto request) {
-        long proposalId = commandService.submit(plannerId(loginUser.accountId()), request);
+        long plannerId = plannerId(loginUser.accountId());
+        // AI 의미 검증은 잠금 밖에서 먼저 받아 두고, 제출 트랜잭션은 그 결과만 쓴다.
+        commandService.prepareSubmit(plannerId, request);
+        long proposalId = commandService.submit(plannerId, request);
         return new ProposalSubmitResponse(String.valueOf(proposalId));
     }
 
