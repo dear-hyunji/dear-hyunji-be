@@ -10,7 +10,7 @@
 - 공개 JSON의 모든 ID는 문자열입니다.
 - cursor 목록의 `limit` 기본값은 20, 범위는 1~100입니다. cursor는 클라이언트가 해석하지 않는 opaque 문자열이며 endpoint·sort·filter와 마지막 정렬 키·ID에 묶입니다. 인증 목록은 로그인 사용자에도 묶입니다.
 - cursor 형식·위변조·다른 조건에서의 재사용은 400 `INVALID_CURSOR`입니다. 정렬·필터 변경 시 cursor를 버리고 첫 페이지부터 조회합니다.
-- `GET /api/proposals/{id}` 는 항상 가린 버전. 장소 내용은 `…/slots/{slotId}/content` 로만, 원장에 열람 기록이 있을 때만.
+- `GET /api/proposals/{id}` 는 서버가 가린 버전. 원장에 열람 기록이 있거나 가리지 않은 칸만 `place`를 채우고, 잠긴 칸은 `place: null`·대략 위치·이동 숨김으로 보낸다.
 - 현지 개인 데이터는 `/api/planner/me/...` 로만.
 
 ## 공통 인증
@@ -39,8 +39,8 @@
 | PUT | `/api/trip-requests/{id}` | `updateRequest` | `TripRequestDetail` | 주인만. 본문은 `TripRequestInput`(sourceTripRequestId 무시). 마감·마감 시각 지남 409 `REQUEST_CLOSED`, 제안 1건 이상 409 `REQUEST_LOCKED` |
 | DELETE | `/api/trip-requests/{id}` | `deleteRequest` | `204 No Content` | 수정과 같은 조건. 이 의뢰서로 새로 쓴 의뢰서는 원본 연결만 끊김 |
 | GET | `/api/trip-requests/{id}/proposals?sort={score,latest}` | `proposalsOf` | `ProposalSummary[]` | 의뢰서 주인만(403 `FORBIDDEN`, 없는 의뢰서 404 `NOT_FOUND`, 설정 전 409 `SETUP_REQUIRED`). 임시저장 제외. sort 기본 `score`(현지력 높은 순, 같으면 최신순), `latest`는 처음 제출한 시각 최신순(다시 제출해도 순서 유지), 그 밖은 400 `BAD_REQUEST`. `plannerLabel`은 제안서 권역 이름 + " 현지", `premium`은 체험·프리미엄 구독 중. `passCount`·`checkCount`는 제출 때 저장한 칸 배지 수. `fullPriceNow`는 이 여행자가 칸 열기로 낸 도장을 뺀 남은 전체 열기 가격(전체를 열었으면 0). `unread`는 상세를 연 적도 도장으로 연 적도 없음 |
-| GET | `/api/proposals/{id}` | `proposal` | `Proposal` | 의뢰서 주인만(403 `FORBIDDEN`), 없거나 임시저장 404 `NOT_FOUND`, 설정 전 409 `SETUP_REQUIRED`. 이 여행자가 열지 않은 가린 칸은 `place: null`, `mapPos`는 10 단위로 반올림한 대략 위치(열린 칸은 제안서 칸 좌표 범위를 10~90으로 옮긴 값). 잠긴 칸 `price`는 min(칸 가격, `fullPriceNow`), 열린 칸 0. `hint`는 가린 칸만. `legs`는 제출된 칸 좌표로 추정한 이동(의뢰서 제외 이동수단 반영). `badge`는 제출 때 저장한 결과. `review`는 후기 Port 연결 전까지 `null`. 처음 열면 목록의 `unread`가 꺼짐 |
-| GET | `/api/proposals/{proposalId}/slots/{slotId}/content` | `slotContent` | `SlotContent` | 공개 칸 또는 열람 권한 확인 후 제출 당시 장소 snapshot 반환 |
+| GET | `/api/proposals/{id}` | `proposal` | `Proposal` | 의뢰서 주인만(403 `FORBIDDEN`), 없거나 임시저장 404 `NOT_FOUND`, 설정 전 409 `SETUP_REQUIRED`. 이 여행자가 열지 않은 가린 칸은 `place: null`, `mapPos`는 10~90 지도 위치. 범위는 열린 칸 좌표로만 잡고(잠긴 칸 좌표 역산 방지), 잠긴 칸은 범위 끝에 붙여 10 단위로 반올림. 열린 칸이 한 축에서 퍼져 있지 않으면 그 축은 전체 칸으로 잡고 열린 칸도 반올림. 잠긴 칸 `price`는 min(칸 가격, `fullPriceNow`), 열린 칸 0. `hint`는 가린 칸만. `legs`는 제출된 칸 좌표로 추정한 이동(의뢰서 제외 이동수단 반영). 잠긴 칸이 끼는 구간은 `"열면 보여요"`. `badge`는 제출 때 저장한 결과. `review`는 후기 Port 연결 전까지 `null`. 처음 열면 목록의 `unread`가 꺼짐 |
+| GET | `/api/proposals/{proposalId}/slots/{slotId}/content` | `slotContent` | `SlotContent` | 공개 칸 또는 열람 권한 확인 후 제출 당시 장소 snapshot 반환. **구현 보류**: 상세가 열린 칸 `place`를 함께 주고 화면에서 쓰지 않음 |
 | POST | `/api/proposals/{proposalId}/unlocks` | `unlock` | `UnlockResult` | Idempotency-Key. 의뢰서 주인만(403 `FORBIDDEN`). `scope=ALL`은 전부, `scope=SLOT`은 `slotId` 칸 하나(없으면 400 `BAD_REQUEST`). 전체 열기 차감 = max(0, 전체가 - 이미 연 칸 가격 합), 칸 열기 차감 = min(칸 가격, 남은 전체가), 0이면 원장 기록 없음. `fullPriceNow`는 열고 난 뒤 남은 전체가(전체 열기는 0). 이미 연 칸이나 전체 열기 뒤 칸 열기 409 `ALREADY_UNLOCKED`. 없거나 제출 전 제안서, 그 제안서의 가린 칸이 아니면 404 `NOT_FOUND`, 기한 지난 제안서 409 `INVALID_TRANSITION`. 첫 열람이면 제안서가 `LOCKED`가 됨 |
 | GET | `/api/me/wallet` | `wallet` | `Wallet` | 충전 도장 `paid`, 보너스 도장 `bonus`. 설정 전 409 `SETUP_REQUIRED` |
 | GET | `/api/me/ledger?cursor={cursor?}&limit={1..100}` | `ledger` | `CursorPage<LedgerItem>` | 원장 최신순. `amount`는 충전·보너스·되돌림 양수, 열람 음수. `at`은 +09:00 ISO-8601. cursor는 로그인 사용자에 묶임 |

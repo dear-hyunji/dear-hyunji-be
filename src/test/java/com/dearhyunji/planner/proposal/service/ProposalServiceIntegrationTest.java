@@ -324,7 +324,8 @@ class ProposalServiceIntegrationTest {
         assertThat(before.days()).extracting(ProposalDetailResponse.Day::day).containsExactly(1, 2, 3);
         ProposalDetailResponse.Day day1 = before.days().getFirst();
         assertThat(day1.date()).isEqualTo(base.toString());
-        assertThat(day1.legs()).hasSize(1);
+        // 잠긴 칸이 끼는 이동은 거리로 위치를 좁힐 수 있어 숨긴다.
+        assertThat(day1.legs()).containsExactly(ReceivedProposalDetailService.LOCKED_LEG);
         ProposalDetailResponse.Slot locked = day1.slots().get(0);
         assertThat(locked.order()).isEqualTo(1);
         assertThat(locked.unlocked()).isFalse();
@@ -362,6 +363,7 @@ class ProposalServiceIntegrationTest {
         assertThat(opened.price()).isZero();
         assertThat(opened.place().name()).isEqualTo("먼 식당");
         assertThat(opened.hint()).isEqualTo("바다 보이는 곳");
+        assertThat(after.days().get(0).legs()).singleElement().asString().contains("·");
         assertThat(after.days().get(1).slots().getFirst().price()).isEqualTo(2);
     }
 

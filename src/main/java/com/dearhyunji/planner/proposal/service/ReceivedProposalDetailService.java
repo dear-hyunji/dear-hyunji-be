@@ -4,10 +4,12 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -44,6 +46,7 @@ import com.dearhyunji.planner.subscription.service.port.PlannerPlanReader;
 /**
  * 여행자가 받은 제안서 상세(F-PRO-05). 의뢰서 주인만 본다.
  * 서버 마스킹: 이 여행자가 열지 않은 가린 칸은 장소(place)를 비우고 지도 위치도 10 단위 대략 위치로만 준다.
+ * 잠긴 칸이 끼는 이동(legs)은 숨기고, 지도 범위는 열린 칸으로만 잡아 잠긴 칸 좌표를 역산할 수 없게 한다.
  * 상세를 처음 연 시각을 남겨 받은 제안서 목록의 안 읽음 표시를 끈다(읽기와 별도 트랜잭션, 중복은 무시).
  */
 @Service
@@ -52,6 +55,8 @@ public class ReceivedProposalDetailService {
     static final int MAP_MIN = 10;
     static final int MAP_MAX = 90;
     static final int LOCKED_MAP_STEP = 10;
+    /** 잠긴 칸이 끼는 이동. 앞뒤 열린 칸 좌표와 거리로 잠긴 칸 위치를 좁힐 수 있어 숨긴다. */
+    static final String LOCKED_LEG = "열면 보여요";
 
     private final ProposalRepository proposalRepository;
     private final ProposalSlotRepository slotRepository;
@@ -114,7 +119,13 @@ public class ReceivedProposalDetailService {
                 .orElse(Set.of());
 
         List<ProposalSlot> slots = slotRepository.findByProposalIdOrderByDayNoAscSortOrderAsc(proposalId);
-        MapFrame frame = MapFrame.of(slots);
+        Set<Long> openIds = new HashSet<>();
+        for (ProposalSlot slot : slots) {
+            if (!slot.isBlind() || unlocked.isUnlocked(slot.getId())) {
+                openIds.add(slot.getId());
+            }
+        }
+        MapFrame frame = MapFrame.of(slots, openIds);
         Map<Integer, List<ProposalSlot>> byDay = new LinkedHashMap<>();
         slots.forEach(slot -> byDay.computeIfAbsent(slot.getDayNo(), day -> new ArrayList<>()).add(slot));
 
@@ -123,15 +134,20 @@ public class ReceivedProposalDetailService {
         for (List<ProposalSlot> daySlots : byDay.values()) {
             List<Slot> responses = new ArrayList<>();
             for (ProposalSlot slot : daySlots) {
-                boolean open = !slot.isBlind() || unlocked.isUnlocked(slot.getId());
+                boolean open = openIds.contains(slot.getId());
                 if (!open) {
                     lockedCount++;
                 }
                 responses.add(slot(slot, open, fullPriceNow, frame));
             }
-            List<String> legs = RouteEstimator.legs(daySlots.stream()
+            List<String> legs = new ArrayList<>(RouteEstimator.legs(daySlots.stream()
                     .map(slot -> new RouteEstimator.Stop(slot.getLatitude(), slot.getLongitude()))
-                    .toList(), excluded);
+                    .toList(), excluded));
+            for (int i = 0; i < legs.size(); i++) {
+                if (!openIds.contains(daySlots.get(i).getId()) || !openIds.contains(daySlots.get(i + 1).getId())) {
+                    legs.set(i, LOCKED_LEG);
+                }
+            }
             ProposalSlot first = daySlots.getFirst();
             days.add(new Day(first.getDayNo(), first.getVisitDate().toString(), responses, legs));
         }
@@ -155,7 +171,7 @@ public class ReceivedProposalDetailService {
                         slot.getLatitude().doubleValue(), slot.getLongitude().doubleValue(), slot.getPhone(),
                         slot.getPlaceUrl(), slot.getNote())
                 : null;
-        MapPos exact = frame.position(slot);
+        MapPos position = frame.position(slot, open);
         return new Slot(
                 String.valueOf(slot.getId()),
                 slot.getSortOrder(),
@@ -169,7 +185,7 @@ public class ReceivedProposalDetailService {
                 slot.isBlind() ? slot.getHint() : null,
                 open,
                 place,
-                open ? exact : new MapPos(roundToStep(exact.x()), roundToStep(exact.y())));
+                position);
     }
 
     static int roundToStep(int value) {
@@ -188,40 +204,57 @@ public class ReceivedProposalDetailService {
         }
     }
 
-    /** 제안서 칸 전체 좌표를 지도 10~90 범위로 옮긴다. 북쪽이 위(y가 작음)다. */
-    record MapFrame(double minLat, double maxLat, double minLng, double maxLng) {
+    /**
+     * 칸 좌표를 지도 10~90 범위로 옮긴다. 북쪽이 위(y가 작음)다.
+     * 범위는 열린 칸 좌표로만 잡는다. 잠긴 칸까지 넣으면 열린 칸의 실제 좌표와 정확한 위치로 범위를 역산할 수 있고,
+     * 잠긴 칸이 끝에 있으면 범위 끝값이 곧 그 칸 좌표가 된다. 잠긴 칸은 범위 밖이면 10·90에 붙이고 10 단위로 반올림한다.
+     * 열린 칸이 한 축에서 퍼져 있지 않으면(0~1개, 같은 좌표) 그 축은 전체 칸으로 잡고 열린 칸도 반올림한다.
+     */
+    record MapFrame(Axis lng, Axis lat) {
 
-        static MapFrame of(List<ProposalSlot> slots) {
-            double minLat = Double.MAX_VALUE;
-            double maxLat = -Double.MAX_VALUE;
-            double minLng = Double.MAX_VALUE;
-            double maxLng = -Double.MAX_VALUE;
-            for (ProposalSlot slot : slots) {
-                double lat = value(slot.getLatitude());
-                double lng = value(slot.getLongitude());
-                minLat = Math.min(minLat, lat);
-                maxLat = Math.max(maxLat, lat);
-                minLng = Math.min(minLng, lng);
-                maxLng = Math.max(maxLng, lng);
+        static MapFrame of(List<ProposalSlot> slots, Set<Long> openIds) {
+            List<ProposalSlot> open = slots.stream().filter(slot -> openIds.contains(slot.getId())).toList();
+            return new MapFrame(Axis.of(open, slots, ProposalSlot::getLongitude),
+                    Axis.of(open, slots, ProposalSlot::getLatitude));
+        }
+
+        MapPos position(ProposalSlot slot, boolean open) {
+            return new MapPos(lng.position(slot.getLongitude().doubleValue(), open, false),
+                    lat.position(slot.getLatitude().doubleValue(), open, true));
+        }
+    }
+
+    /** @param exact 열린 칸으로 범위를 잡아 열린 칸은 정확한 위치를 줘도 되는지 */
+    record Axis(double min, double max, boolean exact) {
+
+        static Axis of(List<ProposalSlot> open, List<ProposalSlot> all,
+                Function<ProposalSlot, BigDecimal> coordinate) {
+            Axis byOpen = bounds(open, coordinate, true);
+            return byOpen != null && byOpen.max - byOpen.min >= 1e-9 ? byOpen : bounds(all, coordinate, false);
+        }
+
+        private static Axis bounds(List<ProposalSlot> slots, Function<ProposalSlot, BigDecimal> coordinate,
+                boolean exact) {
+            if (slots.isEmpty()) {
+                return null;
             }
-            return new MapFrame(minLat, maxLat, minLng, maxLng);
+            double min = Double.MAX_VALUE;
+            double max = -Double.MAX_VALUE;
+            for (ProposalSlot slot : slots) {
+                double value = coordinate.apply(slot).doubleValue();
+                min = Math.min(min, value);
+                max = Math.max(max, value);
+            }
+            return new Axis(min, max, exact);
         }
 
-        MapPos position(ProposalSlot slot) {
-            return new MapPos(scale(value(slot.getLongitude()), minLng, maxLng, false),
-                    scale(value(slot.getLatitude()), minLat, maxLat, true));
-        }
-
-        private static int scale(double value, double min, double max, boolean flip) {
+        int position(double value, boolean open, boolean flip) {
             if (max - min < 1e-9) {
                 return (MAP_MIN + MAP_MAX) / 2;
             }
-            double ratio = (value - min) / (max - min);
-            return (int) Math.round(MAP_MIN + (flip ? 1 - ratio : ratio) * (MAP_MAX - MAP_MIN));
-        }
-
-        private static double value(BigDecimal coordinate) {
-            return coordinate.doubleValue();
+            double ratio = Math.clamp((value - min) / (max - min), 0.0, 1.0);
+            int scaled = (int) Math.round(MAP_MIN + (flip ? 1 - ratio : ratio) * (MAP_MAX - MAP_MIN));
+            return open && exact ? scaled : roundToStep(scaled);
         }
     }
 }

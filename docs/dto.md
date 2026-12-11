@@ -223,7 +223,7 @@ export interface ProposalSlot {
   hint: string | null
   unlocked: boolean
   place: SlotContent | null
-  // 지도 위 대략 위치(0~100). 잠긴 칸은 서버가 범위만 주므로 정확한 좌표가 아니다.
+  // 지도 위치(10~90). 범위는 열린 칸으로만 잡고, 잠긴 칸은 10 단위 대략 위치다.
   mapPos: { x: number; y: number }
 }
 
@@ -243,6 +243,7 @@ export interface ProposalDay {
   day: number
   date: string
   slots: ProposalSlot[]
+  // legs[i]는 i번째 칸에서 다음 칸으로 가는 이동. 잠긴 칸이 끼면 "열면 보여요"
   legs: string[]
 }
 
