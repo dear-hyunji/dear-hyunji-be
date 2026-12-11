@@ -31,8 +31,10 @@ import com.dearhyunji.guest.review.domain.ReviewErrorCode;
 import com.dearhyunji.guest.review.dto.ReviewRequest;
 import com.dearhyunji.guest.review.dto.ReviewTargetResponse;
 import com.dearhyunji.guest.review.service.ReviewService;
+import com.dearhyunji.guest.review.service.port.LatestReviewReader;
 import com.dearhyunji.guest.review.service.port.LocalScore;
 import com.dearhyunji.guest.review.service.port.LocalScoreReader;
+import com.dearhyunji.guest.review.service.port.ReviewQuote;
 import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
@@ -49,6 +51,9 @@ class ReviewServiceTest {
 
     @Autowired
     LocalScoreReader localScoreReader;
+
+    @Autowired
+    LatestReviewReader latestReviewReader;
 
     @Autowired
     UnlockService unlockService;
@@ -167,6 +172,30 @@ class ReviewServiceTest {
         expectError(() -> write(guest, proposalId, 70), ReviewErrorCode.ALREADY_REVIEWED);
         expectError(() -> reviewService.reviewTarget(guest.accountId, proposalId), ReviewErrorCode.ALREADY_REVIEWED);
         assertThat(reviewCount(proposalId)).isEqualTo(1);
+    }
+
+    @Test
+    void 제안서에_붙는_후기는_그_현지가_받은_글_있는_최신_후기이고_연락처는_가린다() {
+        long planner = planner("review-latest-planner");
+        Guest a = guest("review-latest-a");
+        Guest b = guest("review-latest-b");
+        long tripA = trip(a);
+        long tripB = trip(b);
+        long pa = unlocked(a, tripA, planner, "k-latest-a");
+        long pb = unlocked(b, tripB, planner, "k-latest-b");
+        endTrip(tripA, today.minusDays(1));
+        endTrip(tripB, today.minusDays(1));
+
+        assertThat(latestReviewReader.findLatestReview(planner)).isEmpty();
+
+        reviewService.write(a.accountId, pa, new ReviewRequest(90, "횟집 최고, 사장님 010-1234-5678"));
+        reviewService.write(b.accountId, pb, new ReviewRequest(80, ""));
+
+        String nickname = jdbcTemplate.queryForObject("select nickname from guest_profiles where id = ?",
+                String.class, a.profileId);
+        assertThat(latestReviewReader.findLatestReview(planner)).contains(new ReviewQuote(
+                "횟집 최고, 사장님 [연락처]",
+                nickname + " · 1인 · " + today.minusDays(2).getMonthValue() + "월 여행"));
     }
 
     @Test

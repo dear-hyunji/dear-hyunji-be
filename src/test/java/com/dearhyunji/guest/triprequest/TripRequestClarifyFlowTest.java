@@ -141,7 +141,8 @@ class TripRequestClarifyFlowTest {
     void 고른_답을_저장하고_상세와_플래너용_조회에_보여준다() throws Exception {
         MockHttpSession session = loginWithSetup("clarify-save");
         String clarifications = "[" + answer(" 매운 거   잘 못 먹어요 ", "어느 정도인가요?", "신라면 정도는 괜찮아요") + ","
-                + answer("바다 보이는 곳", "메모에 없는 표현", "아무거나") + "]";
+                + answer("바다 보이는 곳", "메모에 없는 표현", "아무거나") + ","
+                + answer("매운 거 잘 못 먹어요", "다시 물은 같은 표현", "김치도 부담돼요") + "]";
 
         long id = create(session, NOTES, clarifications);
 

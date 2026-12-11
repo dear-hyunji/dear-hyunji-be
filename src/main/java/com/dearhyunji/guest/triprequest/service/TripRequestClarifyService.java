@@ -70,7 +70,8 @@ public class TripRequestClarifyService {
             return List.of();
         }
         String masked = ContactMasker.mask(clean);
-        String llmInput = SYSTEM_PROMPT + "\n" + userData(masked);
+        String userData = userData(masked);
+        String llmInput = SYSTEM_PROMPT + "\n" + userData;
         Optional<List<ClarifyQuestionResponse>> cached = callGuard.cached(accountId, llmInput);
         if (cached.isPresent()) {
             return cached.get();
@@ -79,7 +80,7 @@ public class TripRequestClarifyService {
             throw new ApiException(CommonErrorCode.TOO_MANY_REQUESTS);
         }
         Optional<List<ClarifyQuestionResponse>> questions =
-                parse(llmClient.completeJson(SYSTEM_PROMPT, userData(masked)), masked);
+                parse(llmClient.completeJson(SYSTEM_PROMPT, userData), masked);
         questions.ifPresent(found -> callGuard.remember(accountId, llmInput, found));
         return questions.orElse(List.of());
     }
