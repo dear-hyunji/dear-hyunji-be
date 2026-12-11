@@ -15,7 +15,7 @@ import com.dearhyunji.planner.proposal.repository.ProposalSlotRepository;
 
 /**
  * Unlock의 ProposalSlotPriceReader 구현. 칸 하나 열기 가격 계산과 같은 키 재요청 응답에 쓰는
- * 제출본의 전체 열기 가격과 가린 칸 가격을 Day·순서대로 잠금 없이 알려준다.
+ * 제출본의 전체 열기 가격과 가린 칸 가격을 Day·순서대로 공유 잠금으로 읽어 알려준다.
  * Unlock 테스트가 이 Port만 바꿔 끼워도 다른 Proposal Port가 남도록 클래스를 따로 둔다.
  */
 @Component
@@ -40,7 +40,7 @@ public class ProposalSlotPriceAdapter implements ProposalSlotPriceReader {
                 .filter(found -> found.getStatus() != ProposalStatus.DRAFT)
                 .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
         return new ProposalSlotPrices(proposal.getFullPrice(),
-                slotRepository.findByProposalIdAndBlindTrueOrderByDayNoAscSortOrderAsc(proposalId).stream()
+                slotRepository.findBlindSlotsForShare(proposalId).stream()
                         .map(slot -> new BlindSlotPrice(slot.getId(), slot.getPrice()))
                         .toList());
     }
