@@ -38,7 +38,7 @@ import com.dearhyunji.planner.library.domain.ClosedDay;
 import com.dearhyunji.planner.library.domain.PlaceCategory;
 import com.dearhyunji.planner.library.service.PlaceLibraryCommandService;
 import com.dearhyunji.planner.library.service.PlaceRegistrationCommand;
-import com.dearhyunji.planner.llm.LlmClient;
+import com.dearhyunji.common.llm.LlmClient;
 import com.dearhyunji.planner.profile.service.PlannerProfileService;
 import com.dearhyunji.planner.proposal.dto.AiPickResponse;
 import com.dearhyunji.support.GuestFixture;
