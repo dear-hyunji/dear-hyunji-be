@@ -272,6 +272,7 @@ public class TripRequest {
         }
         String normalizedNotes = normalizeSpaces(notes);
         List<TripClarification> kept = new ArrayList<>();
+        Set<String> quotes = new HashSet<>();
         for (TripClarification clarification : clarifications) {
             if (clarification == null) {
                 throw new ApiException(TripRequestErrorCode.INVALID_CLARIFICATION);
@@ -280,7 +281,7 @@ public class TripRequest {
             String question = required(clarification.getQuestion(), TripClarification.MAX_QUESTION_LENGTH);
             String answer = required(clarification.getAnswer(), TripClarification.MAX_ANSWER_LENGTH);
             required(quote, TripClarification.MAX_QUOTE_LENGTH);
-            if (normalizedNotes.contains(quote)) {
+            if (normalizedNotes.contains(quote) && quotes.add(quote)) {
                 kept.add(new TripClarification(quote, question, answer));
             }
         }
