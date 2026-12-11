@@ -20,6 +20,8 @@ public interface ProposalSlotRepository extends JpaRepository<ProposalSlot, Long
      * 열람(Unlock)이 제안서 행을 잠근 뒤 읽는 가린 칸. 공유 잠금(MySQL FOR SHARE)으로 읽어야 한다.
      * REPEATABLE READ에서 일반 조회는 트랜잭션의 첫 읽기 시점 스냅샷을 보므로, 그 사이 다시 제출로 바뀐 칸 대신
      * 옛 칸을 볼 수 있다. 잠금 조회는 최신 커밋을 읽고 트랜잭션이 끝날 때까지 칸이 바뀌지 않게 막는다.
+     * 같은 트랜잭션에서 칸 엔티티를 이 조회 전에 먼저 읽지 않는다. 영속성 컨텍스트에 이미 있는 엔티티는
+     * 잠금만 걸리고 값은 먼저 읽은 옛 값 그대로 돌아온다.
      */
     @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("""

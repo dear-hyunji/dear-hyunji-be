@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.dearhyunji.auth.domain.AuthProvider;
 import com.dearhyunji.auth.service.AccountLinkService;
@@ -95,7 +96,7 @@ class ProposalServiceIntegrationTest {
     ProposalSlotPriceAdapter slotPrices;
 
     @Autowired
-    org.springframework.transaction.support.TransactionTemplate transactionTemplate;
+    TransactionTemplate transactionTemplate;
 
     List<Long> zoneIds;
     LocalDate base;
@@ -460,11 +461,15 @@ class ProposalServiceIntegrationTest {
                 "select min(id) from proposal_slots where proposal_id = ?", Long.class, proposalId);
 
         List<Object> seen = transactionTemplate.execute(status -> {
-            // 열람처럼 먼저 다른 것을 읽어 스냅샷을 만든 뒤, 다른 트랜잭션이 칸 가격을 바꾸고 커밋한다.
+            // 열람처럼 먼저 다른 것을 읽어 스냅샷을 만든 뒤, 다른 트랜잭션이 첫 칸 가격을 바꾸고
+            // 두 번째 칸을 공개(0원)로 바꿔 커밋한다.
             jdbcTemplate.queryForObject("select count(*) from proposal_slots where proposal_id = ?", Long.class,
                     proposalId);
-            Thread other = Thread.ofPlatform().start(() -> jdbcTemplate.update(
-                    "update proposal_slots set price = 1 where id = ?", firstSlotId));
+            Thread other = Thread.ofPlatform().start(() -> {
+                jdbcTemplate.update("update proposal_slots set price = 1 where id = ?", firstSlotId);
+                jdbcTemplate.update("update proposal_slots set blind = false, price = 0 "
+                        + "where proposal_id = ? and blind = true and id <> ?", proposalId, firstSlotId);
+            });
             try {
                 other.join(10_000);
             } catch (InterruptedException interrupted) {
@@ -475,17 +480,15 @@ class ProposalServiceIntegrationTest {
                     blindSlots.getBlindSlotIds(proposalId));
         });
 
-        // 일반 조회면 MySQL(REPEATABLE READ)에서 바뀌기 전 가격 2가 보인다.
+        // 일반 조회면 MySQL(REPEATABLE READ)에서 바뀌기 전 가격 2와 가린 칸 2개가 보인다.
         assertThat(seen.get(0)).isEqualTo(1);
-        assertThat((List<?>) seen.get(1)).hasSize(2);
+        assertThat(seen.get(1)).isEqualTo(List.of(firstSlotId));
 
         // 재요청 응답처럼 읽기 전용 트랜잭션에서도 잠금 조회가 된다.
-        org.springframework.transaction.support.TransactionTemplate readOnly =
-                new org.springframework.transaction.support.TransactionTemplate(
-                        transactionTemplate.getTransactionManager());
+        TransactionTemplate readOnly = new TransactionTemplate(transactionTemplate.getTransactionManager());
         readOnly.setReadOnly(true);
         ProposalSlotPrices readOnlyPrices = readOnly.execute(status -> slotPrices.getSlotPrices(proposalId));
-        assertThat(readOnlyPrices.blindSlots()).hasSize(2);
+        assertThat(readOnlyPrices.blindSlots()).extracting(BlindSlotPrice::slotId).containsExactly(firstSlotId);
     }
 
     @Test
