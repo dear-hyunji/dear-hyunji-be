@@ -1,4 +1,4 @@
-package com.dearhyunji.planner.llm;
+package com.dearhyunji.common.llm;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

@@ -1,4 +1,4 @@
-package com.dearhyunji.planner.llm;
+package com.dearhyunji.common.llm;
 
 import java.net.http.HttpClient;
 import java.util.List;

@@ -46,18 +46,6 @@ class AiPickCallGuardTest {
         assertThat(guard.tryAcquire(1L)).isFalse();
     }
 
-    @Test
-    void 메모와_요청사항의_전화번호와_이메일을_가린다() {
-        assertThat(AiPickService.maskContacts("사장님 010-1234-5678, 매장 033 123 4567, +82 10 9876 5432"))
-                .isEqualTo("사장님 [연락처], 매장 [연락처], [연락처]");
-        assertThat(AiPickService.maskContacts("예약은 owner.kim+trip@example.co.kr 로"))
-                .isEqualTo("예약은 [연락처] 로");
-        // 가격·영업시간·날짜 같은 숫자는 그대로 둔다.
-        assertThat(AiPickService.maskContacts("2층 창가, 1인 15000원, 10:00-21:00, 2027-01-04"))
-                .isEqualTo("2층 창가, 1인 15000원, 10:00-21:00, 2027-01-04");
-        assertThat(AiPickService.maskContacts(null)).isEmpty();
-    }
-
     private static final class MutableClock extends Clock {
 
         private Instant now;

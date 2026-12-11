@@ -130,7 +130,8 @@ com.dearhyunji
 │   ├── response           공통 응답이 실제로 필요한 경우만 사용
 │   ├── security           인증 사용자 표현, 권한 보조 코드
 │   ├── idempotency        결제·열람 멱등성 처리
-│   └── time               Clock, Asia/Seoul 시간 정책
+│   ├── time               Clock, Asia/Seoul 시간 정책
+│   └── llm                외부 LLM 클라이언트·설정·연락처 가리기(Planner·Guest 공용, 소유 홍정현). 호출 제한·캐시·프롬프트는 각 기능이 가짐
 ├── auth
 │   ├── controller         로그인 상태, 로그아웃, 개발용 Mock 로그인
 │   ├── service            OAuth 계정 연결, 세션 사용자 구성
