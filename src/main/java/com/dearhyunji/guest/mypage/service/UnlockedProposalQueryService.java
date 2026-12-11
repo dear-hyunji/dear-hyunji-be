@@ -97,15 +97,14 @@ public class UnlockedProposalQueryService {
                 continue;
             }
             String unlockedLabel = unlockedLabel(unlocks);
-            String plannerLabel = regionNames.computeIfAbsent(card.regionId(), id -> regionReader.getRegion(id).name())
-                    + " 현지";
+            String plannerLabel = regionName(regionNames, card.regionId()) + " 현지";
             LocalDateTime unlockedAt = unlocks.getFirst().getCreatedAt();
             boolean isReviewed = reviewed.contains(proposalId);
             boolean reviewable = !isReviewed && paid.contains(proposalId)
                     && ReviewWindow.of(trip.getEndDate(), trip.getStatus(), today) == ReviewWindow.OPEN;
             rows.add(new UnlockedProposalResponse(
                     String.valueOf(proposalId),
-                    title(trip),
+                    title(trip, regionNames),
                     summary(trip, plannerLabel) + "\n장소 " + card.placeCount() + "곳 · "
                             + monthDay(unlockedAt.toLocalDate()) + " " + unlockedLabel,
                     unlockedLabel,
@@ -122,10 +121,14 @@ public class UnlockedProposalQueryService {
         return "칸 " + unlocks.size() + "개 열기";
     }
 
-    private String title(TripRequest trip) {
+    private String regionName(Map<Long, String> regionNames, long regionId) {
+        return regionNames.computeIfAbsent(regionId, id -> regionReader.getRegion(id).name());
+    }
+
+    private String title(TripRequest trip, Map<Long, String> regionNames) {
         String zones = trip.getRegions().stream()
                 .sorted(Comparator.comparingInt(TripRequestRegion::getVisitOrder))
-                .map(region -> regionReader.getRegion(region.getRegionId()).name())
+                .map(region -> regionName(regionNames, region.getRegionId()))
                 .collect(Collectors.joining(" → "));
         long nights = ChronoUnit.DAYS.between(trip.getStartDate(), trip.getEndDate());
         return zones + " " + nights + "박 " + (nights + 1) + "일 · " + monthDay(trip.getStartDate()) + " ~ "

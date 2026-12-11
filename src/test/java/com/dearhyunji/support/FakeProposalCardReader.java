@@ -1,7 +1,7 @@
 package com.dearhyunji.support;
 
 import java.util.HashMap;
-import java.util.List;
+import java.util.Collection;
 import java.util.Map;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,7 +20,7 @@ public class FakeProposalCardReader implements ProposalCardReader {
     }
 
     @Override
-    public Map<Long, ProposalCard> getProposalCards(List<Long> proposalIds) {
+    public Map<Long, ProposalCard> getProposalCards(Collection<Long> proposalIds) {
         Map<Long, ProposalCard> cards = new HashMap<>();
         for (Long id : proposalIds) {
             jdbcTemplate.query("select region_id, (select count(*) from proposal_slots s where s.proposal_id = p.id) "
