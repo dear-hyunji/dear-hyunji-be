@@ -25,11 +25,14 @@ import com.dearhyunji.auth.security.LoginUser;
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.CommonErrorCode;
 import com.dearhyunji.common.pagination.CursorPage;
+import com.dearhyunji.guest.triprequest.dto.ClarifyQuestionResponse;
+import com.dearhyunji.guest.triprequest.dto.ClarifyRequest;
 import com.dearhyunji.guest.triprequest.dto.MyTripRequestResponse;
 import com.dearhyunji.guest.triprequest.dto.TripRequestCardResponse;
 import com.dearhyunji.guest.triprequest.dto.TripRequestCreatedResponse;
 import com.dearhyunji.guest.triprequest.dto.TripRequestDetailResponse;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
+import com.dearhyunji.guest.triprequest.service.TripRequestClarifyService;
 import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
 import com.dearhyunji.guest.triprequest.service.TripRequestQueryService;
 import com.dearhyunji.guest.triprequest.service.TripRequestQueryService.FeedSort;
@@ -41,11 +44,35 @@ public class TripRequestController {
 
     private final TripRequestCommandService tripRequestCommandService;
     private final TripRequestQueryService tripRequestQueryService;
+    private final TripRequestClarifyService tripRequestClarifyService;
 
     public TripRequestController(TripRequestCommandService tripRequestCommandService,
-            TripRequestQueryService tripRequestQueryService) {
+            TripRequestQueryService tripRequestQueryService,
+            TripRequestClarifyService tripRequestClarifyService) {
         this.tripRequestCommandService = tripRequestCommandService;
         this.tripRequestQueryService = tripRequestQueryService;
+        this.tripRequestClarifyService = tripRequestClarifyService;
+    }
+
+    @PostMapping("/api/trip-requests/clarify")
+    @Operation(
+            summary = "AI 되묻기",
+            description = "요청사항에서 '매운 거 잘 못 먹어요'처럼 정도가 애매한 조건을 AI가 찾아 질문과 선택지를 최대 3개 돌려줍니다. "
+                    + "저장은 하지 않으며, 유빈이가 고른 답을 의뢰서 작성·수정의 clarifications에 담아 보내야 저장됩니다. "
+                    + "계정당 1시간에 10번까지 부를 수 있고, 같은 요청사항으로 10분 안에 다시 부르면 지난 결과를 돌려주며 횟수에 세지 않습니다. "
+                    + "AI 연결이 안 되거나 응답이 잘못되면 빈 목록입니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "질문 목록 (없으면 빈 배열)"),
+            @ApiResponse(responseCode = "400", description = "요청사항 1000자 초과 (NOTES_TOO_LONG)"),
+            @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
+            @ApiResponse(responseCode = "409", description = "여행자 최초 설정 필요 (SETUP_REQUIRED)"),
+            @ApiResponse(responseCode = "429", description = "1시간 호출 한도 초과 (TOO_MANY_REQUESTS)")
+    })
+    @SecurityRequirement(name = "sessionCookie")
+    @SecurityRequirement(name = "csrfHeader")
+    List<ClarifyQuestionResponse> clarify(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
+            @RequestBody ClarifyRequest request) {
+        return tripRequestClarifyService.clarify(loginUser.accountId(), request == null ? null : request.notes());
     }
 
     // 새 자원이 생기므로 201. 본문은 id만 → 상세 정보는 GET /api/trip-requests/{id}(F-REQ-04)로 확인.
@@ -62,7 +89,7 @@ public class TripRequestController {
             @ApiResponse(responseCode = "201", description = "의뢰서 작성 성공 (id 반환)"),
             @ApiResponse(responseCode = "400", description = "입력 검증 실패 (REGION_REQUIRED, TOO_MANY_REGIONS, "
                     + "DUPLICATE_REGION, REGION_INVALID, INVALID_DATES, OVERLAPPING_REGION_DATES, PAST_DATE, NO_PEOPLE, "
-                    + "NO_PURPOSE, INVALID_PURPOSE, INVALID_TRANSPORT, INVALID_BUDGET, NOTES_TOO_LONG)"),
+                    + "NO_PURPOSE, INVALID_PURPOSE, INVALID_TRANSPORT, INVALID_BUDGET, NOTES_TOO_LONG, INVALID_CLARIFICATION)"),
             @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
             @ApiResponse(responseCode = "403", description = "sourceTripRequestId가 내 의뢰서가 아님 (FORBIDDEN)"),
             @ApiResponse(responseCode = "404", description = "없는 sourceTripRequestId (NOT_FOUND)"),

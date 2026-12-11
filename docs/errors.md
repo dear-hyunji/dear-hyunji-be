@@ -63,6 +63,7 @@
 | 400 | `INVALID_TRANSPORT` | 목록에 없는 이동수단 [BE 추가] |
 | 400 | `INVALID_BUDGET` | 인당 경비 없음 또는 0 미만 [BE 추가] |
 | 400 | `NOTES_TOO_LONG` | 요청사항 1000자 초과 [BE 추가] |
+| 400 | `INVALID_CLARIFICATION` | AI 되묻기 답이 비었거나 너무 김, 4개 이상 [BE 추가] |
 | 409 | `REQUEST_CLOSED` | 마감됐거나 마감 시각이 지난 의뢰서를 수정·삭제 [BE 추가] |
 | 409 | `REQUEST_LOCKED` | 제출된 제안을 1건 이상 받은 의뢰서를 수정·삭제. 마감 또는 이 의뢰서로 새로 쓰기만 가능 [BE 추가] |
 

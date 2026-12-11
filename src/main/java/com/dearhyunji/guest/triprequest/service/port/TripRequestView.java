@@ -22,11 +22,13 @@ public record TripRequestView(
         int budgetPerPersonWon,
         List<TripPurpose> purposes,
         Set<Transport> excludedTransports,
-        String notes
+        String notes,
+        List<TripClarificationView> clarifications
 ) {
 
     public TripRequestView {
         purposes = List.copyOf(purposes);
         excludedTransports = Set.copyOf(excludedTransports);
+        clarifications = List.copyOf(clarifications);
     }
 }

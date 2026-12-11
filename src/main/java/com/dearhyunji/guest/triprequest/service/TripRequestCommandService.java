@@ -16,11 +16,13 @@ import com.dearhyunji.guest.profile.domain.GuestProfile;
 import com.dearhyunji.guest.profile.domain.GuestProfileErrorCode;
 import com.dearhyunji.guest.profile.repository.GuestProfileRepository;
 import com.dearhyunji.guest.triprequest.domain.Transport;
+import com.dearhyunji.guest.triprequest.domain.TripClarification;
 import com.dearhyunji.guest.triprequest.domain.TripLeg;
 import com.dearhyunji.guest.triprequest.domain.TripPurpose;
 import com.dearhyunji.guest.triprequest.domain.TripRequest;
 import com.dearhyunji.guest.triprequest.domain.TripRequestErrorCode;
 import com.dearhyunji.guest.triprequest.domain.TripRequestStatus;
+import com.dearhyunji.guest.triprequest.dto.ClarifyAnswerInput;
 import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.repository.TripRequestRepository;
@@ -116,7 +118,18 @@ public class TripRequestCommandService {
                 purposes(input.purposes()),
                 excludedTransports(input.excludedTransports()),
                 input.notes(),
+                clarifications(input.clarifications()),
                 LocalDateTime.now(clock));
+    }
+
+    private static List<TripClarification> clarifications(List<ClarifyAnswerInput> answers) {
+        if (answers == null) {
+            return List.of();
+        }
+        return answers.stream()
+                .map(answer -> answer == null ? null
+                        : new TripClarification(answer.quote(), answer.question(), answer.answer()))
+                .toList();
     }
 
     private static long parseId(String raw) {
