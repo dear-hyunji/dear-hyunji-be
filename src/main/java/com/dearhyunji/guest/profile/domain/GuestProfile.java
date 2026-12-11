@@ -1,5 +1,6 @@
 package com.dearhyunji.guest.profile.domain;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 
 import jakarta.persistence.Column;
@@ -10,6 +11,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
+import com.dearhyunji.common.exception.ApiException;
+
 // 유빈이(여행자) 프로필. 계정 하나에 최대 1개(account_id UNIQUE).
 // Planner 프로필과는 따로 둔다 → 같은 계정이 두 사이트를 다 써도 섞이지 않게.
 @Entity
@@ -17,6 +20,8 @@ import jakarta.persistence.UniqueConstraint;
         name = "guest_profiles",
         uniqueConstraints = @UniqueConstraint(name = "uk_guest_profiles_account", columnNames = "account_id"))
 public class GuestProfile {
+
+    public static final int REGION_CHANGE_INTERVAL_DAYS = 30;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -62,6 +67,30 @@ public class GuestProfile {
     public static GuestProfile setUp(Long accountId, Nickname nickname, Long regionId, boolean marketingAgreed,
             LocalDateTime now) {
         return new GuestProfile(accountId, nickname, regionId, marketingAgreed, now);
+    }
+
+    public void changeNickname(Nickname nickname, LocalDateTime now) {
+        this.nickname = nickname.value();
+        this.updatedAt = now;
+    }
+
+    public boolean isInRegion(long otherRegionId) {
+        return regionId == otherRegionId;
+    }
+
+    public void changeRegion(long newRegionId, LocalDateTime now) {
+        if (regionId == newRegionId) {
+            return;
+        }
+        LocalDateTime allowedAt = regionChangedAt.plusDays(REGION_CHANGE_INTERVAL_DAYS);
+        if (now.isBefore(allowedAt)) {
+            long daysLeft = Math.max(1, (long) Math.ceil(Duration.between(now, allowedAt).toMinutes() / 1440.0));
+            throw new ApiException(GuestProfileErrorCode.REGION_CHANGE_TOO_SOON.withMessage(
+                    "지역은 30일에 한 번만 바꿀 수 있어요. " + daysLeft + "일 뒤에 다시 해 주세요."));
+        }
+        this.regionId = newRegionId;
+        this.regionChangedAt = now;
+        this.updatedAt = now;
     }
 
     public Long getId() {

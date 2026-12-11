@@ -27,8 +27,8 @@
 | POST | `/api/auth/{provider}/mock-login` | `login` | `204 No Content` | 세션만 생성. 이어서 `GET /api/csrf`, `GET /api/me` |
 | POST | `/api/auth/logout` | `logout` | `void` |  |
 | POST | `/api/me/setup` | `setup` | `Me` |  |
-| PATCH | `/api/me/nickname` | `changeNickname` | `Me` |  |
-| PATCH | `/api/me/region` | `changeRegion` | `Me` |  |
+| PATCH | `/api/me/nickname` | `changeNickname` | `Me` | 앞뒤 공백을 자른 뒤 2~12자 한글·영문·숫자(400 `INVALID_NICKNAME`), 중복 허용. 설정 전 409 `SETUP_REQUIRED` |
+| PATCH | `/api/me/region` | `changeRegion` | `Me` | 마지막 변경(처음엔 첫 정보 설정) 뒤 30일이 지나야 바꿈(429 `REGION_CHANGE_TOO_SOON`, message에 남은 일수). 같은 지역이면 지역 검증 없이 그대로 200. 빈 값 400 `REGION_REQUIRED`, 고를 수 없는 지역 400 `REGION_INVALID`. 설정 전 409 `SETUP_REQUIRED` |
 | GET | `/api/regions` | `regions` | `RegionGroup[]` | 인증 불필요 |
 | GET | `/api/trip-requests?regionId={regionId?}&sort={views,latest}&cursor={cursor?}&limit={1..100}` | `feed` | `CursorPage<TripRequestCard>` | 인증 불필요. 모집 중 먼저, 그다음 마감. 여행 완료·종료는 제외. sort 기본 `views`, regionId 없으면 전체 |
 | POST | `/api/trip-requests/clarify` | `clarify` | `ClarifyQuestion[]` | 최초 설정 필요. 계정당 1시간 10번(넘으면 429), 같은 요청사항은 10분 동안 지난 결과(횟수 안 셈). AI 실패 시 `[]` |
