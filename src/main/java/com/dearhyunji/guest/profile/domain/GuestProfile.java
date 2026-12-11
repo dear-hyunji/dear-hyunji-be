@@ -10,6 +10,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 
+import com.dearhyunji.common.exception.ApiException;
+
 // 유빈이(여행자) 프로필. 계정 하나에 최대 1개(account_id UNIQUE).
 // Planner 프로필과는 따로 둔다 → 같은 계정이 두 사이트를 다 써도 섞이지 않게.
 @Entity
@@ -17,6 +19,8 @@ import jakarta.persistence.UniqueConstraint;
         name = "guest_profiles",
         uniqueConstraints = @UniqueConstraint(name = "uk_guest_profiles_account", columnNames = "account_id"))
 public class GuestProfile {
+
+    public static final int REGION_CHANGE_INTERVAL_DAYS = 30;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -62,6 +66,23 @@ public class GuestProfile {
     public static GuestProfile setUp(Long accountId, Nickname nickname, Long regionId, boolean marketingAgreed,
             LocalDateTime now) {
         return new GuestProfile(accountId, nickname, regionId, marketingAgreed, now);
+    }
+
+    public void changeNickname(Nickname nickname, LocalDateTime now) {
+        this.nickname = nickname.value();
+        this.updatedAt = now;
+    }
+
+    public void changeRegion(long newRegionId, LocalDateTime now) {
+        if (regionId == newRegionId) {
+            return;
+        }
+        if (now.isBefore(regionChangedAt.plusDays(REGION_CHANGE_INTERVAL_DAYS))) {
+            throw new ApiException(GuestProfileErrorCode.REGION_CHANGE_TOO_SOON);
+        }
+        this.regionId = newRegionId;
+        this.regionChangedAt = now;
+        this.updatedAt = now;
     }
 
     public Long getId() {
