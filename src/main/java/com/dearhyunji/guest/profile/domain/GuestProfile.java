@@ -1,5 +1,6 @@
 package com.dearhyunji.guest.profile.domain;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 
 import jakarta.persistence.Column;
@@ -73,12 +74,19 @@ public class GuestProfile {
         this.updatedAt = now;
     }
 
+    public boolean isInRegion(long otherRegionId) {
+        return regionId == otherRegionId;
+    }
+
     public void changeRegion(long newRegionId, LocalDateTime now) {
         if (regionId == newRegionId) {
             return;
         }
-        if (now.isBefore(regionChangedAt.plusDays(REGION_CHANGE_INTERVAL_DAYS))) {
-            throw new ApiException(GuestProfileErrorCode.REGION_CHANGE_TOO_SOON);
+        LocalDateTime allowedAt = regionChangedAt.plusDays(REGION_CHANGE_INTERVAL_DAYS);
+        if (now.isBefore(allowedAt)) {
+            long daysLeft = Math.max(1, (long) Math.ceil(Duration.between(now, allowedAt).toMinutes() / 1440.0));
+            throw new ApiException(GuestProfileErrorCode.REGION_CHANGE_TOO_SOON.withMessage(
+                    "지역은 30일에 한 번만 바꿀 수 있어요. " + daysLeft + "일 뒤에 다시 해 주세요."));
         }
         this.regionId = newRegionId;
         this.regionChangedAt = now;

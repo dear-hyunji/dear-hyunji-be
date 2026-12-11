@@ -61,7 +61,8 @@ class MeChangeFlowTest {
 
         change(session, "region", region(other))
                 .andExpect(status().isTooManyRequests())
-                .andExpect(jsonPath("$.code").value("REGION_CHANGE_TOO_SOON"));
+                .andExpect(jsonPath("$.code").value("REGION_CHANGE_TOO_SOON"))
+                .andExpect(jsonPath("$.message").value("지역은 30일에 한 번만 바꿀 수 있어요. 30일 뒤에 다시 해 주세요."));
         change(session, "region", region(guestFixture.travelZoneId()))
                 .andExpect(status().isOk());
 
@@ -71,6 +72,19 @@ class MeChangeFlowTest {
                 .andExpect(jsonPath("$.region.regionId").value(String.valueOf(other)));
         change(session, "region", region(guestFixture.travelZoneId()))
                 .andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void 지금_지역이_비활성이_돼도_같은_지역을_보내면_200() throws Exception {
+        MockHttpSession session = setUp("me-region-inactive");
+        long zone = guestFixture.travelZoneId();
+        jdbcTemplate.update("update regions set active = false where id = ?", zone);
+        try {
+            change(session, "region", region(zone))
+                    .andExpect(status().isOk());
+        } finally {
+            jdbcTemplate.update("update regions set active = true where id = ?", zone);
+        }
     }
 
     @Test

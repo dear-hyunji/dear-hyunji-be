@@ -39,8 +39,12 @@ public class MeCommandService {
     @Transactional
     public void changeRegion(long accountId, RegionChangeRequest request) {
         long regionId = parseRegionId(request.regionId());
+        GuestProfile profile = lockProfile(accountId);
+        if (profile.isInRegion(regionId)) {
+            return;
+        }
         RegionSnapshot region = regionReader.getSelectableRegion(regionId);
-        lockProfile(accountId).changeRegion(region.id(), LocalDateTime.now(clock));
+        profile.changeRegion(region.id(), LocalDateTime.now(clock));
     }
 
     private GuestProfile lockProfile(long accountId) {
