@@ -38,7 +38,7 @@
 | POST | `/api/trip-requests/{id}/close` | `closeRequest` | `TripRequestDetail` | 주인만. `OPEN`이 아니면 409 `INVALID_TRANSITION`, 남의 의뢰서는 403 `FORBIDDEN` |
 | PUT | `/api/trip-requests/{id}` | `updateRequest` | `TripRequestDetail` | 주인만. 본문은 `TripRequestInput`(sourceTripRequestId 무시). 마감·마감 시각 지남 409 `REQUEST_CLOSED`, 제안 1건 이상 409 `REQUEST_LOCKED` |
 | DELETE | `/api/trip-requests/{id}` | `deleteRequest` | `204 No Content` | 수정과 같은 조건. 이 의뢰서로 새로 쓴 의뢰서는 원본 연결만 끊김 |
-| GET | `/api/trip-requests/{id}/proposals?sort={sort}` | `proposalsOf` | `ProposalSummary[]` |  |
+| GET | `/api/trip-requests/{id}/proposals?sort={score,latest}` | `proposalsOf` | `ProposalSummary[]` | 의뢰서 주인만(403 `FORBIDDEN`, 없는 의뢰서 404 `NOT_FOUND`, 설정 전 409 `SETUP_REQUIRED`). 임시저장 제외. sort 기본 `score`(현지력 높은 순, 같으면 최신순), `latest`는 처음 제출한 시각 최신순(다시 제출해도 순서 유지), 그 밖은 400 `BAD_REQUEST`. `plannerLabel`은 제안서 권역 이름 + " 현지", `premium`은 체험·프리미엄 구독 중. `passCount`·`checkCount`는 제출 때 저장한 칸 배지 수. `fullPriceNow`는 이 여행자가 칸 열기로 낸 도장을 뺀 남은 전체 열기 가격(전체를 열었으면 0). `unread`는 상세를 연 적도 도장으로 연 적도 없음 |
 | GET | `/api/proposals/{id}` | `proposal` | `Proposal` | 잠긴 칸은 실제 좌표 대신 0~100 상대좌표 `mapPos`만 반환 |
 | GET | `/api/proposals/{proposalId}/slots/{slotId}/content` | `slotContent` | `SlotContent` | 공개 칸 또는 열람 권한 확인 후 제출 당시 장소 snapshot 반환 |
 | POST | `/api/proposals/{proposalId}/unlocks` | `unlock` | `UnlockResult` | Idempotency-Key. 의뢰서 주인만(403 `FORBIDDEN`). `scope=ALL`은 전부, `scope=SLOT`은 `slotId` 칸 하나(없으면 400 `BAD_REQUEST`). 전체 열기 차감 = max(0, 전체가 - 이미 연 칸 가격 합), 칸 열기 차감 = min(칸 가격, 남은 전체가), 0이면 원장 기록 없음. `fullPriceNow`는 열고 난 뒤 남은 전체가(전체 열기는 0). 이미 연 칸이나 전체 열기 뒤 칸 열기 409 `ALREADY_UNLOCKED`. 없거나 제출 전 제안서, 그 제안서의 가린 칸이 아니면 404 `NOT_FOUND`, 기한 지난 제안서 409 `INVALID_TRANSITION`. 첫 열람이면 제안서가 `LOCKED`가 됨 |
