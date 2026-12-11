@@ -449,6 +449,46 @@ class ProposalServiceIntegrationTest {
     }
 
     @Test
+    void 열람_트랜잭션은_먼저_읽은_스냅샷이_아니라_최신_칸을_잠가_읽는다() throws Exception {
+        long plannerId = planner();
+        long requestId = request();
+        long placeId = libraryPlace(plannerId, "snapshot-place", Set.of(), true);
+        long proposalId = commandService.submit(plannerId, draft(requestId, 4,
+                List.of(library("a", placeId, true, 2)), List.of(library("b", placeId, true, 3)),
+                List.of(library("c", placeId, false, 0))));
+        long firstSlotId = jdbcTemplate.queryForObject(
+                "select min(id) from proposal_slots where proposal_id = ?", Long.class, proposalId);
+
+        List<Object> seen = transactionTemplate.execute(status -> {
+            // 열람처럼 먼저 다른 것을 읽어 스냅샷을 만든 뒤, 다른 트랜잭션이 칸 가격을 바꾸고 커밋한다.
+            jdbcTemplate.queryForObject("select count(*) from proposal_slots where proposal_id = ?", Long.class,
+                    proposalId);
+            Thread other = Thread.ofPlatform().start(() -> jdbcTemplate.update(
+                    "update proposal_slots set price = 1 where id = ?", firstSlotId));
+            try {
+                other.join(10_000);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
+            return List.of(slotPrices.getSlotPrices(proposalId).find(firstSlotId).orElseThrow().price(),
+                    blindSlots.getBlindSlotIds(proposalId));
+        });
+
+        // 일반 조회면 MySQL(REPEATABLE READ)에서 바뀌기 전 가격 2가 보인다.
+        assertThat(seen.get(0)).isEqualTo(1);
+        assertThat((List<?>) seen.get(1)).hasSize(2);
+
+        // 재요청 응답처럼 읽기 전용 트랜잭션에서도 잠금 조회가 된다.
+        org.springframework.transaction.support.TransactionTemplate readOnly =
+                new org.springframework.transaction.support.TransactionTemplate(
+                        transactionTemplate.getTransactionManager());
+        readOnly.setReadOnly(true);
+        ProposalSlotPrices readOnlyPrices = readOnly.execute(status -> slotPrices.getSlotPrices(proposalId));
+        assertThat(readOnlyPrices.blindSlots()).hasSize(2);
+    }
+
+    @Test
     void 첫_열람은_제안서를_LOCKED로_바꾸고_이후_수정을_막으며_롤백되면_취소된다() {
         long plannerId = planner();
         long requestId = request();

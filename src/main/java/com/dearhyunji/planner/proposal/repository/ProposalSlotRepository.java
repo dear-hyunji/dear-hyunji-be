@@ -3,24 +3,31 @@ package com.dearhyunji.planner.proposal.repository;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.dearhyunji.planner.proposal.domain.ProposalSlot;
 
+import jakarta.persistence.LockModeType;
+
 public interface ProposalSlotRepository extends JpaRepository<ProposalSlot, Long> {
 
     List<ProposalSlot> findByProposalIdOrderByDayNoAscSortOrderAsc(Long proposalId);
 
-    List<ProposalSlot> findByProposalIdAndBlindTrueOrderByDayNoAscSortOrderAsc(Long proposalId);
-
+    /**
+     * 열람(Unlock)이 제안서 행을 잠근 뒤 읽는 가린 칸. 공유 잠금(MySQL FOR SHARE)으로 읽어야 한다.
+     * REPEATABLE READ에서 일반 조회는 트랜잭션의 첫 읽기 시점 스냅샷을 보므로, 그 사이 다시 제출로 바뀐 칸 대신
+     * 옛 칸을 볼 수 있다. 잠금 조회는 최신 커밋을 읽고 트랜잭션이 끝날 때까지 칸이 바뀌지 않게 막는다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("""
-            select s.id from ProposalSlot s
+            select s from ProposalSlot s
             where s.proposalId = :proposalId and s.blind = true
             order by s.dayNo, s.sortOrder
             """)
-    List<Long> findBlindSlotIds(@Param("proposalId") Long proposalId);
+    List<ProposalSlot> findBlindSlotsForShare(@Param("proposalId") Long proposalId);
 
     @Modifying(flushAutomatically = true)
     @Query("delete from ProposalSlot s where s.proposalId = :proposalId")
