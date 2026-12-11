@@ -83,8 +83,8 @@ Security 필터에서 막힌 요청도 공통 `ErrorResponse` JSON(`{code, messa
 | `GET /api/planner/me`, `POST /api/planner/me/onboarding` | 로그인 |
 | 그 밖의 `/api/planner/**` | 로그인 + Planner 온보딩 완료 |
 | 그 밖의 `/api/**` | 로그인 |
-| `GET /api/proposals/{id}` | 의뢰서 주인 또는 제안서 작성자, 항상 가린 버전 |
-| `GET /api/proposals/{id}/slots/{slotId}/content` | 원장에 해당 칸의 열람 기록 존재 |
+| `GET /api/proposals/{id}` | 의뢰서 주인(작성자는 `/api/planner/me/proposals`로 봄). 열람 기록이 없는 가린 칸은 서버가 가림 |
+| `GET /api/proposals/{id}/slots/{slotId}/content` | 원장에 해당 칸의 열람 기록 존재(구현 보류) |
 
 - 비로그인 `GET /api/me`는 401이 아니라 `200 { loggedIn: false, … }`를 반환합니다(Guest는 로그인 없이 둘러보기 가능).
 - 미온보딩 Planner의 `GET /api/planner/me`는 `onboarded: false`를 반환합니다.

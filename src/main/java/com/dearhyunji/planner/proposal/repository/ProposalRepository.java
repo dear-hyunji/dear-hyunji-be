@@ -47,6 +47,13 @@ public interface ProposalRepository extends JpaRepository<Proposal, Long> {
 
     long countByTripRequestIdAndStatusNot(Long tripRequestId, ProposalStatus status);
 
+    /** 여행자가 받은 제안서 목록. idx_proposals_trip_request_status를 탄다. 정렬은 호출하는 쪽이 한다. */
+    @Query("""
+            select p from Proposal p
+            where p.tripRequestId = :tripRequestId and p.status <> com.dearhyunji.planner.proposal.domain.ProposalStatus.DRAFT
+            """)
+    List<Proposal> findSubmittedByTripRequest(@Param("tripRequestId") Long tripRequestId);
+
     /**
      * 의뢰서 수정·삭제 트랜잭션에서 임시저장 제안서를 지운다. 임시저장에는 칸 행이 없다.
      * 호출자(TripRequest)의 영속성 컨텍스트를 비우지 않도록 clearAutomatically를 쓰지 않는다.

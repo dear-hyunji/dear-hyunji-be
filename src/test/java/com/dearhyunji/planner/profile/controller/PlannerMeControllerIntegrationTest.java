@@ -70,6 +70,8 @@ class PlannerMeControllerIntegrationTest {
                 .andExpect(jsonPath("$.onboarded").value(false))
                 .andExpect(jsonPath("$.nickname").value("현지정현"))
                 .andExpect(jsonPath("$.region").doesNotExist())
+                .andExpect(jsonPath("$.localScore").value(0))
+                .andExpect(jsonPath("$.ratingCount").value(0))
                 .andExpect(jsonPath("$.plan").value("BASIC"))
                 .andExpect(jsonPath("$.trialUsed").value(false))
                 .andExpect(jsonPath("$.premiumMonthlyWon").value(9900));
@@ -88,6 +90,9 @@ class PlannerMeControllerIntegrationTest {
                 .andExpect(jsonPath("$.onboarded").value(true))
                 .andExpect(jsonPath("$.nickname").value("체험정현"))
                 .andExpect(jsonPath("$.region.travelZone").value(region.name()))
+                // 후기가 아직 없으면 현지력은 사전 평균 50, 반영 후기 0개다.
+                .andExpect(jsonPath("$.localScore").value(50))
+                .andExpect(jsonPath("$.ratingCount").value(0))
                 .andExpect(jsonPath("$.plan").value("TRIAL"))
                 .andExpect(jsonPath("$.trialUsed").value(true))
                 .andExpect(jsonPath("$.trialStart").isNotEmpty())

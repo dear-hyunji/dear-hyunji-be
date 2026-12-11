@@ -39,7 +39,13 @@ import com.dearhyunji.planner.library.service.PlaceLibraryCommandService;
 import com.dearhyunji.planner.library.service.PlaceRegistrationCommand;
 import com.dearhyunji.planner.library.token.PlaceTokenCodec;
 import com.dearhyunji.planner.profile.service.PlannerProfileService;
+import com.dearhyunji.planner.proposal.domain.ProposalRead;
 import com.dearhyunji.planner.proposal.dto.MyProposalRowResponse;
+import com.dearhyunji.planner.proposal.dto.ProposalDetailResponse;
+import com.dearhyunji.planner.proposal.dto.ProposalSummaryResponse;
+import com.dearhyunji.planner.proposal.repository.ProposalReadRepository;
+import com.dearhyunji.planner.proposal.service.ReceivedProposalQueryService.ProposalListSort;
+import com.dearhyunji.planner.subscription.service.SubscriptionService;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto.DraftDayDto;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto.DraftItemDto;
@@ -97,6 +103,18 @@ class ProposalServiceIntegrationTest {
 
     @Autowired
     TransactionTemplate transactionTemplate;
+
+    @Autowired
+    ReceivedProposalQueryService receivedProposals;
+
+    @Autowired
+    ProposalReadRepository readRepository;
+
+    @Autowired
+    ReceivedProposalDetailService receivedDetails;
+
+    @Autowired
+    SubscriptionService subscriptionService;
 
     List<Long> zoneIds;
     LocalDate base;
@@ -203,6 +221,188 @@ class ProposalServiceIntegrationTest {
         assertThat(queryService.myProposals(plannerId))
                 .extracting(MyProposalRowResponse::proposalId, MyProposalRowResponse::unlockCount)
                 .containsExactlyInAnyOrder(tuple(String.valueOf(opened), 1), tuple(String.valueOf(untouched), 0));
+    }
+
+    @Test
+    void 받은_제안서_목록은_현지력순_최신순으로_정렬하고_남은_전체가와_안_읽음을_알려준다() {
+        String guestProviderId = "proposal-guest-" + UUID.randomUUID();
+        long guestAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, guestProviderId);
+        long guestProfileId = guestFixture.guestProfile(guestProviderId);
+        walletLedgerService.credit(guestProfileId, LedgerKind.CHARGE, 50, null);
+        long requestId = tripRequestCommandService.create(guestAccountId, input());
+
+        long trialAccountId = accountLinkService.findOrCreateAccount(
+                AuthProvider.GOOGLE, "proposal-planner-" + UUID.randomUUID());
+        long older = plannerProfileService.onboard(trialAccountId, zoneIds.get(0)).plannerId();
+        subscriptionService.startTrial(older, trialAccountId);
+        long newer = planner();
+        long drafter = planner();
+        long olderPlace = libraryPlace(older, "list-older", Set.of(), true);
+        long newerPlace = libraryPlace(newer, "list-newer", Set.of(), true);
+        long olderProposal = commandService.submit(older, fullDraft(requestId, olderPlace, 3));
+        long newerProposal = commandService.submit(newer, draft(requestId, 4,
+                List.of(library("a", newerPlace, true, 2)), List.of(library("b", newerPlace, true, 3)),
+                List.of(library("c", newerPlace, false, 0))));
+        commandService.saveDraft(drafter, requestId, draft(requestId, 0, List.of(), List.of(), List.of()));
+
+        // 먼저 제출한 현지가 100점 후기 1개로 현지력 58, 나중에 제출한 현지는 후기가 없어 50이다.
+        jdbcTemplate.update("""
+                insert into reviews (guest_profile_id, proposal_id, planner_id, trip_request_id, score, text,
+                                     score_month, created_at)
+                values (?, ?, ?, ?, 100, '', ?, ?)
+                """, guestProfileId, olderProposal, older, requestId, base.withDayOfMonth(1), base.atStartOfDay());
+        long newerFirstSlot = jdbcTemplate.queryForObject(
+                "select min(id) from proposal_slots where proposal_id = ? and blind = true", Long.class, newerProposal);
+        unlockService.unlockSlot(guestAccountId, IdempotencyKey.from("list-" + UUID.randomUUID()), newerProposal,
+                newerFirstSlot);
+
+        List<ProposalSummaryResponse> byScore = receivedProposals.list(guestAccountId, requestId,
+                ProposalListSort.SCORE);
+        assertThat(byScore).extracting(ProposalSummaryResponse::id)
+                .containsExactly(String.valueOf(olderProposal), String.valueOf(newerProposal));
+        ProposalSummaryResponse olderRow = byScore.get(0);
+        assertThat(olderRow.plannerLabel()).endsWith(" 현지");
+        assertThat(olderRow.premium()).isTrue();
+        assertThat(olderRow.localScore()).isEqualTo(58);
+        assertThat(olderRow.ratingCount()).isEqualTo(1);
+        assertThat(olderRow.placeCount()).isEqualTo(3);
+        assertThat(olderRow.blindSlotCount()).isEqualTo(1);
+        assertThat(olderRow.passCount()).isEqualTo(3);
+        assertThat(olderRow.checkCount()).isZero();
+        assertThat(olderRow.fullPriceNow()).isEqualTo(3);
+        assertThat(olderRow.unread()).isTrue();
+
+        // 칸 하나(2도장)를 연 제안서는 남은 전체가가 4 - 2 = 2이고 안 읽음이 아니다.
+        ProposalSummaryResponse newerRow = byScore.get(1);
+        assertThat(newerRow.premium()).isFalse();
+        assertThat(newerRow.localScore()).isEqualTo(50);
+        assertThat(newerRow.ratingCount()).isZero();
+        assertThat(newerRow.blindSlotCount()).isEqualTo(2);
+        assertThat(newerRow.fullPriceNow()).isEqualTo(2);
+        assertThat(newerRow.unread()).isFalse();
+
+        assertThat(receivedProposals.list(guestAccountId, requestId, ProposalListSort.LATEST))
+                .extracting(ProposalSummaryResponse::id)
+                .containsExactly(String.valueOf(newerProposal), String.valueOf(olderProposal));
+
+        // 상세를 열어 본 기록이 있으면 안 읽음이 아니다.
+        readRepository.saveAndFlush(ProposalRead.of(guestProfileId, olderProposal, base.atStartOfDay()));
+        assertThat(receivedProposals.list(guestAccountId, requestId, ProposalListSort.SCORE))
+                .extracting(ProposalSummaryResponse::unread)
+                .containsExactly(false, false);
+        assertThat(jdbcTemplate.queryForList("select distinct badge_kind from proposal_slots where proposal_id = ?",
+                String.class, olderProposal)).containsExactly("PASS");
+    }
+
+    @Test
+    void 받은_제안서_상세는_연_칸만_장소를_보여주고_처음_열면_읽음을_남긴다() {
+        String guestProviderId = "proposal-guest-" + UUID.randomUUID();
+        long guestAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, guestProviderId);
+        long guestProfileId = guestFixture.guestProfile(guestProviderId);
+        walletLedgerService.credit(guestProfileId, LedgerKind.CHARGE, 50, null);
+        long requestId = tripRequestCommandService.create(guestAccountId, input());
+        long plannerId = planner();
+        long near = libraryPlace(plannerId, "detail-near", Set.of(), true);
+        long far = placeLibraryCommandService.register(plannerId, new PlaceRegistrationCommand(
+                "detail-far-" + UUID.randomUUID(), "먼 식당", PlaceCategory.RESTAURANT, "음식점 > 한식",
+                null, "강원특별자치도 강릉시 경포로 1", null,
+                new BigDecimal("128.22345678"), new BigDecimal("37.22345678"),
+                "https://place.map.kakao.com/456", "", Set.of(), true)).id();
+        long proposalId = commandService.submit(plannerId, draft(requestId, 4,
+                List.of(library("a", far, true, 2), library("a2", near, false, 0)),
+                List.of(library("b", near, true, 3)),
+                List.of(library("c", near, false, 0))));
+
+        ProposalDetailResponse before = receivedDetails.detail(guestAccountId, proposalId);
+
+        assertThat(before.requestId()).isEqualTo(String.valueOf(requestId));
+        assertThat(before.plannerLabel()).endsWith(" 현지");
+        assertThat(before.review()).isNull();
+        assertThat(before.fullPriceOriginal()).isEqualTo(4);
+        assertThat(before.fullPriceNow()).isEqualTo(4);
+        assertThat(before.lockedCount()).isEqualTo(2);
+        assertThat(before.days()).extracting(ProposalDetailResponse.Day::day).containsExactly(1, 2, 3);
+        ProposalDetailResponse.Day day1 = before.days().getFirst();
+        assertThat(day1.date()).isEqualTo(base.toString());
+        // 잠긴 칸이 끼는 이동은 거리로 위치를 좁힐 수 있어 숨긴다.
+        assertThat(day1.legs()).containsExactly(ReceivedProposalDetailService.LOCKED_LEG);
+        ProposalDetailResponse.Slot locked = day1.slots().get(0);
+        assertThat(locked.order()).isEqualTo(1);
+        assertThat(locked.unlocked()).isFalse();
+        assertThat(locked.place()).isNull();
+        assertThat(locked.hint()).isEqualTo("바다 보이는 곳");
+        assertThat(locked.price()).isEqualTo(2);
+        assertThat(locked.category()).isEqualTo("식당");
+        assertThat(locked.badge().kind()).isEqualTo("PASS");
+        assertThat(locked.mapPos().x() % 10).isZero();
+        assertThat(locked.mapPos().y() % 10).isZero();
+        ProposalDetailResponse.Slot open = day1.slots().get(1);
+        assertThat(open.unlocked()).isTrue();
+        assertThat(open.hint()).isNull();
+        assertThat(open.price()).isZero();
+        assertThat(open.place().name()).isEqualTo("장소함 카페");
+        assertThat(open.place().category()).isEqualTo("카페");
+        assertThat(open.place().note()).isEqualTo("추천 문구");
+        // 먼 식당이 북동쪽(x 큼, y 작음), 장소함 카페가 남서쪽이다.
+        assertThat(locked.mapPos()).isEqualTo(new ProposalDetailResponse.MapPos(90, 10));
+        assertThat(open.mapPos()).isEqualTo(new ProposalDetailResponse.MapPos(10, 90));
+
+        // 처음 열면 읽음을 남기고, 다시 열어도 한 줄이다.
+        receivedDetails.detail(guestAccountId, proposalId);
+        assertThat(count("select count(*) from proposal_reads where guest_profile_id = ? and proposal_id = ?",
+                guestProfileId, proposalId)).isOne();
+
+        // 칸 하나(2도장)를 열면 그 칸 장소가 보이고, 남은 칸은 min(3, 남은 전체가 2) = 2도장이다.
+        unlockService.unlockSlot(guestAccountId, IdempotencyKey.from("detail-" + UUID.randomUUID()), proposalId,
+                Long.parseLong(locked.id()));
+        ProposalDetailResponse after = receivedDetails.detail(guestAccountId, proposalId);
+        assertThat(after.fullPriceNow()).isEqualTo(2);
+        assertThat(after.lockedCount()).isEqualTo(1);
+        ProposalDetailResponse.Slot opened = after.days().get(0).slots().get(0);
+        assertThat(opened.unlocked()).isTrue();
+        assertThat(opened.price()).isZero();
+        assertThat(opened.place().name()).isEqualTo("먼 식당");
+        assertThat(opened.hint()).isEqualTo("바다 보이는 곳");
+        assertThat(after.days().get(0).legs()).singleElement().asString().contains("·");
+        assertThat(after.days().get(1).slots().getFirst().price()).isEqualTo(2);
+    }
+
+    @Test
+    void 받은_제안서_상세는_의뢰서_주인만_보고_임시저장은_404() {
+        long plannerId = planner();
+        String ownerProviderId = "proposal-guest-" + UUID.randomUUID();
+        long ownerAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, ownerProviderId);
+        guestFixture.guestProfile(ownerProviderId);
+        long requestId = tripRequestCommandService.create(ownerAccountId, input());
+        long placeId = libraryPlace(plannerId, "detail-owner", Set.of(), true);
+        long submitted = commandService.submit(plannerId, fullDraft(requestId, placeId, 3));
+        long draftOnly = Long.parseLong(commandService.saveDraft(planner(), requestId,
+                draft(requestId, 0, List.of(), List.of(), List.of())).id());
+        String otherProviderId = "proposal-guest-" + UUID.randomUUID();
+        long otherAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, otherProviderId);
+        guestFixture.guestProfile(otherProviderId);
+
+        expectCode(() -> receivedDetails.detail(otherAccountId, submitted), "FORBIDDEN");
+        expectCode(() -> receivedDetails.detail(ownerAccountId, draftOnly), "NOT_FOUND");
+        expectCode(() -> receivedDetails.detail(ownerAccountId, 999_999_999L), "NOT_FOUND");
+        assertThat(count("select count(*) from proposal_reads where proposal_id = ?", submitted)).isZero();
+    }
+
+    @Test
+    void 받은_제안서_목록은_의뢰서_주인만_본다() {
+        long requestId = request();
+        String otherProviderId = "proposal-guest-" + UUID.randomUUID();
+        long otherAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, otherProviderId);
+        guestFixture.guestProfile(otherProviderId);
+        long noProfileAccountId = accountLinkService.findOrCreateAccount(
+                AuthProvider.GOOGLE, "proposal-guest-" + UUID.randomUUID());
+
+        expectCode(() -> receivedProposals.list(otherAccountId, requestId, ProposalListSort.SCORE), "FORBIDDEN");
+        expectCode(() -> receivedProposals.list(otherAccountId, 999_999_999L, ProposalListSort.SCORE), "NOT_FOUND");
+        expectCode(() -> receivedProposals.list(noProfileAccountId, requestId, ProposalListSort.SCORE),
+                "SETUP_REQUIRED");
+        expectCode(() -> ProposalListSort.from("views"), "BAD_REQUEST");
+        assertThat(ProposalListSort.from(null)).isEqualTo(ProposalListSort.SCORE);
     }
 
     @Test

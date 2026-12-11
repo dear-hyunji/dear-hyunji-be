@@ -6,7 +6,10 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -23,6 +26,8 @@ import com.dearhyunji.guest.triprequest.service.port.TripRequestProposalGate;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestReader;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestView;
 import com.dearhyunji.planner.profile.service.port.RegisteredRegionReader;
+import com.dearhyunji.planner.proposal.domain.BadgeKind;
+import com.dearhyunji.planner.proposal.domain.BadgeSource;
 import com.dearhyunji.planner.proposal.domain.DraftContent;
 import com.dearhyunji.planner.proposal.domain.Proposal;
 import com.dearhyunji.planner.proposal.domain.ProposalErrorCode;
@@ -30,6 +35,7 @@ import com.dearhyunji.planner.proposal.domain.ProposalSlot;
 import com.dearhyunji.planner.proposal.dto.ProposalDraftDto;
 import com.dearhyunji.planner.proposal.dto.RouteResultResponse;
 import com.dearhyunji.planner.proposal.dto.ValidationResultResponse;
+import com.dearhyunji.planner.proposal.dto.ValidationResultResponse.ItemValidation;
 import com.dearhyunji.planner.proposal.repository.ProposalRef;
 import com.dearhyunji.planner.proposal.repository.ProposalRepository;
 import com.dearhyunji.planner.proposal.repository.ProposalSlotRepository;
@@ -211,10 +217,15 @@ public class ProposalCommandService {
         proposal.submit(json, content.fullPrice(), now);
 
         slotRepository.deleteByProposalId(proposal.getId());
+        Map<String, ItemValidation> badges = validation.items().stream()
+                .collect(Collectors.toMap(ItemValidation::itemId, Function.identity()));
         List<ProposalSlot> slots = new ArrayList<>();
         for (DraftContent.Day day : content.days()) {
             for (int i = 0; i < day.items().size(); i++) {
-                slots.add(ProposalSlot.of(proposal.getId(), day, i + 1, day.items().get(i), now));
+                DraftContent.Item item = day.items().get(i);
+                ItemValidation badge = badges.get(item.id());
+                slots.add(ProposalSlot.of(proposal.getId(), day, i + 1, item,
+                        BadgeKind.valueOf(badge.kind()), BadgeSource.valueOf(badge.source()), now));
             }
         }
         slotRepository.saveAll(slots);

@@ -114,14 +114,23 @@ public class ProposalSlot {
     @Column(name = "response", nullable = false, length = 500, updatable = false)
     private String response;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "badge_kind", nullable = false, length = 20, updatable = false)
+    private BadgeKind badgeKind;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "badge_source", nullable = false, length = 20, updatable = false)
+    private BadgeSource badgeSource;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
     protected ProposalSlot() {
     }
 
+    /** @param badgeKind·badgeSource 제출 직전 검증에서 이 칸이 받은 결과 */
     public static ProposalSlot of(long proposalId, DraftContent.Day day, int sortOrder, DraftContent.Item item,
-            LocalDateTime now) {
+            BadgeKind badgeKind, BadgeSource badgeSource, LocalDateTime now) {
         ProposalSlot slot = new ProposalSlot();
         slot.proposalId = proposalId;
         slot.dayNo = day.day();
@@ -152,6 +161,8 @@ public class ProposalSlot {
         slot.price = item.price();
         slot.hint = item.hint();
         slot.response = item.response();
+        slot.badgeKind = badgeKind;
+        slot.badgeSource = badgeSource;
         slot.createdAt = now;
         return slot;
     }
@@ -252,5 +263,29 @@ public class ProposalSlot {
 
     public int getPrice() {
         return price;
+    }
+
+    public String getVisitTime() {
+        return visitTime;
+    }
+
+    public String getMeal() {
+        return meal;
+    }
+
+    public boolean isOwnerRecommended() {
+        return ownerRecommended;
+    }
+
+    public String getHint() {
+        return hint;
+    }
+
+    public BadgeKind getBadgeKind() {
+        return badgeKind;
+    }
+
+    public BadgeSource getBadgeSource() {
+        return badgeSource;
     }
 }

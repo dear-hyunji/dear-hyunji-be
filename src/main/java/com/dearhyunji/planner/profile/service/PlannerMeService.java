@@ -2,6 +2,7 @@ package com.dearhyunji.planner.profile.service;
 
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.stereotype.Service;
@@ -11,6 +12,8 @@ import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.time.TimeConfig;
 import com.dearhyunji.guest.profile.service.port.GuestProfileReader;
 import com.dearhyunji.guest.profile.service.port.GuestProfileSnapshot;
+import com.dearhyunji.guest.review.service.port.LocalScore;
+import com.dearhyunji.guest.review.service.port.LocalScoreReader;
 import com.dearhyunji.planner.profile.domain.PlannerProfileErrorCode;
 import com.dearhyunji.planner.profile.dto.PlannerMeResponse;
 import com.dearhyunji.planner.profile.dto.PlannerOnboardingRequest;
@@ -29,16 +32,22 @@ import com.dearhyunji.region.service.RegionErrorCode;
 @Service
 public class PlannerMeService {
 
+    /** 아직 현지 등록 전이면 현지력이 없으므로 0으로 둔다. */
+    private static final LocalScore NOT_ONBOARDED_SCORE = new LocalScore(0, 0);
+
     private final GuestProfileReader guestProfileReader;
     private final PlannerProfileService plannerProfileService;
     private final SubscriptionService subscriptionService;
+    private final LocalScoreReader localScoreReader;
 
     public PlannerMeService(GuestProfileReader guestProfileReader,
             PlannerProfileService plannerProfileService,
-            SubscriptionService subscriptionService) {
+            SubscriptionService subscriptionService,
+            LocalScoreReader localScoreReader) {
         this.guestProfileReader = guestProfileReader;
         this.plannerProfileService = plannerProfileService;
         this.subscriptionService = subscriptionService;
+        this.localScoreReader = localScoreReader;
     }
 
     @Transactional(readOnly = true)
@@ -101,13 +110,14 @@ public class PlannerMeService {
                 .map(profile -> plannerProfileService.getRegisteredRegion(profile.plannerId()))
                 .map(PlannerMeService::regionResponse)
                 .orElse(null);
+        LocalScore score = planner.map(profile -> localScore(profile.plannerId())).orElse(NOT_ONBOARDED_SCORE);
         return new PlannerMeResponse(
                 true,
                 planner.isPresent(),
                 nickname,
                 region,
-                0,
-                0,
+                score.score(),
+                Math.toIntExact(score.ratingCount()),
                 subscription.plan(),
                 subscription.trialUsed(),
                 offset(subscription.trialStart()),
@@ -115,6 +125,11 @@ public class PlannerMeService {
                 subscription.autoRenew(),
                 subscription.premiumMonthlyWon()
         );
+    }
+
+    /** 후기가 없으면 Review가 사전 평균(50, 0)을 돌려준다. */
+    private LocalScore localScore(long plannerId) {
+        return localScoreReader.getLocalScores(List.of(plannerId)).get(plannerId);
     }
 
     private static PlannerRegionResponse regionResponse(RegisteredRegionSnapshot region) {
