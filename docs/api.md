@@ -57,7 +57,7 @@
 
 | 메서드 | 주소 | 함수 | 응답 | 헤더 |
 |---|---|---|---|---|
-| GET | `/api/planner/me` | `me` | `PlannerMe` |  |
+| GET | `/api/planner/me` | `me` | `PlannerMe` | `localScore`·`ratingCount`는 Review 현지력(후기 없으면 50, 0). 현지 등록 전이면 0, 0 |
 | POST | `/api/auth/{provider}/mock-login` | `login` | `204 No Content` | 세션만 생성. 이어서 `GET /api/csrf`, `GET /api/planner/me` |
 | POST | `/api/auth/logout` | `logout` | `void` |  |
 | POST | `/api/planner/me/onboarding` | `onboard` | `PlannerMe` |  |
