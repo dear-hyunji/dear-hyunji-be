@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -195,6 +196,8 @@ class ReviewServiceTest {
         assertThat(jdbcTemplate.queryForObject("select score_month from reviews where proposal_id = ?",
                 LocalDate.class, a2)).isNull();
         assertThat(localScoreReader.getLocalScores(List.of())).isEmpty();
+        assertThat(localScoreReader.getLocalScores(Arrays.asList(planner, null, planner)))
+                .containsOnlyKeys(planner);
     }
 
     @Test
