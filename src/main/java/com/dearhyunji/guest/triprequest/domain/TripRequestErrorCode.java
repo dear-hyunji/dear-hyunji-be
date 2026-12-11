@@ -17,6 +17,7 @@ public enum TripRequestErrorCode implements ErrorCode {
     INVALID_TRANSPORT(HttpStatus.BAD_REQUEST, "고를 수 없는 이동수단이에요."),
     INVALID_BUDGET(HttpStatus.BAD_REQUEST, "인당 경비는 0원 이상으로 입력해 주세요."),
     NOTES_TOO_LONG(HttpStatus.BAD_REQUEST, "요청사항은 1000자까지 쓸 수 있어요."),
+    INVALID_CLARIFICATION(HttpStatus.BAD_REQUEST, "AI 되묻기 답을 다시 골라 주세요."),
     REQUEST_CLOSED(HttpStatus.CONFLICT, "마감된 의뢰서예요."),
     REQUEST_LOCKED(HttpStatus.CONFLICT, "제안을 받은 의뢰서는 고치거나 지울 수 없어요. 이 의뢰서로 새로 써 주세요."),
     SELF_PROPOSAL(HttpStatus.FORBIDDEN, "내 의뢰서에는 제안할 수 없어요.");

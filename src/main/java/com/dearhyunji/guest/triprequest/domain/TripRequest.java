@@ -40,6 +40,7 @@ public class TripRequest {
 
     public static final int MAX_REGIONS = 3;
     public static final int MAX_NOTES_LENGTH = 1000;
+    public static final int MAX_CLARIFICATIONS = 3;
     // 여행 중에도 남은 일정을 계속 제안받을 수 있게 마감은 여행 마지막 날 끝으로(2026-12-03 합의).
     public static final LocalTime AUTO_CLOSE_TIME = LocalTime.of(23, 59);
 
@@ -115,6 +116,13 @@ public class TripRequest {
     private Set<Transport> excludedTransports = new HashSet<>();
 
     @BatchSize(size = 100)
+    @ElementCollection
+    @CollectionTable(name = "trip_request_clarifications", joinColumns = @JoinColumn(name = "trip_request_id"))
+    @OrderColumn(name = "sort_order")
+    @ListIndexBase(1)
+    private List<TripClarification> clarifications = new ArrayList<>();
+
+    @BatchSize(size = 100)
     @OneToMany(mappedBy = "tripRequest", cascade = {CascadeType.PERSIST, CascadeType.REMOVE}, orphanRemoval = true)
     @OrderBy("visitOrder ASC")
     private List<TripRequestRegion> regions = new ArrayList<>();
@@ -124,12 +132,13 @@ public class TripRequest {
 
     public static TripRequest open(long guestProfileId, List<TripLeg> legs, Integer women, Integer men,
             Integer budgetPerPersonWon, List<TripPurpose> purposes, Set<Transport> excludedTransports,
-            String notes, LocalDateTime now) {
+            String notes, List<TripClarification> clarifications, LocalDateTime now) {
         List<TripLeg> ordered = orderedLegs(legs);
         requirePeople(women, men);
         requirePurposes(purposes);
         requireBudget(budgetPerPersonWon);
         String cleanNotes = cleanNotes(notes);
+        List<TripClarification> cleanClarifications = cleanClarifications(clarifications, cleanNotes);
 
         LocalDate firstStart = ordered.getFirst().startDate();
         LocalDate lastEnd = ordered.stream().map(TripLeg::endDate).max(Comparator.naturalOrder()).orElseThrow();
@@ -152,6 +161,7 @@ public class TripRequest {
         request.updatedAt = now;
         request.purposes.addAll(purposes);
         request.excludedTransports.addAll(excludedTransports);
+        request.clarifications.addAll(cleanClarifications);
         for (int i = 0; i < ordered.size(); i++) {
             request.regions.add(new TripRequestRegion(request, ordered.get(i), i + 1, now));
         }
@@ -173,6 +183,7 @@ public class TripRequest {
         regions.clear();
         purposes.clear();
         excludedTransports.clear();
+        clarifications.clear();
     }
 
     public void reviseFrom(TripRequest draft, LocalDateTime now) {
@@ -186,6 +197,7 @@ public class TripRequest {
         this.updatedAt = now;
         this.purposes.addAll(draft.purposes);
         this.excludedTransports.addAll(draft.excludedTransports);
+        this.clarifications.addAll(draft.clarifications);
         for (TripRequestRegion row : draft.regions) {
             TripLeg leg = new TripLeg(row.getRegionId(), row.getStartDate(), row.getEndDate());
             this.regions.add(new TripRequestRegion(this, leg, row.getVisitOrder(), now));
@@ -249,6 +261,42 @@ public class TripRequest {
             throw new ApiException(TripRequestErrorCode.NOTES_TOO_LONG);
         }
         return clean;
+    }
+
+    private static List<TripClarification> cleanClarifications(List<TripClarification> clarifications, String notes) {
+        if (clarifications == null || clarifications.isEmpty()) {
+            return List.of();
+        }
+        if (clarifications.size() > MAX_CLARIFICATIONS) {
+            throw new ApiException(TripRequestErrorCode.INVALID_CLARIFICATION);
+        }
+        String normalizedNotes = normalizeSpaces(notes);
+        List<TripClarification> kept = new ArrayList<>();
+        for (TripClarification clarification : clarifications) {
+            if (clarification == null) {
+                throw new ApiException(TripRequestErrorCode.INVALID_CLARIFICATION);
+            }
+            String quote = normalizeSpaces(clarification.getQuote());
+            String question = required(clarification.getQuestion(), TripClarification.MAX_QUESTION_LENGTH);
+            String answer = required(clarification.getAnswer(), TripClarification.MAX_ANSWER_LENGTH);
+            required(quote, TripClarification.MAX_QUOTE_LENGTH);
+            if (normalizedNotes.contains(quote)) {
+                kept.add(new TripClarification(quote, question, answer));
+            }
+        }
+        return kept;
+    }
+
+    private static String required(String value, int maxLength) {
+        String clean = value == null ? "" : value.strip();
+        if (clean.isEmpty() || clean.length() > maxLength) {
+            throw new ApiException(TripRequestErrorCode.INVALID_CLARIFICATION);
+        }
+        return clean;
+    }
+
+    public static String normalizeSpaces(String text) {
+        return text == null ? "" : text.strip().replaceAll("\\s+", " ");
     }
 
     public Long getId() {
@@ -321,6 +369,10 @@ public class TripRequest {
 
     public Set<Transport> getExcludedTransports() {
         return Set.copyOf(excludedTransports);
+    }
+
+    public List<TripClarification> getClarifications() {
+        return List.copyOf(clarifications);
     }
 
     public List<TripRequestRegion> getRegions() {

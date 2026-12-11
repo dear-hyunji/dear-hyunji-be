@@ -23,6 +23,7 @@ public record TripRequestDetailResponse(
         List<String> excludedTransports,
         String notes,
         List<String> confirmedConditions,
+        List<ClarificationResponse> clarifications,
         OffsetDateTime autoCloseAt,
         boolean editable) {
 }

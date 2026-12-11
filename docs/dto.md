@@ -128,7 +128,10 @@ export interface TripRequestCard {
 export interface TripRequestDetail extends TripRequestCard {
   excludedTransports: string[]
   notes: string
+  // AI 되묻기로 확정한 조건. "‘표현’ → 고른 답" 문장. 카드 태그에는 넣지 않음
   confirmedConditions: string[]
+  // 수정 화면에 그대로 다시 채워 보낼 수 있는 원본
+  clarifications: ClarifyAnswer[]
   // 마지막 권역 종료일 23:59 Asia/Seoul. 유빈이가 직접 마감하면 그 전에 닫힘
   autoCloseAt: string
   editable: boolean
@@ -152,7 +155,7 @@ export interface TripRequestInput {
   excludedTransports: string[]
   // 1000자까지
   notes: string
-  // F-REQ-02(AI 되묻기)에서 저장. 지금은 보내도 무시
+  // AI 되묻기에서 고른 답. 최대 3개. quote가 notes에 없으면(공백 정리 후 비교) 저장하지 않고 버림. 수정하면 통째로 교체
   clarifications: ClarifyAnswer[]
   // "이 의뢰서로 새로 쓰기"일 때 내 이전 의뢰서 id. 작성에서만 쓰고 수정에서는 무시. 빈 문자열은 없는 것과 같음
   sourceTripRequestId?: string | null
@@ -165,8 +168,10 @@ export interface ClarifyQuestion {
   question: string
   options: string[]
 }
+// 받은 ClarifyQuestion의 quote·question과 고른 option을 그대로 보낸다. quote 100자, question 100자, answer 30자까지
 export interface ClarifyAnswer {
-  questionId: string
+  quote: string
+  question: string
   answer: string
 }
 

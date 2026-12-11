@@ -28,6 +28,7 @@ import com.dearhyunji.guest.triprequest.domain.TripPurpose;
 import com.dearhyunji.guest.triprequest.domain.TripRequest;
 import com.dearhyunji.guest.triprequest.domain.TripRequestRegion;
 import com.dearhyunji.guest.triprequest.domain.TripRequestStatus;
+import com.dearhyunji.guest.triprequest.dto.ClarificationResponse;
 import com.dearhyunji.guest.triprequest.dto.MyTripRequestResponse;
 import com.dearhyunji.guest.triprequest.dto.TripRegionResponse;
 import com.dearhyunji.guest.triprequest.dto.TripRequestCardResponse;
@@ -134,7 +135,10 @@ public class TripRequestQueryService {
                 request.getViewCount(),
                 transportLabels(request),
                 request.getNotes(),
-                List.of(),
+                request.getClarifications().stream().map(c -> c.getQuote() + " → " + c.getAnswer()).toList(),
+                request.getClarifications().stream()
+                        .map(c -> new ClarificationResponse(c.getQuote(), c.getQuestion(), c.getAnswer()))
+                        .toList(),
                 request.getAutoCloseAt().atZone(TimeConfig.BUSINESS_ZONE).toOffsetDateTime(),
                 editable);
     }

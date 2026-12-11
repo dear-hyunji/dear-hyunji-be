@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.dearhyunji.guest.triprequest.domain.TripRequest;
 import com.dearhyunji.guest.triprequest.domain.TripRequestRegion;
 import com.dearhyunji.guest.triprequest.repository.TripRequestRepository;
+import com.dearhyunji.guest.triprequest.service.port.TripClarificationView;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestReader;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestView;
 
@@ -44,6 +45,9 @@ public class TripRequestReaderService implements TripRequestReader {
                 request.getBudgetPerPersonWon(),
                 request.getPurposes(),
                 request.getExcludedTransports(),
-                request.getNotes());
+                request.getNotes(),
+                request.getClarifications().stream()
+                        .map(c -> new TripClarificationView(c.getQuote(), c.getQuestion(), c.getAnswer()))
+                        .toList());
     }
 }

@@ -92,18 +92,6 @@ class TripRequestCreateFlowTest {
     }
 
     @Test
-    void AI_되묻기_답은_받기만_하고_아직_저장하지_않는다() throws Exception {
-        MockHttpSession session = loginWithSetup("req-clarify");
-        String body = body(zone(zoneIds.get(0), base, base), 1, 0, "[\"관광\"]", 0, "[]", "");
-        String withClarifications = body.substring(0, body.length() - 1)
-                + ",\"clarifications\":[{\"questionId\":\"spicy\",\"answer\":\"신라면 정도는 괜찮아요\"}]}";
-
-        mockMvc.perform(withCsrf(post("/api/trip-requests").session(session))
-                        .contentType(MediaType.APPLICATION_JSON).content(withClarifications))
-                .andExpect(status().isCreated());
-    }
-
-    @Test
     void 권역_입력_규칙을_어기면_400() throws Exception {
         MockHttpSession session = loginWithSetup("req-zone");
         String ok = "[\"관광\"]";
