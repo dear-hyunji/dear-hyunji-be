@@ -212,7 +212,7 @@ public class TripRequestQueryService {
         return r.getExcludedTransports().stream().sorted().map(Transport::label).toList();
     }
 
-    // 카드 태그는 서버가 만든다: "렌터카 안 탐"처럼. AI 되묻기 확정 조건은 F-REQ-02에서 덧붙인다.
+    // 카드 태그는 서버가 만든다: "렌터카 안 탐"처럼.
     private static List<String> tags(TripRequest r) {
         return transportLabels(r).stream().map(label -> label + " 안 탐").toList();
     }
