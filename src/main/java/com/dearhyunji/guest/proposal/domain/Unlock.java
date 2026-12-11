@@ -165,6 +165,10 @@ public class Unlock {
         return ledgerEntryId;
     }
 
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
     public long getBalanceAfter() {
         return balanceAfter;
     }

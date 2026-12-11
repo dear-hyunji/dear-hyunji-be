@@ -43,7 +43,7 @@ class UnlockControllerTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"scope\":\"SLOT\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
-        mockMvc.perform(withCsrf(post("/api/proposals/1/unlocks").session(session))
+        mockMvc.perform(withCsrf(post("/api/proposals/" + Long.MAX_VALUE + "/unlocks").session(session))
                         .header("Idempotency-Key", "k2")
                         .contentType(MediaType.APPLICATION_JSON).content("{\"scope\":\"ALL\"}"))
                 .andExpect(status().isNotFound())
