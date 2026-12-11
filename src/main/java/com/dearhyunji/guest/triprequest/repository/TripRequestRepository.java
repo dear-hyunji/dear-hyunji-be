@@ -64,6 +64,9 @@ public interface TripRequestRepository extends JpaRepository<TripRequest, Long> 
     Optional<TripRequestRegion> findRegionRowForUpdate(@Param("tripRequestId") Long tripRequestId,
             @Param("rowId") Long rowId);
 
+    @Query("select r.guestProfileId from TripRequest r where r.id = :id")
+    Optional<Long> findGuestProfileIdById(@Param("id") Long id);
+
     @Query("select g.tripRequest.id from TripRequestRegion g where g.id = :tripRequestRegionId")
     Optional<Long> findIdByRegionRowId(@Param("tripRequestRegionId") Long tripRequestRegionId);
 
