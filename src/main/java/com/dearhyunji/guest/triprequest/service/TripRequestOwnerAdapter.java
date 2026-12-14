@@ -5,7 +5,6 @@ import java.util.Optional;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.dearhyunji.guest.triprequest.domain.TripRequest;
 import com.dearhyunji.guest.triprequest.repository.TripRequestRepository;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestOwnerReader;
 
@@ -22,6 +21,6 @@ public class TripRequestOwnerAdapter implements TripRequestOwnerReader {
     @Override
     @Transactional(readOnly = true)
     public Optional<Long> findOwnerGuestProfileId(long tripRequestId) {
-        return tripRequestRepository.findById(tripRequestId).map(TripRequest::getGuestProfileId);
+        return tripRequestRepository.findGuestProfileIdById(tripRequestId);
     }
 }
