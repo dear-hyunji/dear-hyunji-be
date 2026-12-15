@@ -49,9 +49,9 @@
 | GET | `/api/proposals/{proposalId}/review-target` | `reviewTarget` | `ReviewTarget` | 작성과 같은 조건을 미리 확인. `title`은 `권역 → 권역 · 시작일 ~ 종료일`, `deadline`은 종료일 + 14일 |
 | POST | `/api/proposals/{proposalId}/reviews` | `writeReview` | `204 No Content` | 도장을 1개 이상 써서 연 제안서만(0도장·되돌린 열람·안 연 제안서는 403 `NOT_UNLOCKED`). 여행 종료 다음 날부터 14일까지(전 409 `REVIEW_NOT_OPEN`, 후 409 `REVIEW_CLOSED`). 제안서당 1번. `text`는 비워도 되고 앞뒤 공백 제거 후 200자까지. 같은 여행자가 같은 현지에게 같은 달(Asia/Seoul)에 쓴 후기는 첫 번째만 현지력에 반영 |
 | GET | `/api/me/unlocked-proposals` | `unlockedProposals` | `UnlockedProposal[]` |  |
-| GET | `/api/me/trip-requests/{requestId}/my-plan` | `myPlan` | `MyPlan` |  |
-| PUT | `/api/me/trip-requests/{requestId}/my-plan` | `saveMyPlan` | `MyPlan` |  |
-| POST | `/api/me/trip-requests/{requestId}/my-plan/order` | `orderMyPlan` | `string[]` |  |
+| GET | `/api/me/trip-requests/{requestId}/my-plan` | `myPlan` | `MyPlan` | 내 의뢰서만(남의 것 403). 후보는 이 의뢰서에서 연 적 있는 제안서들의 칸 전부. 공개 칸과 연 칸은 `name`·`selectable=true`, 안 연 가린 칸은 `hint`만. `day`는 의뢰서 시작일 기준 방문 날짜. `selected`는 모든 날을 키로 보냄(빈 날은 `[]`) |
+| PUT | `/api/me/trip-requests/{requestId}/my-plan` | `saveMyPlan` | `MyPlan` | 통째로 바꿈(보내지 않은 날은 비움). 하루 20칸, 같은 칸은 한 번. 안 연 칸 403 `NOT_UNLOCKED`, 형식 오류 400 `INVALID_MY_PLAN` |
+| POST | `/api/me/trip-requests/{requestId}/my-plan/order` | `orderMyPlan` | `string[]` | 저장하지 않고 정렬만. 안 연 칸이 있으면 LLM 호출 전에 403. LLM에는 연 칸의 이름·분류·시각·좌표만 보냄. LLM 실패·키 없음·빠뜨린 응답·계정당 1시간 10회 초과면 가까운 곳부터(숙소는 마지막) 정렬해 200 |
 
 ## 유빈이에게 (현지)
 

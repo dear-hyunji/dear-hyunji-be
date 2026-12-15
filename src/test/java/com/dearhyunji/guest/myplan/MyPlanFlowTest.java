@@ -1,0 +1,262 @@
+package com.dearhyunji.guest.myplan;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import com.dearhyunji.auth.domain.AuthProvider;
+import com.dearhyunji.auth.service.AccountLinkService;
+import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.common.exception.ErrorCode;
+import com.dearhyunji.common.idempotency.IdempotencyKey;
+import com.dearhyunji.common.llm.LlmClient;
+import com.dearhyunji.common.security.SecurityErrorCode;
+import com.dearhyunji.common.time.TimeConfig;
+import com.dearhyunji.guest.myplan.domain.MyPlanErrorCode;
+import com.dearhyunji.guest.myplan.dto.MyPlanCandidateResponse;
+import com.dearhyunji.guest.myplan.dto.MyPlanOrderRequest;
+import com.dearhyunji.guest.myplan.dto.MyPlanResponse;
+import com.dearhyunji.guest.myplan.dto.MyPlanSaveRequest;
+import com.dearhyunji.guest.myplan.service.MyPlanOrderService;
+import com.dearhyunji.guest.myplan.service.MyPlanService;
+import com.dearhyunji.guest.proposal.service.UnlockService;
+import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
+import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
+import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
+import com.dearhyunji.guest.wallet.domain.LedgerKind;
+import com.dearhyunji.guest.wallet.service.WalletLedgerService;
+import com.dearhyunji.support.GuestFixture;
+
+@ActiveProfiles("test")
+@SpringBootTest
+class MyPlanFlowTest {
+
+    @Autowired
+    MyPlanService myPlanService;
+
+    @Autowired
+    MyPlanOrderService orderService;
+
+    @Autowired
+    UnlockService unlockService;
+
+    @Autowired
+    WalletLedgerService walletLedgerService;
+
+    @Autowired
+    TripRequestCommandService tripRequestCommandService;
+
+    @Autowired
+    AccountLinkService accountLinkService;
+
+    @Autowired
+    GuestFixture guestFixture;
+
+    @Autowired
+    JdbcTemplate jdbcTemplate;
+
+    @MockitoBean
+    LlmClient llmClient;
+
+    final LocalDate start = LocalDate.now(TimeConfig.BUSINESS_ZONE).plusDays(20);
+
+    @Test
+    void 연_칸과_공개_칸만_고를_수_있고_안_연_칸은_힌트만_보인다() {
+        Fixture f = fixture("myplan-get");
+
+        MyPlanResponse plan = myPlanService.myPlan(f.guest.accountId, f.trip);
+
+        assertThat(plan.days()).extracting(day -> day.date()).containsExactly(start, start.plusDays(1));
+        assertThat(plan.candidates()).extracting(MyPlanCandidateResponse::slotId)
+                .containsExactly(id(f.secretCafe), id(f.lunch), id(f.secretStay), id(f.secretSpot));
+        MyPlanCandidateResponse cafe = candidate(plan, f.secretCafe);
+        assertThat(cafe.selectable()).isTrue();
+        assertThat(cafe.name()).isEqualTo("비밀카페");
+        assertThat(cafe.hint()).isNull();
+        assertThat(cafe.plannerLabel()).isEqualTo(zoneName() + " 현지");
+        MyPlanCandidateResponse spot = candidate(plan, f.secretSpot);
+        assertThat(spot.selectable()).isFalse();
+        assertThat(spot.name()).isNull();
+        assertThat(spot.hint()).isEqualTo("숨은 명소");
+        assertThat(spot.day()).isEqualTo(2);
+        assertThat(plan.selected()).containsOnlyKeys(1, 2).allSatisfy((day, ids) -> assertThat(ids).isEmpty());
+    }
+
+    @Test
+    void 저장하면_통째로_바뀌고_안_연_칸이나_다른_제안서_칸은_403() {
+        Fixture f = fixture("myplan-save");
+
+        MyPlanResponse saved = myPlanService.save(f.guest.accountId, f.trip,
+                new MyPlanSaveRequest(Map.of(1, List.of(id(f.secretCafe), id(f.lunch)))));
+        assertThat(saved.selected().get(1)).containsExactly(id(f.secretCafe), id(f.lunch));
+
+        myPlanService.save(f.guest.accountId, f.trip, new MyPlanSaveRequest(Map.of(2, List.of(id(f.lunch)))));
+        MyPlanResponse reloaded = myPlanService.myPlan(f.guest.accountId, f.trip);
+        assertThat(reloaded.selected().get(1)).isEmpty();
+        assertThat(reloaded.selected().get(2)).containsExactly(id(f.lunch));
+
+        assertError(() -> myPlanService.save(f.guest.accountId, f.trip,
+                new MyPlanSaveRequest(Map.of(1, List.of(id(f.secretSpot))))), MyPlanErrorCode.NOT_UNLOCKED);
+        assertError(() -> myPlanService.save(f.guest.accountId, f.trip,
+                new MyPlanSaveRequest(Map.of(1, List.of(id(f.otherProposalSlot))))), MyPlanErrorCode.NOT_UNLOCKED);
+        assertError(() -> myPlanService.save(f.guest.accountId, f.trip,
+                new MyPlanSaveRequest(Map.of(3, List.of(id(f.lunch))))), MyPlanErrorCode.INVALID_MY_PLAN);
+        assertError(() -> myPlanService.save(f.guest.accountId, f.trip,
+                new MyPlanSaveRequest(Map.of(1, List.of(id(f.lunch)), 2, List.of(id(f.lunch))))),
+                MyPlanErrorCode.INVALID_MY_PLAN);
+        assertThat(myPlanService.myPlan(f.guest.accountId, f.trip).selected().get(2)).containsExactly(id(f.lunch));
+    }
+
+    @Test
+    void 남의_의뢰서는_403() {
+        Fixture f = fixture("myplan-owner");
+        Guest other = guest("myplan-owner-other");
+
+        assertError(() -> myPlanService.myPlan(other.accountId, f.trip), SecurityErrorCode.FORBIDDEN);
+    }
+
+    @Test
+    void 순서_맞추기는_연_칸만_LLM에_보내고_LLM이_준_순서를_쓴다() {
+        Fixture f = fixture("myplan-order");
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
+                "{\"order\":[\"" + f.lunch + "\",\"" + f.secretCafe + "\"]}"));
+
+        List<String> order = orderService.order(f.guest.accountId, f.trip,
+                new MyPlanOrderRequest(1, List.of(id(f.secretCafe), id(f.lunch))));
+
+        assertThat(order).containsExactly(id(f.lunch), id(f.secretCafe));
+        ArgumentCaptor<String> userData = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).completeJson(anyString(), userData.capture());
+        assertThat(userData.getValue()).contains("비밀카페", "점심식당")
+                .doesNotContain("비밀명소", "숨은 명소", "비밀숙소", "오션뷰 숙소",
+                        "\"id\":\"" + f.secretSpot + "\"", "\"id\":\"" + f.secretStay + "\"");
+    }
+
+    @Test
+    void 안_연_칸이_섞이면_LLM을_부르기_전에_403() {
+        Fixture f = fixture("myplan-order-locked");
+
+        assertError(() -> orderService.order(f.guest.accountId, f.trip,
+                new MyPlanOrderRequest(1, List.of(id(f.lunch), id(f.secretStay)))), MyPlanErrorCode.NOT_UNLOCKED);
+
+        verify(llmClient, never()).completeJson(anyString(), anyString());
+    }
+
+    @Test
+    void LLM이_빠뜨리거나_실패하면_가까운_곳부터_정렬하고_숙소는_마지막() {
+        Fixture f = fixture("myplan-order-fallback");
+        unlockService.unlockAll(f.guest.accountId, IdempotencyKey.from("myplan-fallback-all"), f.proposal);
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
+                "{\"order\":[\"" + f.lunch + "\"]}"));
+
+        List<String> order = orderService.order(f.guest.accountId, f.trip,
+                new MyPlanOrderRequest(1, List.of(id(f.secretStay), id(f.lunch), id(f.secretCafe))));
+
+        assertThat(order).containsExactly(id(f.secretCafe), id(f.lunch), id(f.secretStay));
+    }
+
+    record Guest(long accountId, long profileId) {
+    }
+
+    record Fixture(Guest guest, long trip, long proposal, long lunch, long secretCafe, long secretStay,
+            long secretSpot, long otherProposalSlot) {
+    }
+
+    Fixture fixture(String key) {
+        Guest guest = guest(key);
+        long trip = tripRequestCommandService.create(guest.accountId, new TripRequestInput(
+                List.of(new TripRegionInput(String.valueOf(guestFixture.travelZoneId()), start, start.plusDays(1))),
+                1, 0, List.of("먹거리"), 0, List.of(), "", List.of(), null));
+        long proposal = proposal(trip, planner(key + "-planner"));
+        long lunch = slot(proposal, 1, 1, "12:00", "RESTAURANT", "점심식당", false, "", "37.50000000");
+        long secretCafe = slot(proposal, 1, 2, "10:00", "CAFE", "비밀카페", true, "바다뷰 카페", "37.49000000");
+        long secretStay = slot(proposal, 1, 3, "20:00", "ACCOMMODATION", "비밀숙소", true, "오션뷰 숙소", "37.49500000");
+        long secretSpot = slot(proposal, 2, 1, "15:00", "ATTRACTION", "비밀명소", true, "숨은 명소", "37.60000000");
+        long other = proposal(trip, planner(key + "-planner-2"));
+        long otherSlot = slot(other, 2, 1, "11:00", "CAFE", "다른카페", false, "", "37.55000000");
+        unlockService.unlockSlot(guest.accountId, IdempotencyKey.from(key + "-slot"), proposal, secretCafe);
+        return new Fixture(guest, trip, proposal, lunch, secretCafe, secretStay, secretSpot, otherSlot);
+    }
+
+    Guest guest(String providerId) {
+        long accountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, providerId);
+        long profileId = guestFixture.guestProfile(providerId);
+        walletLedgerService.credit(profileId, LedgerKind.CHARGE, 100, null);
+        return new Guest(accountId, profileId);
+    }
+
+    long proposal(long trip, long planner) {
+        long rowId = jdbcTemplate.queryForObject(
+                "select min(id) from trip_request_regions where trip_request_id = ?", Long.class, trip);
+        LocalDateTime now = LocalDateTime.now(TimeConfig.BUSINESS_ZONE);
+        jdbcTemplate.update("insert into proposals (planner_id, trip_request_id, trip_request_region_id, region_id, "
+                        + "status, full_price, draft_content, first_submitted_at, submitted_at, created_at, updated_at) "
+                        + "values (?, ?, ?, ?, 'SUBMITTED', 6, '{}', ?, ?, ?, ?)",
+                planner, trip, rowId, guestFixture.travelZoneId(), now, now, now, now);
+        return jdbcTemplate.queryForObject(
+                "select id from proposals where trip_request_region_id = ? and planner_id = ?", Long.class,
+                rowId, planner);
+    }
+
+    long slot(long proposal, int day, int order, String time, String category, String name, boolean blind,
+            String hint, String latitude) {
+        jdbcTemplate.update("insert into proposal_slots (proposal_id, day_no, visit_date, sort_order, source, "
+                        + "kakao_place_id, name, category, address_name, longitude, latitude, place_url, "
+                        + "closed_days_source, visit_time, note, blind, owner_recommended, price, hint, response, "
+                        + "created_at) values (?, ?, ?, ?, 'KAKAO_DIRECT', ?, ?, ?, '주소', 127.0, ?, "
+                        + "'https://place.map.kakao.com/1', 'UNCONFIRMED', ?, '', ?, false, ?, ?, '', ?)",
+                proposal, day, start.plusDays(day - 1L), order, "kakao-" + proposal + "-" + day + "-" + order, name,
+                category, new java.math.BigDecimal(latitude), time, blind, blind ? 2 : 0, hint,
+                LocalDateTime.now(TimeConfig.BUSINESS_ZONE));
+        return jdbcTemplate.queryForObject(
+                "select id from proposal_slots where proposal_id = ? and day_no = ? and sort_order = ?", Long.class,
+                proposal, day, order);
+    }
+
+    long planner(String providerId) {
+        long accountId = accountLinkService.findOrCreateAccount(AuthProvider.NAVER, providerId);
+        LocalDateTime now = LocalDateTime.now(TimeConfig.BUSINESS_ZONE);
+        jdbcTemplate.update("insert into planner_profiles "
+                        + "(account_id, region_id, onboarded_at, region_changed_at, created_at, updated_at) "
+                        + "values (?, ?, ?, ?, ?, ?)",
+                accountId, guestFixture.travelZoneId(), now, now, now, now);
+        return jdbcTemplate.queryForObject("select id from planner_profiles where account_id = ?", Long.class,
+                accountId);
+    }
+
+    String zoneName() {
+        return jdbcTemplate.queryForObject("select name from regions where id = ?", String.class,
+                guestFixture.travelZoneId());
+    }
+
+    static MyPlanCandidateResponse candidate(MyPlanResponse plan, long slotId) {
+        return plan.candidates().stream().filter(c -> c.slotId().equals(id(slotId))).findFirst().orElseThrow();
+    }
+
+    static String id(long id) {
+        return String.valueOf(id);
+    }
+
+    static void assertError(Runnable call, ErrorCode expected) {
+        assertThatThrownBy(call::run)
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).errorCode()).isEqualTo(expected));
+    }
+}
