@@ -55,6 +55,19 @@ chmod +x gradlew
 ./gradlew bootRun
 ```
 
+### 합성 데이터
+
+시연·측정용 데이터를 실제 서비스(충전·의뢰서·열람·후기)로 만듭니다. `seed` 프로필을 더해 띄우면 시작할 때 한 번 만들고, 이미 있으면 건너뜁니다.
+
+```powershell
+.\gradlew.bat bootRun --args="--spring.profiles.active=local,seed"
+```
+
+- 기본: 현지 12명, 여행자 30명, 여행자당 의뢰서 2개, 여행권역 4곳. `app.seed.planners`, `app.seed.guests`, `app.seed.requests-per-guest`, `app.seed.zones`, `app.seed.random-seed`로 바꿉니다.
+- 로그인: `POST /api/auth/google/mock-login?user=seed-guest-01`(여행자), `POST /api/auth/naver/mock-login?user=seed-planner-01`(현지)
+- 제안서는 장소함 없이 제출본(`proposals`, `proposal_slots`)만 직접 넣습니다. 장소 이름·좌표는 합성 값입니다.
+- 의뢰서 3개 중 1개꼴로 열람 뒤 여행 날짜를 과거로 옮겨 후기까지 남깁니다.
+
 ## API 문서
 
 로컬 애플리케이션 실행 후 다음 주소에서 API 계약을 확인하고 직접 호출할 수 있습니다.
