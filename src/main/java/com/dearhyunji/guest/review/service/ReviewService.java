@@ -21,14 +21,13 @@ import com.dearhyunji.guest.proposal.domain.Unlock;
 import com.dearhyunji.guest.proposal.repository.UnlockRepository;
 import com.dearhyunji.guest.review.domain.Review;
 import com.dearhyunji.guest.review.domain.ReviewErrorCode;
+import com.dearhyunji.guest.review.domain.ReviewWindow;
 import com.dearhyunji.guest.review.dto.ReviewRequest;
 import com.dearhyunji.guest.review.dto.ReviewTargetResponse;
 import com.dearhyunji.guest.review.repository.ReviewRepository;
 import com.dearhyunji.guest.triprequest.domain.TripRequest;
 import com.dearhyunji.guest.triprequest.domain.TripRequestRegion;
-import com.dearhyunji.guest.triprequest.domain.TripRequestStatus;
 import com.dearhyunji.guest.triprequest.repository.TripRequestRepository;
-import com.dearhyunji.guest.triprequest.service.TripRequestStatusBatch;
 import com.dearhyunji.region.service.port.RegionReader;
 
 @Service
@@ -107,18 +106,17 @@ public class ReviewService {
     private TripRequest writableRequest(Unlock unlock) {
         TripRequest request = tripRequestRepository.findById(unlock.getTripRequestId())
                 .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
-        LocalDate today = LocalDate.now(clock);
-        if (!request.getEndDate().isBefore(today)) {
-            throw new ApiException(ReviewErrorCode.REVIEW_NOT_OPEN);
-        }
-        if (request.getStatus() == TripRequestStatus.ENDED || today.isAfter(deadline(request))) {
-            throw new ApiException(ReviewErrorCode.REVIEW_CLOSED);
+        switch (ReviewWindow.of(request.getEndDate(), request.getStatus(), LocalDate.now(clock))) {
+            case NOT_OPEN -> throw new ApiException(ReviewErrorCode.REVIEW_NOT_OPEN);
+            case CLOSED -> throw new ApiException(ReviewErrorCode.REVIEW_CLOSED);
+            case OPEN -> {
+            }
         }
         return request;
     }
 
     private static LocalDate deadline(TripRequest request) {
-        return request.getEndDate().plusDays(TripRequestStatusBatch.REVIEW_DAYS);
+        return ReviewWindow.deadline(request.getEndDate());
     }
 
     private String title(TripRequest request) {
