@@ -63,7 +63,7 @@
 | POST | `/api/planner/me/onboarding` | `onboard` | `PlannerMe` |  |
 | PATCH | `/api/planner/me/region` | `changeRegion` | `PlannerMe` |  |
 | GET | `/api/regions` | `regions` | `RegionGroup[]` | 인증 불필요 |
-| GET | `/api/planner/me/feed?sort={sort}&hideProposed={hideProposed}&cursor={cursor?}&limit={1..100}` | `feed` | `FeedSummary` |  |
+| GET | `/api/planner/me/feed?sort={deadline,latest}&hideProposed={hideProposed}&cursor={cursor?}&limit={1..100}` | `feed` | `FeedSummary` | 내 활동 권역 줄이 있는 모집 중(`OPEN`) 의뢰서. 내가 여행자로 쓴 의뢰서는 빠짐. sort 기본 `deadline`(자동 마감 빠른 순), `latest`(최신 등록 순). `hideProposed=true`면 이미 제출한 의뢰서를 뺌(임시저장은 안 뺌). `startDate`·`endDate`는 내 권역 줄 기간, `deadline`은 자동 마감 시각(+09:00 ISO-8601), `urgent`는 마감까지 48시간 이하. `proposalCount`는 제출된 제안서 수(임시저장 제외), `myProposalId`는 내가 제출한 제안서. `openCount`·`zeroProposalCount`·`libraryCount`는 페이지가 아닌 권역 전체 집계(숨기기와 무관). cursor는 정렬·숨기기·권역에 묶임(다르면 400 `INVALID_CURSOR`) |
 | GET | `/api/planner/places/search?q={q}&page={1..45}&size={1..15}` | `searchMap` | `PlaceSearchResult` | Planner 전용 카카오 장소 검색. `placeToken` 유효기간 10분 |
 | GET | `/api/planner/me/library-places?category={category?}&status={status?}` | `library` | `LibraryPlaceList` | 활성 장소만 조회, 최대 300곳 |
 | POST | `/api/planner/me/library-places` | `addPlace` | `201 LibraryPlace` | 유효한 `placeToken` 필수. 운영 정보 미확인 등록 허용. 식당·카페·숙소는 적재된 인허가데이터로 영업 상태를 확인해 영업 중과 일치하면 `PUBLIC_DATA_VERIFIED`, 미매칭·판단 불가·조회 실패는 `KAKAO_ONLY`. 같은 이름·주소의 사업장이 모두 폐업이면 422 `PLACE_CLOSED`(보관 해제 복원도 같음) (ADR-0006) |
