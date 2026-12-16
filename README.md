@@ -6,21 +6,26 @@ Dear Hyunji의 Guest·Planner 프론트가 함께 사용하는 단일 Spring Boo
 
 ## 구현 현황
 
-개발 순서는 의뢰서 → 제안 → 열람입니다.
+여행자가 의뢰서를 올리고, 현지가 장소함에서 골라 제안하고, 여행자가 도장으로 열고, 후기를 남기는 흐름까지 API가 있습니다. 기준은 `develop`이고, 리뷰 중인 PR은 따로 적었습니다.
 
-| 상태 | 기능 | 비고 |
-|---|---|---|
-| 완료 | Google·Naver OAuth 로그인, 로그아웃 | `GET /oauth2/authorization/{provider}`, `POST /api/auth/logout` |
-| 완료 | Mock 로그인 (`local`·`test` 전용) | `POST /api/auth/{provider}/mock-login` → 204 |
-| 완료 | 로그인 상태·CSRF 토큰 | `GET /api/me`, `GET /api/csrf` |
-| 완료 | 지역 조회 | `GET /api/regions` |
-| 완료 | Swagger·OpenAPI 문서 | `local`·`test` 전용 |
-| 완료 | Security 401·403·CSRF 오류 JSON 응답 | [errors.md](docs/errors.md) |
-| 완료 | 여행자 최초 정보 설정·약관 동의 이력 | `POST /api/me/setup` |
-| 완료 | 지갑 원장 (적립·차감·취소, 동시 차감 잠금) | 서비스 계층만, API는 결제·열람에서 연결 |
-| 완료 | 여행 의뢰서 작성·홈 피드·상세·내 의뢰서 | F-REQ-01, F-REQ-04 |
-| 완료 | 도장 충전 상품·충전 결제 (멱등성, 가짜 PG) | `GET /api/charge-packages`, `POST /api/payments` |
-| 예정 | 제안 작성·조회, 칸 열람(도장 차감) | 의뢰서 이후 |
+| 상태 | 영역 | 기능 | API·비고 |
+|---|---|---|---|
+| 완료 | 공통 | Google·Naver OAuth, Mock 로그인(`local`·`test`), 로그아웃, CSRF, Security 오류 JSON | `POST /api/auth/{provider}/mock-login`, `GET /api/csrf`, [errors.md](docs/errors.md) |
+| 완료 | 공통 | 지역 조회, Swagger(`local`·`test`) | `GET /api/regions` |
+| 완료 | 여행자 | 최초 설정·약관 동의, 닉네임·지역 변경 | `POST /api/me/setup`, `PATCH /api/me/nickname`, `PATCH /api/me/region` |
+| 완료 | 여행자 | 의뢰서 작성·수정·삭제·복사·마감, 홈 피드·상세·내 의뢰서, 자동 마감 배치 | F-REQ-01·04·05·06 |
+| 완료 | 여행자 | AI 되묻기(요청사항 확인 질문) | `POST /api/trip-requests/clarify` |
+| 완료 | 여행자 | 도장 충전(멱등 키, 가짜 PG, 승인 불명 조회·복구 배치) | `POST /api/payments`, [아래 가짜 PG 범위](#가짜-pg로-검증한-범위) |
+| 완료 | 여행자 | 지갑 잔액·원장 | `GET /api/me/wallet`, `GET /api/me/ledger` |
+| 완료 | 여행자 | 받은 제안서 목록·상세(서버 마스킹), 전체 열기·칸 하나 열기 | `GET /api/trip-requests/{id}/proposals`, `GET /api/proposals/{id}`, `POST /api/proposals/{id}/unlocks` |
+| 완료 | 여행자 | 후기·현지력 | `POST /api/proposals/{id}/reviews` |
+| 완료 | 현지 | 온보딩·체험·구독, 장소함(카카오 검색·공공데이터 영업 확인), 제안서 작업본·검증·AI 추천·이동 추정·제출 | `/api/planner/me/**` |
+| 완료 | 현지 | 정산 배치·월별 정산 조회 | `GET /api/planner/me/settlements` |
+| 리뷰 중 | 여행자 | 열어 본 제안서 목록 | #47, `GET /api/me/unlocked-proposals` |
+| 리뷰 중 | 여행자 | 내 일정(열어 본 칸만 AI 순서 정리) | #52, `/api/me/trip-requests/{id}/my-plan` |
+| 리뷰 중 | 개발 | 합성 데이터 생성기, 잠금 방식 비교 측정 | #53, `seed` 프로필 |
+| 미구현 | 현지 | 현지 홈 의뢰서 피드 | `GET /api/planner/me/feed` (지금은 404). 시연 전 필수 |
+| 보류 | 여행자 | 칸 내용 단건 조회 | `GET /api/proposals/{id}/slots/{slotId}/content`. 상세가 열린 칸 장소를 함께 줘서 화면에서 쓰지 않음 |
 
 ## 기술 기준선
 
@@ -54,6 +59,65 @@ docker compose up -d
 chmod +x gradlew
 ./gradlew bootRun
 ```
+
+## 시연
+
+### 기능 동결 기준
+
+새 DB에서 여행자와 현지 두 계정이 화면으로 거래 한 건을 끝내고, 그 거래의 차감액·수수료·정산액이 일치하는 것을 처음 보는 사람이 재현할 수 있으면 기능을 동결합니다.
+
+### 거래 한 건 순서
+
+1. 백엔드(`local`)와 두 프론트(여행자 5173, 현지 5174)를 띄웁니다.
+2. 여행자 A로 로그인해 최초 설정 후 의뢰서를 올립니다.
+3. 현지 B로 로그인해 A의 여행권역으로 온보딩하고, 장소함에 장소를 담습니다.
+4. B가 현지 홈 피드에서 A의 의뢰서를 찾아 제안서를 쓰고 검증 후 제출합니다. (피드 API 연결 전에는 이 단계에서 멈춥니다.)
+5. A가 받은 제안서에서 잠긴 칸을 확인하고, 도장을 충전한 뒤 칸 하나 또는 전체를 엽니다.
+6. A의 지갑 원장, 다음 날 00:30 정산 배치 뒤 B의 정산 내역에 같은 거래가 찍히는지 봅니다.
+7. 여행이 끝난 의뢰서에 A가 후기를 남기고 B의 현지력이 바뀌는지 봅니다.
+
+### 거래 한 건의 돈
+
+1도장은 100원이고, 보너스 도장으로 연 금액도 현지 매출에 넣습니다(보너스는 플랫폼 부담). 수수료율은 열람 시점 요금제 값입니다: BASIC 50%, 체험·PREMIUM 0%.
+
+| 예: BASIC 현지의 제안서를 10도장으로 전체 열기 | 값 | 확인할 곳 |
+|---|---|---|
+| 여행자 잔액 | −10도장 | `wallet_ledger_entries` `UNLOCK_ALL` |
+| 열람 매출 | 1,000원 | `settlement_entries` |
+| 수수료 | 500원 | 〃 |
+| 현지 정산액 | 500원 | `GET /api/planner/me/settlements` |
+
+같은 열람을 동시에 100번 보내도 차감은 한 번이고(`UnlockServiceTest`), 정산 배치를 다시 돌려도 합계는 그대로입니다(`SettlementBatchFailureTest`).
+
+### 가짜 PG로 검증한 범위
+
+12/2 결정으로 프로토타입은 외부 PG 대신 `FakePaymentGateway`를 씁니다. 실제 결제창은 없고 돈이 나가지 않습니다.
+
+- 검증한 것: 서버가 상품 id로 금액을 정함, 승인 금액 ≠ 상품 금액이면 실패, 같은 `Idempotency-Key` 10번 → 결제 1건·적립 1건, 승인 응답 유실(`UNKNOWN`) 뒤 같은 키 재요청은 재승인 없이 조회로 확정, 승인 직후 서버가 멈춰 `REQUESTED`로 남은 결제는 1분 뒤 같은 키 재요청이나 복구 배치가 조회로 확정.
+- 검증하지 않은 것: 외부 PG 테스트 결제창, 결제창 → 서버 승인 2단계, 환불, 웹훅. 붙일 때의 순서는 [pg-test-mode-check.md](docs/pg-test-mode-check.md)에 있습니다.
+- 현지 정산금 실제 지급과 프리미엄 구독 결제는 기획부터 화면 목업입니다.
+
+## 남은 일과 앞으로 할 일
+
+### 12/27 시연 전
+
+| 순서 | 일 | 담당 | 완료 기준 |
+|---|---|---|---|
+| 1 | 현지 홈 의뢰서 피드 API | 홍정현 (TripRequest 조회 Port는 조석래) | A의 의뢰서가 같은 권역 현지 홈에 보이고, 제안서 쓰기로 그 의뢰서 작성 화면에 들어감 |
+| 2 | #47·#52·#53 병합 | 조석래·홍정현 | develop에서 열어 본 제안서가 마이에 보이고, 내 일정 AI 정리에 안 연 칸이 들어가지 않음 |
+| 3 | 내 일정용 제출 칸 조회 Port(`MyPlanSlotReader`) 구현 | 홍정현 | #52 병합 후 앱이 기동되고 테스트용 `JdbcMyPlanSlotReader` 삭제 |
+| 4 | 두 계정으로 화면에서 거래 한 건 완주 | 조석래 | 위 시연 순서 1~7을 새 DB에서 끝냄 |
+| 5 | 돈 흐름 표를 실제 거래 데이터로 채우기 | 조석래 | 같은 거래의 원장·정산 내역 캡처와 숫자 일치 |
+| 6 | 검증 한계 예시 두 개 준비 | 홍정현 | 정기 휴무와 겹쳐 제출이 막히는 예, 공공데이터 미매칭으로 확인 필요가 뜨는 예 |
+| 7 | develop → main, README 시연 계정·영상 | 조석래·홍정현 | 기본 브랜치에서 이 README대로 재현 가능 |
+
+### 범위 밖으로 둔 것
+
+- 예산 초과 차단: 칸에 예상 비용 입력이 없어 지금 검증기는 예산·이동수단을 판단하지 않습니다. 기준을 정하면 제출 검증에 추가합니다.
+- 식약처 레시피 재료 대조: 미구현입니다.
+- SHOULD(ADR-0002): 구독 갱신 실패 처리, 장소 재검증, LLM 장애 대체, 제안 목록 N+1 개선은 시연 흐름이 끝난 뒤 착수합니다.
+- LATER(ADR-0002): 후기 보상, 이상거래 탐지 고도화, DB Primary–Replica, 장소 1,000개 부하 검증은 MVP 밖입니다.
+- 외부 PG 연동: 위 [가짜 PG 범위](#가짜-pg로-검증한-범위)를 보세요.
 
 ## API 문서
 
