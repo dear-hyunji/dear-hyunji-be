@@ -17,6 +17,9 @@ public interface ProposalSlotRepository extends JpaRepository<ProposalSlot, Long
 
     List<ProposalSlot> findByProposalIdOrderByDayNoAscSortOrderAsc(Long proposalId);
 
+    /** 내 일정 후보 칸. 제안서별로 묶어 쓰므로 제안서 안에서 Day·순서만 지키면 된다. */
+    List<ProposalSlot> findByProposalIdInOrderByDayNoAscSortOrderAsc(Collection<Long> proposalIds);
+
     /**
      * 열람(Unlock)이 제안서 행을 잠근 뒤 읽는 가린 칸. 공유 잠금(MySQL FOR SHARE)으로 읽어야 한다.
      * REPEATABLE READ에서 일반 조회는 트랜잭션의 첫 읽기 시점 스냅샷을 보므로, 그 사이 다시 제출로 바뀐 칸 대신
