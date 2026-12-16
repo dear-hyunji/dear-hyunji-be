@@ -4,11 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -28,6 +32,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
+import com.dearhyunji.common.time.TimeConfig;
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.ErrorCode;
 import com.dearhyunji.common.idempotency.IdempotencyErrorCode;
@@ -36,6 +41,7 @@ import com.dearhyunji.guest.payment.domain.PaymentErrorCode;
 import com.dearhyunji.guest.payment.dto.PaymentResponse;
 import com.dearhyunji.guest.payment.gateway.PaymentApproval;
 import com.dearhyunji.guest.payment.gateway.PaymentGateway;
+import com.dearhyunji.guest.payment.service.PaymentRecoveryBatch;
 import com.dearhyunji.guest.payment.service.PaymentService;
 import com.dearhyunji.guest.wallet.service.WalletBalance;
 import com.dearhyunji.guest.wallet.service.WalletLedgerService;
@@ -49,6 +55,9 @@ class PaymentServiceTest {
     PaymentService paymentService;
 
     @Autowired
+    PaymentRecoveryBatch paymentRecoveryBatch;
+
+    @Autowired
     WalletLedgerService walletLedgerService;
 
     @Autowired
@@ -59,6 +68,8 @@ class PaymentServiceTest {
 
     @MockitoSpyBean
     PaymentGateway paymentGateway;
+
+    private static final LocalDateTime LONG_AGO = LocalDateTime.of(2000, 1, 1, 0, 0);
 
     private String packageId;
 
@@ -246,6 +257,114 @@ class PaymentServiceTest {
                 .isEqualTo(1);
         assertThat(ledgerCount(guest)).isEqualTo(2);
         assertThat(walletLedgerService.balance(guest.profileId())).isEqualTo(new WalletBalance(100, 10));
+    }
+
+    @Test
+    void staleRequestedPaymentIsConfirmedByPgInquiryOnSameKeyRetry() {
+        Guest guest = guest("pay-svc-stale-approved");
+        IdempotencyKey key = crashAfterPg(guest, true);
+        leaveRequested(guest, key, LONG_AGO);
+
+        PaymentResponse retried = paymentService.pay(guest.accountId(), key, packageId);
+
+        verify(paymentGateway, times(1)).approve(anyString(), anyLong());
+        assertThat(statusOf(guest, key)).isEqualTo("CONFIRMED");
+        assertThat(retried.wallet().paid()).isEqualTo(100);
+        assertThat(ledgerCount(guest)).isEqualTo(2);
+    }
+
+    @Test
+    void recentRequestedPaymentStaysInProgressWithoutPgInquiry() {
+        Guest guest = guest("pay-svc-recent-requested");
+        IdempotencyKey key = crashAfterPg(guest, true);
+        leaveRequested(guest, key, null);
+
+        expectError(() -> paymentService.pay(guest.accountId(), key, packageId),
+                IdempotencyErrorCode.IDEMPOTENCY_IN_PROGRESS);
+
+        verify(paymentGateway, never()).inquire(anyString());
+        assertThat(statusOf(guest, key)).isEqualTo("REQUESTED");
+        assertThat(ledgerCount(guest)).isZero();
+    }
+
+    @Test
+    void recoveryBatchSettlesStalePaymentsByPgInquiryOnce() {
+        Guest approved = guest("pay-batch-approved");
+        IdempotencyKey approvedKey = crashAfterPg(approved, true);
+        leaveRequested(approved, approvedKey, LONG_AGO);
+        Guest rejected = guest("pay-batch-rejected");
+        IdempotencyKey rejectedKey = crashAfterPg(rejected, false);
+        leaveRequested(rejected, rejectedKey, LONG_AGO);
+
+        paymentRecoveryBatch.run(LONG_AGO.plusMinutes(10));
+        paymentRecoveryBatch.run(LONG_AGO.plusMinutes(10));
+
+        assertThat(statusOf(approved, approvedKey)).isEqualTo("CONFIRMED");
+        assertThat(ledgerCount(approved)).isEqualTo(2);
+        assertThat(walletLedgerService.balance(approved.profileId())).isEqualTo(new WalletBalance(100, 10));
+        assertThat(statusOf(rejected, rejectedKey)).isEqualTo("FAILED");
+        assertThat(ledgerCount(rejected)).isZero();
+        verify(paymentGateway, times(2)).approve(anyString(), anyLong());
+    }
+
+    @Test
+    void recoveryBatchKeepsPaymentOpenUntilPgAnswers() {
+        Guest guest = guest("pay-batch-pg-down");
+        IdempotencyKey key = crashAfterPg(guest, true);
+        leaveRequested(guest, key, LONG_AGO);
+        doThrow(new IllegalStateException("timeout")).when(paymentGateway).inquire(anyString());
+
+        paymentRecoveryBatch.run(LONG_AGO.plusMinutes(10));
+
+        assertThat(statusOf(guest, key)).isEqualTo("UNKNOWN");
+        assertThat(ledgerCount(guest)).isZero();
+
+        doReturn(PaymentApproval.approved("pg-after-outage", 10000)).when(paymentGateway).inquire(anyString());
+        jdbcTemplate.update("update payments set updated_at = ? where guest_profile_id = ? and idempotency_key = ?",
+                asStored(LONG_AGO), guest.profileId(), key.value());
+        paymentRecoveryBatch.run(LONG_AGO.plusMinutes(10));
+
+        assertThat(statusOf(guest, key)).isEqualTo("CONFIRMED");
+        assertThat(ledgerCount(guest)).isEqualTo(2);
+    }
+
+    @Test
+    void recoveryBatchSkipsPaymentsStillWithinPgWait() {
+        Guest guest = guest("pay-batch-recent");
+        IdempotencyKey key = crashAfterPg(guest, true);
+        leaveRequested(guest, key, LONG_AGO);
+
+        paymentRecoveryBatch.run(LONG_AGO.plusSeconds(30));
+
+        verify(paymentGateway, never()).inquire(anyString());
+        assertThat(statusOf(guest, key)).isEqualTo("REQUESTED");
+    }
+
+    private IdempotencyKey crashAfterPg(Guest guest, boolean pgApproved) {
+        doAnswer(invocation -> {
+            if (pgApproved) {
+                invocation.callRealMethod();
+            }
+            throw new IllegalStateException("server stopped before saving PG result");
+        }).when(paymentGateway).approve(anyString(), anyLong());
+        IdempotencyKey key = newKey();
+        expectError(() -> paymentService.pay(guest.accountId(), key, packageId),
+                PaymentErrorCode.PAYMENT_RESULT_UNKNOWN);
+        return key;
+    }
+
+    private void leaveRequested(Guest guest, IdempotencyKey key, LocalDateTime updatedAt) {
+        if (updatedAt == null) {
+            jdbcTemplate.update("update payments set status = 'REQUESTED' where guest_profile_id = ? and idempotency_key = ?",
+                    guest.profileId(), key.value());
+            return;
+        }
+        jdbcTemplate.update("update payments set status = 'REQUESTED', updated_at = ? "
+                + "where guest_profile_id = ? and idempotency_key = ?", asStored(updatedAt), guest.profileId(), key.value());
+    }
+
+    private static LocalDateTime asStored(LocalDateTime time) {
+        return time.atZone(ZoneId.systemDefault()).withZoneSameInstant(TimeConfig.BUSINESS_ZONE).toLocalDateTime();
     }
 
     private Guest guest(String providerId) {

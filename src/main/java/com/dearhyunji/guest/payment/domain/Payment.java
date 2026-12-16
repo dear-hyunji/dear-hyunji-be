@@ -106,6 +106,10 @@ public class Payment {
         return status == PaymentStatus.REQUESTED || status == PaymentStatus.UNKNOWN;
     }
 
+    public boolean isOpenSince(LocalDateTime before) {
+        return isOpen() && updatedAt.isBefore(before);
+    }
+
     public boolean matchesRequest(String requestHash) {
         return this.requestHash.equals(requestHash);
     }
