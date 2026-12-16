@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 
 /** local,seed 프로필로 띄우면 시작할 때 한 번 만든다. 이미 있으면 건너뛴다. */
 @Component
-@Profile("seed")
+@Profile("seed & !prod")
 public class SeedDataRunner implements ApplicationRunner {
 
     private final SeedDataGenerator generator;

@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,7 +33,11 @@ import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
 import com.dearhyunji.guest.wallet.domain.WalletErrorCode;
+import com.dearhyunji.planner.library.domain.PlaceCategory;
 import com.dearhyunji.planner.profile.service.PlannerProfileService;
+import com.dearhyunji.planner.proposal.domain.DraftContent;
+import com.dearhyunji.planner.proposal.domain.SlotSource;
+import com.dearhyunji.planner.proposal.service.draft.DraftContentCodec;
 
 /**
  * 시연·측정용 합성 데이터를 실제 서비스로 만든다(충전·의뢰서·열람·후기). 원장과 잔액이 실제 흐름과 같게 쌓인다.
@@ -40,7 +45,7 @@ import com.dearhyunji.planner.profile.service.PlannerProfileService;
  * 계정은 mock-login의 user 값(seed-guest-01, seed-planner-01 …)으로 로그인할 수 있다.
  */
 @Component
-@Profile({"local", "test", "seed"})
+@Profile("(local | test | seed) & !prod")
 public class SeedDataGenerator {
 
     static final String GUEST_PREFIX = "seed-guest-";
@@ -80,6 +85,7 @@ public class SeedDataGenerator {
     private final TripRequestCommandService tripRequestCommandService;
     private final UnlockService unlockService;
     private final ReviewService reviewService;
+    private final DraftContentCodec draftContentCodec;
     private final JdbcTemplate jdbcTemplate;
     private final Clock clock;
 
@@ -90,6 +96,7 @@ public class SeedDataGenerator {
             TripRequestCommandService tripRequestCommandService,
             UnlockService unlockService,
             ReviewService reviewService,
+            DraftContentCodec draftContentCodec,
             JdbcTemplate jdbcTemplate,
             Clock clock) {
         this.accountLinkService = accountLinkService;
@@ -99,6 +106,7 @@ public class SeedDataGenerator {
         this.tripRequestCommandService = tripRequestCommandService;
         this.unlockService = unlockService;
         this.reviewService = reviewService;
+        this.draftContentCodec = draftContentCodec;
         this.jdbcTemplate = jdbcTemplate;
         this.clock = clock;
     }
@@ -270,9 +278,37 @@ public class SeedDataGenerator {
                         random.nextInt(5) == 0, price, blind ? hint(category) : "", now);
             }
         }
-        int fullPrice = Math.max(0, blindSum - random.nextInt(3));
+        int fullPrice = Math.max(blindSum > 0 ? 1 : 0, blindSum - random.nextInt(3));
         jdbcTemplate.update("update proposals set full_price = ? where id = ?", fullPrice, proposalId);
+        writeDraft(proposalId);
         return proposalId;
+    }
+
+    private void writeDraft(long proposalId) {
+        int fullPrice = jdbcTemplate.queryForObject("select full_price from proposals where id = ?", Integer.class,
+                proposalId);
+        Map<Integer, LocalDate> dates = new LinkedHashMap<>();
+        Map<Integer, List<DraftContent.Item>> items = new LinkedHashMap<>();
+        jdbcTemplate.query("""
+                select day_no, visit_date, sort_order, kakao_place_id, name, category, address_name, longitude,
+                    latitude, place_url, visit_time, note, blind, owner_recommended, price, hint
+                from proposal_slots where proposal_id = ? order by day_no, sort_order
+                """, rs -> {
+            int day = rs.getInt("day_no");
+            dates.putIfAbsent(day, rs.getObject("visit_date", LocalDate.class));
+            DraftContent.Place place = new DraftContent.Place(rs.getString("kakao_place_id"), rs.getString("name"),
+                    PlaceCategory.valueOf(rs.getString("category")), null, rs.getString("address_name"), null,
+                    rs.getBigDecimal("longitude"), rs.getBigDecimal("latitude"), rs.getString("place_url"));
+            items.computeIfAbsent(day, d -> new ArrayList<>()).add(new DraftContent.Item(
+                    "seed-" + day + "-" + rs.getInt("sort_order"), SlotSource.KAKAO_DIRECT, null, place, Set.of(),
+                    false, null, rs.getString("visit_time"), null, rs.getString("note"), rs.getBoolean("blind"),
+                    rs.getBoolean("owner_recommended"), rs.getInt("price"), rs.getString("hint"), ""));
+        }, proposalId);
+        List<DraftContent.Day> days = dates.entrySet().stream()
+                .map(e -> new DraftContent.Day(e.getKey(), e.getValue(), items.get(e.getKey())))
+                .toList();
+        jdbcTemplate.update("update proposals set draft_content = ? where id = ?",
+                draftContentCodec.write(new DraftContent(fullPrice, days)), proposalId);
     }
 
     private void endTrip(long requestId, LocalDate end, int nights) {
@@ -288,6 +324,8 @@ public class SeedDataGenerator {
                     where day_no = ? and proposal_id in (select id from proposals where trip_request_id = ?)
                     """, start.plusDays(day - 1L), day, requestId);
         }
+        jdbcTemplate.queryForList("select id from proposals where trip_request_id = ?", Long.class, requestId)
+                .forEach(this::writeDraft);
     }
 
     private int reviewAll(Random random, long accountId, List<Long> proposalIds) {
