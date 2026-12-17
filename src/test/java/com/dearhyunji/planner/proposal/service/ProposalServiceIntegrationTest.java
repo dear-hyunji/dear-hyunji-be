@@ -26,6 +26,7 @@ import com.dearhyunji.auth.service.AccountLinkService;
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.idempotency.IdempotencyKey;
 import com.dearhyunji.guest.proposal.service.UnlockService;
+import com.dearhyunji.guest.myplan.service.port.MyPlanSlot;
 import com.dearhyunji.guest.proposal.service.port.ProposalCard;
 import com.dearhyunji.guest.proposal.service.port.ProposalSlotPrices;
 import com.dearhyunji.guest.proposal.service.port.ProposalSlotPrices.BlindSlotPrice;
@@ -106,6 +107,9 @@ class ProposalServiceIntegrationTest {
 
     @Autowired
     ProposalCardAdapter proposalCards;
+
+    @Autowired
+    MyPlanSlotAdapter myPlanSlots;
 
     @Autowired
     TransactionTemplate transactionTemplate;
@@ -688,6 +692,55 @@ class ProposalServiceIntegrationTest {
         long draftProposalId = count("select id from proposals where trip_request_id = ?", draftOnlyRequest);
         expectCode(() -> proposalCards.getProposalCards(List.of(firstProposal, draftProposalId)), "NOT_FOUND");
         expectCode(() -> proposalCards.getProposalCards(List.of(firstProposal, 999_999_999L)), "NOT_FOUND");
+    }
+
+    @Test
+    void 내_일정_후보_칸은_요청한_제안서_순서와_Day_순서로_주고_가린_칸은_힌트와_이름을_함께_준다() {
+        long plannerId = planner();
+        long placeId = libraryPlace(plannerId, "my-plan-place", Set.of(), true);
+        long first = request();
+        long second = request();
+        long firstProposal = commandService.submit(plannerId, draft(first, 4,
+                List.of(library("a", placeId, true, 2), library("a2", placeId, false, 0)),
+                List.of(library("b", placeId, false, 0)),
+                List.of(library("c", placeId, true, 3))));
+        long secondProposal = commandService.submit(plannerId, draft(second, 0,
+                List.of(library("a", placeId, false, 0)),
+                List.of(library("b", placeId, false, 0)),
+                List.of(library("c", placeId, false, 0))));
+
+        List<MyPlanSlot> slots = myPlanSlots.getSubmittedSlots(
+                Arrays.asList(secondProposal, firstProposal, null, secondProposal));
+
+        // 요청 순서대로(null은 빼고 중복은 하나로), 제안서 안에서는 Day·순서대로.
+        assertThat(slots).extracting(MyPlanSlot::proposalId, MyPlanSlot::visitDate, MyPlanSlot::blind,
+                        MyPlanSlot::hint)
+                .containsExactly(
+                        tuple(secondProposal, base, false, ""),
+                        tuple(secondProposal, base.plusDays(1), false, ""),
+                        tuple(secondProposal, base.plusDays(2), false, ""),
+                        tuple(firstProposal, base, true, "바다 보이는 곳"),
+                        tuple(firstProposal, base, false, ""),
+                        tuple(firstProposal, base.plusDays(1), false, ""),
+                        tuple(firstProposal, base.plusDays(2), true, "바다 보이는 곳"));
+        assertThat(slots).allSatisfy(slot -> {
+            assertThat(slot.name()).isEqualTo("장소함 카페");
+            assertThat(slot.time()).isEqualTo("10:00");
+            assertThat(slot.latitude()).isNotNull();
+            assertThat(slot.longitude()).isNotNull();
+        });
+        assertThat(slots.stream().map(MyPlanSlot::slotId).toList()).containsExactlyElementsOf(
+                jdbcTemplate.queryForList("select id from proposal_slots where proposal_id in (?, ?) "
+                                + "order by case when proposal_id = ? then 0 else 1 end, day_no, sort_order",
+                        Long.class, firstProposal, secondProposal, secondProposal));
+        assertThat(myPlanSlots.getSubmittedSlots(List.of())).isEmpty();
+
+        long draftOnlyRequest = request();
+        commandService.saveDraft(plannerId, draftOnlyRequest, draft(draftOnlyRequest, 0,
+                List.of(library("a", placeId, false, 0)), List.of(), List.of()));
+        long draftProposalId = count("select id from proposals where trip_request_id = ?", draftOnlyRequest);
+        expectCode(() -> myPlanSlots.getSubmittedSlots(List.of(firstProposal, draftProposalId)), "NOT_FOUND");
+        expectCode(() -> myPlanSlots.getSubmittedSlots(List.of(firstProposal, 999_999_999L)), "NOT_FOUND");
     }
 
     @Test

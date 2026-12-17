@@ -1,6 +1,7 @@
 package com.dearhyunji.guest.payment.service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -29,6 +30,8 @@ import com.dearhyunji.guest.wallet.service.WalletLedgerService;
 
 @Service
 public class PaymentService {
+
+    public static final Duration STALE_AFTER = Duration.ofMinutes(1);
 
     private final PaymentRepository paymentRepository;
     private final ChargePackageRepository chargePackageRepository;
@@ -78,6 +81,15 @@ public class PaymentService {
         }
 
         return finish(requested, approve(requested));
+    }
+
+    public PaymentStatus recover(long paymentId) {
+        Payment payment = readTransaction.execute(status -> paymentRepository.findById(paymentId).orElseThrow());
+        if (!payment.isOpen()) {
+            return payment.getStatus();
+        }
+        PaymentApproval approval = inquire(payment);
+        return writeTransaction.execute(tx -> settle(paymentId, approval));
     }
 
     private long guestProfileId(long accountId) {
@@ -145,9 +157,7 @@ public class PaymentService {
             return payment.getStatus();
         }
         if (approval == null) {
-            if (payment.getStatus() == PaymentStatus.REQUESTED) {
-                payment.markUnknown(now());
-            }
+            payment.markUnknown(now());
             return payment.getStatus();
         }
         if (!approval.approved() || approval.approvedAmountWon() != payment.getAmountWon()) {
@@ -170,7 +180,12 @@ public class PaymentService {
         return switch (payment.getStatus()) {
             case CONFIRMED -> result(payment);
             case FAILED -> throw new ApiException(PaymentErrorCode.PAYMENT_FAILED);
-            case REQUESTED -> throw new ApiException(IdempotencyErrorCode.IDEMPOTENCY_IN_PROGRESS);
+            case REQUESTED -> {
+                if (!payment.isOpenSince(now().minus(STALE_AFTER))) {
+                    throw new ApiException(IdempotencyErrorCode.IDEMPOTENCY_IN_PROGRESS);
+                }
+                yield finish(payment, inquire(payment));
+            }
             case UNKNOWN -> finish(payment, inquire(payment));
         };
     }

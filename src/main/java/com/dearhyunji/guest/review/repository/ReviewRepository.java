@@ -35,4 +35,7 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
             order by r.createdAt desc, r.id desc
             """)
     List<ReviewQuoteRow> findLatestQuotes(@Param("plannerId") Long plannerId, Pageable pageable);
+
+    @Query("select r.proposalId from Review r where r.guestProfileId = :guestProfileId")
+    List<Long> findReviewedProposalIds(@Param("guestProfileId") Long guestProfileId);
 }
