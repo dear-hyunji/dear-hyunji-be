@@ -13,7 +13,8 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -50,28 +51,25 @@ public class MyPlanOrderService {
     private final LlmClient llmClient;
     private final LlmCallGuard<List<String>> callGuard;
     private final ObjectMapper objectMapper;
+    private final TransactionTemplate readTransaction;
 
     public MyPlanOrderService(MyPlanService myPlanService,
             MyPlanCandidateLoader candidateLoader,
             LlmClient llmClient,
             ObjectMapper objectMapper,
+            PlatformTransactionManager transactionManager,
             Clock clock) {
         this.myPlanService = myPlanService;
         this.candidateLoader = candidateLoader;
         this.llmClient = llmClient;
         this.callGuard = new LlmCallGuard<>(clock, CACHE_TTL, MAX_CACHE_ENTRIES, LIMIT_WINDOW, CALLS_PER_WINDOW);
         this.objectMapper = objectMapper;
+        this.readTransaction = new TransactionTemplate(transactionManager);
+        this.readTransaction.setReadOnly(true);
     }
 
-    @Transactional(readOnly = true)
     public List<String> order(long accountId, long tripRequestId, MyPlanOrderRequest body) {
-        long guestProfileId = myPlanService.guestProfileId(accountId);
-        TripRequest request = myPlanService.ownedRequest(guestProfileId, tripRequestId);
-        List<Long> slotIds = slotIds(body, MyPlanCandidateLoader.days(request));
-        List<MyPlanSlot> places = candidateLoader.load(guestProfileId, request)
-                .requireSelectable(slotIds).stream()
-                .map(MyPlanCandidates.Candidate::slot)
-                .toList();
+        List<MyPlanSlot> places = readTransaction.execute(status -> selectablePlaces(accountId, tripRequestId, body));
         List<String> ids = places.stream().map(slot -> String.valueOf(slot.slotId())).toList();
         if (places.size() < 2) {
             return ids;
@@ -88,6 +86,16 @@ public class MyPlanOrderService {
         Optional<List<String>> ordered = parse(llmClient.completeJson(SYSTEM_PROMPT, userData), ids);
         ordered.ifPresent(found -> callGuard.remember(accountId, llmInput, found));
         return ordered.orElseGet(() -> nearestFirst(places));
+    }
+
+    private List<MyPlanSlot> selectablePlaces(long accountId, long tripRequestId, MyPlanOrderRequest body) {
+        long guestProfileId = myPlanService.guestProfileId(accountId);
+        TripRequest request = myPlanService.ownedRequest(guestProfileId, tripRequestId);
+        List<Long> slotIds = slotIds(body, MyPlanCandidateLoader.days(request));
+        return candidateLoader.load(guestProfileId, request)
+                .requireSelectable(slotIds).stream()
+                .map(MyPlanCandidates.Candidate::slot)
+                .toList();
     }
 
     private static List<Long> slotIds(MyPlanOrderRequest body, long days) {
