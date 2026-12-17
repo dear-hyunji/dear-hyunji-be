@@ -27,7 +27,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     @Query("select p.id, p.amountWon from Payment p where p.id in :ids")
     List<Object[]> findAmountsWon(@Param("ids") Collection<Long> ids);
 
-    @Query("select p.id from Payment p where p.status in :statuses and p.updatedAt < :before order by p.id")
+    @Query("select p.id from Payment p where p.status in :statuses and p.updatedAt < :before order by p.updatedAt, p.id")
     List<Long> findIdsByStatusUpdatedBefore(@Param("statuses") Collection<PaymentStatus> statuses,
             @Param("before") LocalDateTime before, Pageable pageable);
 }

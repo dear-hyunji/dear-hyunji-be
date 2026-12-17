@@ -157,9 +157,7 @@ public class PaymentService {
             return payment.getStatus();
         }
         if (approval == null) {
-            if (payment.getStatus() == PaymentStatus.REQUESTED) {
-                payment.markUnknown(now());
-            }
+            payment.markUnknown(now());
             return payment.getStatus();
         }
         if (!approval.approved() || approval.approvedAmountWon() != payment.getAmountWon()) {

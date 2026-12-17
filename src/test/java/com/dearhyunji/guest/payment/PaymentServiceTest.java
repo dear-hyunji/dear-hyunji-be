@@ -318,6 +318,9 @@ class PaymentServiceTest {
 
         assertThat(statusOf(guest, key)).isEqualTo("UNKNOWN");
         assertThat(ledgerCount(guest)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "select updated_at from payments where guest_profile_id = ? and idempotency_key = ?",
+                LocalDateTime.class, guest.profileId(), key.value())).isAfter(asStored(LONG_AGO.plusDays(1)));
 
         doReturn(PaymentApproval.approved("pg-after-outage", 10000)).when(paymentGateway).inquire(anyString());
         jdbcTemplate.update("update payments set updated_at = ? where guest_profile_id = ? and idempotency_key = ?",
