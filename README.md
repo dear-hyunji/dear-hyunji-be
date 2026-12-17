@@ -21,9 +21,9 @@ Dear Hyunji의 Guest·Planner 프론트가 함께 사용하는 단일 Spring Boo
 | 완료 | 여행자 | 후기·현지력 | `POST /api/proposals/{id}/reviews` |
 | 완료 | 현지 | 온보딩·체험·구독, 장소함(카카오 검색·공공데이터 영업 확인), 제안서 작업본·검증·AI 추천·이동 추정·제출 | `/api/planner/me/**` |
 | 완료 | 현지 | 정산 배치·월별 정산 조회 | `GET /api/planner/me/settlements` |
-| 리뷰 중 | 여행자 | 열어 본 제안서 목록 | #47, `GET /api/me/unlocked-proposals` |
+| 완료 | 여행자 | 열어 본 제안서 목록 | `GET /api/me/unlocked-proposals` |
 | 리뷰 중 | 여행자 | 내 일정(열어 본 칸만 AI 순서 정리) | #52, `/api/me/trip-requests/{id}/my-plan` |
-| 리뷰 중 | 개발 | 합성 데이터 생성기, 잠금 방식 비교 측정 | #53, `seed` 프로필 |
+| 완료 | 개발 | 합성 데이터 생성기, 잠금 방식 비교 측정 | `seed` 프로필, [합성 데이터](#합성-데이터) |
 | 미구현 | 현지 | 현지 홈 의뢰서 피드 | `GET /api/planner/me/feed` (지금은 404). 시연 전 필수 |
 | 보류 | 여행자 | 칸 내용 단건 조회 | `GET /api/proposals/{id}/slots/{slotId}/content`. 상세가 열린 칸 장소를 함께 줘서 화면에서 쓰지 않음 |
 
@@ -59,6 +59,20 @@ docker compose up -d
 chmod +x gradlew
 ./gradlew bootRun
 ```
+
+### 합성 데이터
+
+시연·측정용 데이터를 실제 서비스(충전·의뢰서·열람·후기)로 만듭니다. `seed` 프로필을 더해 띄우면 시작할 때 한 번 만들고, 이미 있으면 건너뜁니다.
+
+```powershell
+.\gradlew.bat bootRun --args="--spring.profiles.active=local,seed"
+```
+
+- 기본: 현지 12명, 여행자 30명, 여행자당 의뢰서 2개, 여행권역 4곳. `app.seed.planners`, `app.seed.guests`, `app.seed.requests-per-guest`, `app.seed.zones`, `app.seed.random-seed`로 바꿉니다.
+- 로그인: `POST /api/auth/google/mock-login?user=seed-guest-01`(여행자), `POST /api/auth/naver/mock-login?user=seed-planner-01`(현지)
+- 제안서는 장소함 없이 제출본(`proposals`, `proposal_slots`)을 직접 넣고, 같은 칸으로 작업본(`draft_content`)도 만들어 현지 화면에서 열 수 있습니다. 장소 이름·좌표는 합성 값입니다.
+- `prod` 프로필과 함께 띄우면 만들지 않습니다.
+- 의뢰서 3개 중 1개꼴로 열람 뒤 여행 날짜를 과거로 옮겨 후기까지 남깁니다.
 
 ## 시연
 
@@ -104,7 +118,7 @@ chmod +x gradlew
 | 순서 | 일 | 담당 | 완료 기준 |
 |---|---|---|---|
 | 1 | 현지 홈 의뢰서 피드 API | 홍정현 (TripRequest 조회 Port는 조석래) | A의 의뢰서가 같은 권역 현지 홈에 보이고, 제안서 쓰기로 그 의뢰서 작성 화면에 들어감 |
-| 2 | #47·#52·#53 병합 | 조석래·홍정현 | develop에서 열어 본 제안서가 마이에 보이고, 내 일정 AI 정리에 안 연 칸이 들어가지 않음 |
+| 2 | #52 병합 | 조석래·홍정현 | develop에서 열어 본 제안서가 마이에 보이고, 내 일정 AI 정리에 안 연 칸이 들어가지 않음 |
 | 3 | 내 일정용 제출 칸 조회 Port(`MyPlanSlotReader`) 구현 | 홍정현 | #52 병합 후 앱이 기동되고 테스트용 `JdbcMyPlanSlotReader` 삭제 |
 | 4 | 두 계정으로 화면에서 거래 한 건 완주 | 조석래 | 위 시연 순서 1~7을 새 DB에서 끝냄 |
 | 5 | 돈 흐름 표를 실제 거래 데이터로 채우기 | 조석래 | 같은 거래의 원장·정산 내역 캡처와 숫자 일치 |
