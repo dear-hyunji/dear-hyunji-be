@@ -10,7 +10,7 @@ public record ProposalDetailResponse(
         String requestId,
         @Schema(description = "제안서 권역 이름 + \" 현지\"") String plannerLabel,
         @Schema(description = "체험·프리미엄 구독 중인 현지") boolean premium,
-        @Schema(description = "현지의 대표 후기. 후기 Port 연결 전까지 null") Review review,
+        @Schema(description = "현지가 받은 가장 최근 글 후기(연락처 가림). 없으면 null") Review review,
         List<Day> days,
         @Schema(description = "제출 때 정한 전체 열기 가격") int fullPriceOriginal,
         @Schema(description = "지금 전체 열기를 누르면 낼 도장. 모두 열었으면 0") int fullPriceNow,
