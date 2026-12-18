@@ -21,6 +21,8 @@ public interface UnlockRepository extends JpaRepository<Unlock, Long> {
 
     List<Unlock> findByGuestProfileIdAndProposalId(Long guestProfileId, Long proposalId);
 
+    List<Unlock> findByGuestProfileIdAndTripRequestIdOrderById(Long guestProfileId, Long tripRequestId);
+
     boolean existsByGuestProfileIdAndProposalSlotId(Long guestProfileId, Long proposalSlotId);
 
     @Query("""
@@ -73,4 +75,13 @@ public interface UnlockRepository extends JpaRepository<Unlock, Long> {
             """)
     List<Object[]> findSettlementSources(@Param("plannerId") Long plannerId, @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to, @Param("afterId") Long afterId, Pageable pageable);
+
+    List<Unlock> findByGuestProfileIdOrderByIdDesc(Long guestProfileId);
+
+    @Query("""
+            select distinct u.proposalId from Unlock u
+            where u.guestProfileId = :guestProfileId and u.priceSnapshot > 0
+              and not exists (select r.id from WalletLedgerEntry r where r.reversalOfId = u.ledgerEntryId)
+            """)
+    List<Long> findPaidProposalIds(@Param("guestProfileId") Long guestProfileId);
 }
