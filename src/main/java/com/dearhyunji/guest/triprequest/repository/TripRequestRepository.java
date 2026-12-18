@@ -2,6 +2,7 @@ package com.dearhyunji.guest.triprequest.repository;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -98,4 +99,44 @@ public interface TripRequestRepository extends JpaRepository<TripRequest, Long> 
             """)
     int moveEndedBefore(@Param("from") TripRequestStatus from, @Param("to") TripRequestStatus to,
             @Param("endBefore") LocalDate endBefore, @Param("now") LocalDateTime now);
+
+    @Query("""
+            select r.id from TripRequest r
+            where r.status = com.dearhyunji.guest.triprequest.domain.TripRequestStatus.OPEN
+              and r.autoCloseAt > :now
+              and exists (select 1 from TripRequestRegion g where g.tripRequest = r and g.regionId = :regionId)
+              and r.guestProfileId <> :ownProfileId
+              and r.id not in :excludedIds
+              and (:afterCloseAt is null
+                   or r.autoCloseAt > :afterCloseAt
+                   or (r.autoCloseAt = :afterCloseAt and r.id > :afterId))
+            order by r.autoCloseAt, r.id
+            """)
+    List<Long> findPlannerFeedIdsByDeadline(@Param("regionId") Long regionId, @Param("now") LocalDateTime now,
+            @Param("ownProfileId") Long ownProfileId, @Param("excludedIds") Collection<Long> excludedIds,
+            @Param("afterCloseAt") LocalDateTime afterCloseAt, @Param("afterId") Long afterId, Limit limit);
+
+    @Query("""
+            select r.id from TripRequest r
+            where r.status = com.dearhyunji.guest.triprequest.domain.TripRequestStatus.OPEN
+              and r.autoCloseAt > :now
+              and exists (select 1 from TripRequestRegion g where g.tripRequest = r and g.regionId = :regionId)
+              and r.guestProfileId <> :ownProfileId
+              and r.id not in :excludedIds
+              and (:afterId is null or r.id < :afterId)
+            order by r.id desc
+            """)
+    List<Long> findPlannerFeedIdsByLatest(@Param("regionId") Long regionId, @Param("now") LocalDateTime now,
+            @Param("ownProfileId") Long ownProfileId, @Param("excludedIds") Collection<Long> excludedIds,
+            @Param("afterId") Long afterId, Limit limit);
+
+    @Query("""
+            select r.id from TripRequest r
+            where r.status = com.dearhyunji.guest.triprequest.domain.TripRequestStatus.OPEN
+              and r.autoCloseAt > :now
+              and exists (select 1 from TripRequestRegion g where g.tripRequest = r and g.regionId = :regionId)
+              and r.guestProfileId <> :ownProfileId
+            """)
+    List<Long> findPlannerFeedIds(@Param("regionId") Long regionId, @Param("now") LocalDateTime now,
+            @Param("ownProfileId") Long ownProfileId);
 }
