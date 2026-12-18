@@ -23,6 +23,7 @@ import com.dearhyunji.common.time.TimeConfig;
 import com.dearhyunji.guest.profile.domain.GuestProfile;
 import com.dearhyunji.guest.profile.domain.GuestProfileErrorCode;
 import com.dearhyunji.guest.profile.repository.GuestProfileRepository;
+import com.dearhyunji.guest.proposal.repository.UnlockRepository;
 import com.dearhyunji.guest.triprequest.domain.Transport;
 import com.dearhyunji.guest.triprequest.domain.TripPurpose;
 import com.dearhyunji.guest.triprequest.domain.TripRequest;
@@ -54,6 +55,7 @@ public class TripRequestQueryService {
     private final RegionReader regionReader;
     private final CursorCodec cursorCodec;
     private final TripRequestProposalPort proposalPort;
+    private final UnlockRepository unlockRepository;
     private final Clock clock;
 
     public TripRequestQueryService(TripRequestRepository tripRequestRepository,
@@ -61,12 +63,14 @@ public class TripRequestQueryService {
             RegionReader regionReader,
             CursorCodec cursorCodec,
             TripRequestProposalPort proposalPort,
+            UnlockRepository unlockRepository,
             Clock clock) {
         this.tripRequestRepository = tripRequestRepository;
         this.guestProfileRepository = guestProfileRepository;
         this.regionReader = regionReader;
         this.cursorCodec = cursorCodec;
         this.proposalPort = proposalPort;
+        this.unlockRepository = unlockRepository;
         this.clock = clock;
     }
 
@@ -99,7 +103,10 @@ public class TripRequestQueryService {
         boolean hasNext = ids.size() > size;
         List<TripRequest> requests = loadInOrder(ids.subList(0, Math.min(size, ids.size())));
         Map<Long, RegionSnapshot> regions = regionSnapshots(requests);
-        List<TripRequestCardResponse> items = requests.stream().map(r -> card(r, regions)).toList();
+        Map<Long, Long> proposalCounts = proposalPort.countSubmitted(ids(requests));
+        List<TripRequestCardResponse> items = requests.stream()
+                .map(r -> card(r, regions, proposalCounts.getOrDefault(r.getId(), 0L)))
+                .toList();
         String next = hasNext ? cursorCodec.encode(scope, FeedPosition.after(requests.getLast(), sort).encode()) : null;
         return new CursorPage<>(items, next);
     }
@@ -149,11 +156,27 @@ public class TripRequestQueryService {
         GuestProfile profile = guestProfileRepository.findByAccountId(accountId)
                 .orElseThrow(() -> new ApiException(GuestProfileErrorCode.SETUP_REQUIRED));
         List<TripRequest> requests = loadInOrder(tripRequestRepository.findIdsByOwner(profile.getId()));
+        if (requests.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = ids(requests);
         Map<Long, RegionSnapshot> regions = regionSnapshots(requests);
+        Map<Long, Long> proposalCounts = proposalPort.countSubmitted(ids);
+        Map<Long, Long> unreadCounts = proposalPort.countUnread(profile.getId(), ids);
+        Map<Long, Long> unlockedCounts = unlockRepository
+                .countUnlockedProposalsByTripRequest(profile.getId(), ids).stream()
+                .collect(Collectors.toMap(row -> (Long) row[0], row -> (Long) row[1]));
         return requests.stream()
                 .map(r -> new MyTripRequestResponse(String.valueOf(r.getId()), regionResponses(r, regions),
-                        r.getStartDate(), r.getEndDate(), r.getStatus(), 0, 0, 0))
+                        r.getStartDate(), r.getEndDate(), r.getStatus(),
+                        proposalCounts.getOrDefault(r.getId(), 0L),
+                        unreadCounts.getOrDefault(r.getId(), 0L),
+                        unlockedCounts.getOrDefault(r.getId(), 0L)))
                 .toList();
+    }
+
+    private static List<Long> ids(List<TripRequest> requests) {
+        return requests.stream().map(TripRequest::getId).toList();
     }
 
     private List<Long> findFeedIds(TripRequestStatus status, Long regionId, FeedSort sort, FeedPosition from,
@@ -186,10 +209,10 @@ public class TripRequestQueryService {
         return snapshots;
     }
 
-    private TripRequestCardResponse card(TripRequest r, Map<Long, RegionSnapshot> regions) {
+    private TripRequestCardResponse card(TripRequest r, Map<Long, RegionSnapshot> regions, long proposalCount) {
         return new TripRequestCardResponse(String.valueOf(r.getId()), regionResponses(r, regions),
                 r.getStartDate(), r.getEndDate(), r.getWomen(), r.getMen(), r.getBudgetPerPersonWon(),
-                purposeLabels(r), tags(r), r.getStatus(), 0, r.getViewCount());
+                purposeLabels(r), tags(r), r.getStatus(), proposalCount, r.getViewCount());
     }
 
     private static List<TripRegionResponse> regionResponses(TripRequest r, Map<Long, RegionSnapshot> regions) {
