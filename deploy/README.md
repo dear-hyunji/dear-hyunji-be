@@ -67,7 +67,19 @@ cd ~/app/dear-hyunji-be && git pull && cd ../dear-hyunji-fe && git pull
 cd ../dear-hyunji-be/deploy && docker compose -f docker-compose.prod.yml up -d --build
 ```
 
+## 7. DB 백업·복구
+
+시연 전이나 다시 배포하기 전에 덤프를 떠 둔다. 볼륨(`mysql-data`)이 지워지면 이 파일로만 되살릴 수 있다.
+
+```bash
+cd ~/app/dear-hyunji-be/deploy
+docker compose -f docker-compose.prod.yml exec -T mysql sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines "$MYSQL_DATABASE"' > ~/backup-$(date +%m%d-%H%M).sql
+docker compose -f docker-compose.prod.yml exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"' < ~/backup-MMDD-HHMM.sql
+```
+
 ## 확인할 것
+
+- 백엔드 컨테이너에는 `docker-compose.prod.yml`의 `environment`에 적은 값만 들어간다. `.env`에 새 변수를 추가하면 거기에도 적는다.
 
 - 서버·JVM 시간대는 `Asia/Seoul`. UTC로 띄우면 DB에 저장되는 시각이 9시간 밀린다.
 - prod 프로필에는 목 로그인이 없다. 로그인은 구글·네이버 실제 계정으로 한다.
