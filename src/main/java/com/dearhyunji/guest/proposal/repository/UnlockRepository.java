@@ -21,6 +21,8 @@ public interface UnlockRepository extends JpaRepository<Unlock, Long> {
 
     List<Unlock> findByGuestProfileIdAndProposalId(Long guestProfileId, Long proposalId);
 
+    List<Unlock> findByGuestProfileIdAndTripRequestIdOrderById(Long guestProfileId, Long tripRequestId);
+
     boolean existsByGuestProfileIdAndProposalSlotId(Long guestProfileId, Long proposalSlotId);
 
     @Query("""

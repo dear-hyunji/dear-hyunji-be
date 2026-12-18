@@ -76,7 +76,8 @@
 | 409 | `IDEMPOTENCY_IN_PROGRESS` | 같은 키 요청이 아직 처리 중. 잠시 후 같은 키로 다시 보내면 결과를 받음 [BE 추가] |
 | 402 | `INSUFFICIENT_STAMPS` | 잔액 부족. message에 모자란 개수 |
 | 409 | `ALREADY_UNLOCKED` | 이미 연 칸 / 이미 전부 엶 |
-| 403 | `NOT_UNLOCKED` | 열람 기록 없는 칸의 내용 요청, 열람 안 한 제안서에 후기, 안 연 칸을 내 일정에 담기 |
+| 403 | `NOT_UNLOCKED` | 열람 기록 없는 칸의 내용 요청, 열람 안 한 제안서에 후기, 안 연 칸을 내 일정에 담거나 순서 맞추기에 보냄(이 의뢰서 칸이 아닌 ID 포함) |
+| 400 | `INVALID_MY_PLAN` | 내 일정 저장·순서 맞추기에서 여행 기간 밖 날짜, 빈 목록(순서 맞추기), 같은 칸 두 번, 하루 20칸 초과, 숫자가 아닌 칸 ID [BE 추가] |
 | 409 | `REQUEST_NOT_OPEN_FOR_UNLOCK` | 여행 완료 이후 열람 시도 [BE 추가] |
 | 404 | `WALLET_NOT_FOUND` | 첫 정보 설정 전이라 지갑이 없음 [BE 추가] |
 | 404 | `LEDGER_ENTRY_NOT_FOUND` | 정정 대상 원장 기록 없음 (내부 정정용) [BE 추가] |
