@@ -20,6 +20,10 @@ public enum ReviewErrorCode implements ErrorCode {
         this.message = message;
     }
 
+    public ErrorCode withMessage(String detail) {
+        return new Detailed(this, detail);
+    }
+
     @Override
     public HttpStatus status() {
         return status;
@@ -33,5 +37,18 @@ public enum ReviewErrorCode implements ErrorCode {
     @Override
     public String message() {
         return message;
+    }
+
+    private record Detailed(ReviewErrorCode base, String message) implements ErrorCode {
+
+        @Override
+        public HttpStatus status() {
+            return base.status();
+        }
+
+        @Override
+        public String code() {
+            return base.code();
+        }
     }
 }
