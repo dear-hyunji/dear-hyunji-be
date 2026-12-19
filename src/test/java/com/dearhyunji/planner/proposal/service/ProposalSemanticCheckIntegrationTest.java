@@ -29,6 +29,7 @@ import com.dearhyunji.auth.domain.AuthProvider;
 import com.dearhyunji.auth.service.AccountLinkService;
 import com.dearhyunji.common.llm.LlmClient;
 import com.dearhyunji.common.time.TimeConfig;
+import com.dearhyunji.guest.triprequest.dto.ClarifyAnswerInput;
 import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
@@ -115,7 +116,7 @@ class ProposalSemanticCheckIntegrationTest {
         ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);
         verify(llmClient).completeJson(eq(SemanticChecker.SYSTEM_PROMPT), data.capture());
         assertThat(data.getValue())
-                .contains("\"conditions\":\"매운 거 잘 못 먹어요. 연락은 [연락처]로 주세요.\"",
+                .contains("\"conditions\":[\"매운 거 잘 못 먹어요. 연락은 [연락처]로 주세요.\"]",
                         "\"id\":\"spicy\"", "\"name\":\"얼큰 짬뽕집\"", "\"category\":\"식당\"",
                         "\"memo\":\"얼큰한 국물이 일품\"")
                 .doesNotContain("010-1234-5678");
@@ -178,6 +179,26 @@ class ProposalSemanticCheckIntegrationTest {
         assertThat(failed.canSubmit()).isTrue();
     }
 
+    @Test
+    void 되묻기로_확인한_조건도_요청사항으로_보내고_그_조건을_옮긴_답만_받는다() {
+        long plannerId = planner();
+        long requestId = request("해산물은 조심해야 해요.",
+                List.of(new ClarifyAnswerInput("해산물", "어떤 해산물이 문제인가요?", "갑각류 알레르기 있어요")));
+        long crab = place(plannerId, "대게 직판장", PlaceCategory.RESTAURANT);
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of("""
+                {"checks":[{"id":"crab","condition":"갑각류 알레르기 있어요","reason":"대게 전문점이에요."}]}
+                """));
+
+        ValidationResultResponse result = commandService.validate(plannerId, draft(requestId, item("crab", crab, "", "")));
+
+        assertThat(result.items().getFirst().kind()).isEqualTo("CHECK");
+        assertThat(result.items().getFirst().message()).contains("‘갑각류 알레르기 있어요’");
+        // 요청사항 원문 뒤에 되묻기 확정 조건을 "원문 → 답"으로 붙여 보내고, 답 쪽을 옮긴 조건도 받아들인다.
+        ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).completeJson(eq(SemanticChecker.SYSTEM_PROMPT), data.capture());
+        assertThat(data.getValue()).contains("\"conditions\":[\"해산물은 조심해야 해요.\",\"해산물 → 갑각류 알레르기 있어요\"]");
+    }
+
     // --- fixtures ---
 
     long planner() {
@@ -186,12 +207,16 @@ class ProposalSemanticCheckIntegrationTest {
     }
 
     long request(String notes) {
+        return request(notes, List.of());
+    }
+
+    long request(String notes, List<ClarifyAnswerInput> clarifications) {
         String providerId = "semantic-guest-" + UUID.randomUUID();
         long accountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, providerId);
         guestFixture.guestProfile(providerId);
         return tripRequestCommandService.create(accountId, new TripRequestInput(
                 List.of(new TripRegionInput(String.valueOf(zoneId), base, base.plusDays(2))),
-                2, 0, List.of("먹거리"), 100000, List.of(), notes, List.of(), null));
+                2, 0, List.of("먹거리"), 100000, List.of(), notes, clarifications, null));
     }
 
     long place(long plannerId, String name, PlaceCategory category) {
