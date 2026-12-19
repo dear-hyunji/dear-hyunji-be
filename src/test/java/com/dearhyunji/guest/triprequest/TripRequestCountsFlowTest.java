@@ -65,6 +65,11 @@ class TripRequestCountsFlowTest {
         long opened = proposal(trip, planner("counts-planner-1"), "SUBMITTED");
         long notOpened = proposal(trip, planner("counts-planner-2"), "SUBMITTED");
         proposal(trip, planner("counts-planner-3"), "DRAFT");
+        long readOnly = proposal(trip, planner("counts-planner-4"), "SUBMITTED");
+        // 상세만 연 제안서도 안 읽음에서 빠진다(받은 제안서 목록의 unread와 같은 기준).
+        jdbcTemplate.update("insert into proposal_reads (guest_profile_id, proposal_id, read_at) "
+                        + "select id, ?, ? from guest_profiles where account_id = ?",
+                readOnly, LocalDateTime.now(TimeConfig.BUSINESS_ZONE), owner);
         long openedSlot = slot(opened);
         slot(notOpened);
         unlockService.unlockSlot(owner, IdempotencyKey.from("counts-owner-slot"), opened, openedSlot);
@@ -73,16 +78,18 @@ class TripRequestCountsFlowTest {
         List<MyTripRequestResponse> mine = queryService.myRequests(owner);
 
         MyTripRequestResponse row = row(mine, trip);
-        assertThat(row.proposalCount()).isEqualTo(2);
+        assertThat(row.proposalCount()).isEqualTo(3);
+        assertThat(row.unreadCount()).isEqualTo(1);
         assertThat(row.unlockedCount()).isEqualTo(1);
         MyTripRequestResponse emptyRow = row(mine, empty);
         assertThat(emptyRow.proposalCount()).isZero();
+        assertThat(emptyRow.unreadCount()).isZero();
         assertThat(emptyRow.unlockedCount()).isZero();
         assertThat(queryService.myRequests(other)).isEmpty();
 
         List<TripRequestCardResponse> feed = queryService
                 .feed(guestFixture.travelZoneId(), FeedSort.LATEST, null, 100).items();
-        assertThat(card(feed, trip).proposalCount()).isEqualTo(2);
+        assertThat(card(feed, trip).proposalCount()).isEqualTo(3);
         assertThat(card(feed, empty).proposalCount()).isZero();
     }
 
