@@ -57,6 +57,14 @@ public interface ProposalRepository extends JpaRepository<Proposal, Long> {
             """)
     List<Object[]> countSubmittedByTripRequestIds(@Param("tripRequestIds") Collection<Long> tripRequestIds);
 
+    /** 의뢰서별 제출된 제안서 [id, tripRequestId](임시저장 제외). 내 의뢰서 목록의 안 읽음 수 집계용. */
+    @Query("""
+            select p.id, p.tripRequestId from Proposal p
+            where p.tripRequestId in :tripRequestIds
+              and p.status <> com.dearhyunji.planner.proposal.domain.ProposalStatus.DRAFT
+            """)
+    List<Object[]> findSubmittedIdsByTripRequestIds(@Param("tripRequestIds") Collection<Long> tripRequestIds);
+
     /** 여행자가 받은 제안서 목록. idx_proposals_trip_request_status를 탄다. 정렬은 호출하는 쪽이 한다. */
     @Query("""
             select p from Proposal p
