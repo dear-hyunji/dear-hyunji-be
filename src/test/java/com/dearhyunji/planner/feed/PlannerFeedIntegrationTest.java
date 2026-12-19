@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -79,9 +80,9 @@ class PlannerFeedIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        // 다른 테스트가 주로 쓰는 앞쪽 권역과 겹치지 않게 뒤쪽 권역을 쓴다.
+        // 다른 테스트가 쓰는 권역(앞쪽, 뒤에서 0~7·12번째)과 겹치지 않게 뒤에서 9·10번째 권역을 쓴다.
         List<Long> zones = jdbcTemplate.queryForList(
-                "select id from regions where type = 'TRAVEL_ZONE' and active = true order by id desc limit 2",
+                "select id from regions where type = 'TRAVEL_ZONE' and active = true order by id desc limit 2 offset 9",
                 Long.class);
         zone = zones.get(0);
         otherZone = zones.get(1);
@@ -163,13 +164,18 @@ class PlannerFeedIntegrationTest {
         long soon = request(guest(), zone, base);
         long later = request(guest(), zone, base);
         LocalDateTime now = LocalDateTime.now(TimeConfig.BUSINESS_ZONE);
-        jdbcTemplate.update("update trip_requests set auto_close_at = ? where id = ?", now.plusHours(47), soon);
-        jdbcTemplate.update("update trip_requests set auto_close_at = ? where id = ?", now.plusHours(49), later);
+        jdbcTemplate.update("update trip_requests set auto_close_at = ? where id = ?", asStored(now.plusHours(47)), soon);
+        jdbcTemplate.update("update trip_requests set auto_close_at = ? where id = ?", asStored(now.plusHours(49)), later);
 
         FeedSummaryResponse feed = feedService.feed(plannerId, "deadline", false, null, 100);
 
         assertThat(find(feed, soon).urgent()).isTrue();
         assertThat(find(feed, later).urgent()).isFalse();
+    }
+
+    /** JPA는 서울 시각을 JVM 시간대 시각으로 보고 저장하므로, JdbcTemplate으로 넣을 때도 같은 변환을 한다(CI는 UTC). */
+    static LocalDateTime asStored(LocalDateTime time) {
+        return time.atZone(ZoneId.systemDefault()).withZoneSameInstant(TimeConfig.BUSINESS_ZONE).toLocalDateTime();
     }
 
     @Test
