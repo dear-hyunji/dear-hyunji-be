@@ -112,7 +112,7 @@ public class SemanticChecker {
         data.put("conditions", conditions);
         data.put("places", places);
         Set<String> ids = items.stream().map(DraftContent.Item::id).collect(Collectors.toSet());
-        return Optional.of(new Input(objectMapper.writeValueAsString(data), conditions, ids));
+        return Optional.of(new Input(objectMapper.writeValueAsString(data), sources(request), ids));
     }
 
     /** 요청사항 원문 한 줄과 되묻기마다 "원문 → 답" 한 줄(의뢰서 피드 mustKeep과 같은 모양). 연락처는 가린다. */
@@ -130,6 +130,20 @@ public class SemanticChecker {
             }
         }
         return conditions;
+    }
+
+    /**
+     * LLM이 옮긴 조건을 대조할 원문들: 요청사항, 되묻기 원문, 답을 따로 둔다.
+     * "해산물 → 갑각류"처럼 화살표에 걸친 부분은 어느 원문에도 없어 버려진다(메시지에 화살표가 보이지 않게).
+     */
+    private static List<String> sources(TripRequestView request) {
+        List<String> sources = new ArrayList<>();
+        sources.add(normalizeSpaces(ContactMasker.mask(request.notes())));
+        for (TripClarificationView clarification : request.clarifications()) {
+            sources.add(normalizeSpaces(ContactMasker.mask(clarification.quote())));
+            sources.add(normalizeSpaces(ContactMasker.mask(clarification.answer())));
+        }
+        return sources;
     }
 
     private Optional<SemanticCheck> parse(Optional<String> answer, Input input) {
@@ -156,7 +170,7 @@ public class SemanticChecker {
             // 칸에 없는 ID, 요청사항에 없는 조건(지어낸 조건), 가린 연락처, 빈 이유는 버린다.
             if (!input.itemIds().contains(id) || flags.containsKey(id) || condition.isEmpty()
                     || condition.length() > MAX_CONDITION_LENGTH || condition.contains(ContactMasker.MASK)
-                    || input.conditions().stream().noneMatch(line -> line.contains(condition)) || reason.isEmpty()) {
+                    || input.sources().stream().noneMatch(source -> source.contains(condition)) || reason.isEmpty()) {
                 continue;
             }
             flags.put(id, new SemanticCheck.Flag(condition, truncate(reason, MAX_REASON_LENGTH)));
@@ -175,7 +189,7 @@ public class SemanticChecker {
         return value.length() <= max ? value : value.substring(0, max);
     }
 
-    private record Input(String data, List<String> conditions, Set<String> itemIds) {
+    private record Input(String data, List<String> sources, Set<String> itemIds) {
     }
 
     record LlmAnswer(List<LlmFlag> checks) {

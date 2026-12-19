@@ -186,13 +186,17 @@ class ProposalSemanticCheckIntegrationTest {
                 List.of(new ClarifyAnswerInput("해산물", "어떤 해산물이 문제인가요?", "갑각류 알레르기 있어요")));
         long crab = place(plannerId, "대게 직판장", PlaceCategory.RESTAURANT);
         when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of("""
-                {"checks":[{"id":"crab","condition":"갑각류 알레르기 있어요","reason":"대게 전문점이에요."}]}
+                {"checks":[{"id":"crab","condition":"갑각류 알레르기 있어요","reason":"대게 전문점이에요."},
+                  {"id":"c2","condition":"해산물 → 갑각류","reason":"화살표에 걸친 조건"}]}
                 """));
 
         ValidationResultResponse result = commandService.validate(plannerId, draft(requestId, item("crab", crab, "", "")));
 
         assertThat(result.items().getFirst().kind()).isEqualTo("CHECK");
         assertThat(result.items().getFirst().message()).contains("‘갑각류 알레르기 있어요’");
+        // 원문과 답에 걸친 부분(화살표 포함)은 어느 원문에도 없으므로 버린다.
+        assertThat(result.items().get(1).itemId()).isEqualTo("c2");
+        assertThat(result.items().get(1).kind()).isEqualTo("PASS");
         // 요청사항 원문 뒤에 되묻기 확정 조건을 "원문 → 답"으로 붙여 보내고, 답 쪽을 옮긴 조건도 받아들인다.
         ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);
         verify(llmClient).completeJson(eq(SemanticChecker.SYSTEM_PROMPT), data.capture());
