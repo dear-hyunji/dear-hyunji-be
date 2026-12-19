@@ -76,6 +76,14 @@ public interface UnlockRepository extends JpaRepository<Unlock, Long> {
     List<Object[]> findSettlementSources(@Param("plannerId") Long plannerId, @Param("from") LocalDateTime from,
             @Param("to") LocalDateTime to, @Param("afterId") Long afterId, Pageable pageable);
 
+    @Query("""
+            select u.tripRequestId, count(distinct u.proposalId) from Unlock u
+            where u.guestProfileId = :guestProfileId and u.tripRequestId in :tripRequestIds
+            group by u.tripRequestId
+            """)
+    List<Object[]> countUnlockedProposalsByTripRequest(@Param("guestProfileId") Long guestProfileId,
+            @Param("tripRequestIds") Collection<Long> tripRequestIds);
+
     List<Unlock> findByGuestProfileIdOrderByIdDesc(Long guestProfileId);
 
     @Query("""

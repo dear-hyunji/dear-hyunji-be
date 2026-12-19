@@ -1,5 +1,6 @@
 package com.dearhyunji.planner.proposal.repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -46,6 +47,15 @@ public interface ProposalRepository extends JpaRepository<Proposal, Long> {
     List<Proposal> findSubmittedByPlanner(@Param("plannerId") Long plannerId);
 
     long countByTripRequestIdAndStatusNot(Long tripRequestId, ProposalStatus status);
+
+    /** 의뢰서별 제출된 제안서 수(임시저장 제외). 제출본이 없는 의뢰서는 결과에 없다. */
+    @Query("""
+            select p.tripRequestId, count(p) from Proposal p
+            where p.tripRequestId in :tripRequestIds
+              and p.status <> com.dearhyunji.planner.proposal.domain.ProposalStatus.DRAFT
+            group by p.tripRequestId
+            """)
+    List<Object[]> countSubmittedByTripRequestIds(@Param("tripRequestIds") Collection<Long> tripRequestIds);
 
     /** 여행자가 받은 제안서 목록. idx_proposals_trip_request_status를 탄다. 정렬은 호출하는 쪽이 한다. */
     @Query("""
