@@ -22,6 +22,7 @@ import com.dearhyunji.guest.proposal.service.port.UnlockReader;
 import com.dearhyunji.guest.proposal.service.port.UnlockSummary;
 import com.dearhyunji.guest.proposal.service.port.UnlockSummaryReader;
 import com.dearhyunji.guest.proposal.service.port.UnlockedSlots;
+import com.dearhyunji.guest.review.service.port.LatestReviewReader;
 import com.dearhyunji.guest.triprequest.domain.Transport;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestReader;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestView;
@@ -66,6 +67,7 @@ public class ReceivedProposalDetailService {
     private final UnlockSummaryReader unlockSummaryReader;
     private final PlannerPlanReader plannerPlanReader;
     private final TripRequestReader tripRequestReader;
+    private final LatestReviewReader latestReviewReader;
     private final TransactionTemplate readTransaction;
     private final TransactionTemplate writeTransaction;
     private final Clock clock;
@@ -78,6 +80,7 @@ public class ReceivedProposalDetailService {
             UnlockSummaryReader unlockSummaryReader,
             PlannerPlanReader plannerPlanReader,
             TripRequestReader tripRequestReader,
+            LatestReviewReader latestReviewReader,
             PlatformTransactionManager transactionManager,
             Clock clock) {
         this.proposalRepository = proposalRepository;
@@ -88,6 +91,7 @@ public class ReceivedProposalDetailService {
         this.unlockSummaryReader = unlockSummaryReader;
         this.plannerPlanReader = plannerPlanReader;
         this.tripRequestReader = tripRequestReader;
+        this.latestReviewReader = latestReviewReader;
         this.readTransaction = new TransactionTemplate(transactionManager);
         this.readTransaction.setReadOnly(true);
         this.writeTransaction = new TransactionTemplate(transactionManager);
@@ -152,12 +156,16 @@ public class ReceivedProposalDetailService {
             days.add(new Day(first.getDayNo(), first.getVisitDate().toString(), responses, legs));
         }
 
+        ProposalDetailResponse.Review review = latestReviewReader.findLatestReview(proposal.getPlannerId())
+                .map(quote -> new ProposalDetailResponse.Review(quote.text(), quote.meta()))
+                .orElse(null);
+
         return new ProposalDetailResponse(
                 String.valueOf(proposal.getId()),
                 String.valueOf(proposal.getTripRequestId()),
                 access.plannerLabel(proposal.getRegionId()),
                 premium,
-                null,
+                review,
                 days,
                 proposal.getFullPrice(),
                 fullPriceNow,

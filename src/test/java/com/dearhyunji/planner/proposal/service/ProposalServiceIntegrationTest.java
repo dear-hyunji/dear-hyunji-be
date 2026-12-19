@@ -375,6 +375,19 @@ class ProposalServiceIntegrationTest {
         assertThat(opened.hint()).isEqualTo("바다 보이는 곳");
         assertThat(after.days().get(0).legs()).singleElement().asString().contains("·");
         assertThat(after.days().get(1).slots().getFirst().price()).isEqualTo(2);
+
+        // 이 현지가 받은 가장 최근 글 후기를 연락처를 가려 보여 준다.
+        jdbcTemplate.update("""
+                insert into reviews (guest_profile_id, proposal_id, planner_id, trip_request_id, score, text,
+                                     score_month, created_at)
+                values (?, ?, ?, ?, 100, ?, ?, ?)
+                """, guestProfileId, proposalId, plannerId, requestId, "좋았어요 010-1234-5678",
+                base.withDayOfMonth(1), base.atStartOfDay());
+        String nickname = jdbcTemplate.queryForObject("select nickname from guest_profiles where id = ?",
+                String.class, guestProfileId);
+        assertThat(receivedDetails.detail(guestAccountId, proposalId).review())
+                .isEqualTo(new ProposalDetailResponse.Review("좋았어요 [연락처]",
+                        nickname + " · 3인 · " + base.getMonthValue() + "월 여행"));
     }
 
     @Test
