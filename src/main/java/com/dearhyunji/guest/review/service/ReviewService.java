@@ -107,7 +107,11 @@ public class ReviewService {
         TripRequest request = tripRequestRepository.findById(unlock.getTripRequestId())
                 .orElseThrow(() -> new ApiException(CommonErrorCode.NOT_FOUND));
         switch (ReviewWindow.of(request.getEndDate(), request.getStatus(), LocalDate.now(clock))) {
-            case NOT_OPEN -> throw new ApiException(ReviewErrorCode.REVIEW_NOT_OPEN);
+            case NOT_OPEN -> {
+                LocalDate opens = request.getEndDate().plusDays(1);
+                throw new ApiException(ReviewErrorCode.REVIEW_NOT_OPEN.withMessage(
+                        opens.getMonthValue() + "월 " + opens.getDayOfMonth() + "일부터 후기를 쓸 수 있어요."));
+            }
             case CLOSED -> throw new ApiException(ReviewErrorCode.REVIEW_CLOSED);
             case OPEN -> {
             }

@@ -105,8 +105,9 @@ class ReviewServiceTest {
         long proposalId = unlocked(guest, trip, planner("review-window-planner"), "k-window");
 
         endTrip(trip, today);
-        expectError(() -> reviewService.reviewTarget(guest.accountId, proposalId), ReviewErrorCode.REVIEW_NOT_OPEN);
-        expectError(() -> write(guest, proposalId, 80), ReviewErrorCode.REVIEW_NOT_OPEN);
+        String opens = today.plusDays(1).getMonthValue() + "월 " + today.plusDays(1).getDayOfMonth() + "일부터 후기를 쓸 수 있어요.";
+        expectNotOpen(() -> reviewService.reviewTarget(guest.accountId, proposalId), opens);
+        expectNotOpen(() -> write(guest, proposalId, 80), opens);
 
         endTrip(trip, today.minusDays(15));
         expectError(() -> write(guest, proposalId, 80), ReviewErrorCode.REVIEW_CLOSED);
@@ -334,6 +335,17 @@ class ReviewServiceTest {
     long reviewCount(long proposalId) {
         return jdbcTemplate.queryForObject("select count(*) from reviews where proposal_id = ?", Long.class,
                 proposalId);
+    }
+
+    static void expectNotOpen(Runnable call, String message) {
+        assertThatThrownBy(call::run)
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ErrorCode code = ((ApiException) e).errorCode();
+                    assertThat(code.code()).isEqualTo(ReviewErrorCode.REVIEW_NOT_OPEN.code());
+                    assertThat(code.status()).isEqualTo(ReviewErrorCode.REVIEW_NOT_OPEN.status());
+                    assertThat(code.message()).isEqualTo(message);
+                });
     }
 
     static void expectError(Runnable call, ErrorCode code) {
