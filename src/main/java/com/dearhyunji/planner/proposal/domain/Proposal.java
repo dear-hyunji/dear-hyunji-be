@@ -56,6 +56,10 @@ public class Proposal {
     @Column(name = "locked_at")
     private LocalDateTime lockedAt;
 
+    // 맞춤순 점수(0~100). 제출할 때 매기고, 이 컬럼 전에 제출한 제안서는 목록을 처음 볼 때 채운다(NULL일 수 있음).
+    @Column(name = "fit_score")
+    private Integer fitScore;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -90,11 +94,12 @@ public class Proposal {
         this.updatedAt = now;
     }
 
-    /** 작업본을 제출본으로 확정한다. 칸 행 교체는 호출자가 같은 트랜잭션에서 한다. */
-    public void submit(String draftContent, int fullPrice, LocalDateTime now) {
+    /** 작업본을 제출본으로 확정하고 맞춤순 점수를 새로 남긴다. 칸 행 교체는 호출자가 같은 트랜잭션에서 한다. */
+    public void submit(String draftContent, int fullPrice, int fitScore, LocalDateTime now) {
         requireEditable();
         this.draftContent = draftContent;
         this.fullPrice = fullPrice;
+        this.fitScore = fitScore;
         this.status = ProposalStatus.SUBMITTED;
         if (firstSubmittedAt == null) {
             this.firstSubmittedAt = now;
@@ -169,5 +174,9 @@ public class Proposal {
 
     public LocalDateTime getLockedAt() {
         return lockedAt;
+    }
+
+    public Integer getFitScore() {
+        return fitScore;
     }
 }

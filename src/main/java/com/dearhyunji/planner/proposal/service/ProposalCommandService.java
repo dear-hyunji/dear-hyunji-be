@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -41,6 +42,8 @@ import com.dearhyunji.planner.proposal.dto.ValidationResultResponse.ItemValidati
 import com.dearhyunji.planner.proposal.repository.ProposalRef;
 import com.dearhyunji.planner.proposal.repository.ProposalRepository;
 import com.dearhyunji.planner.proposal.repository.ProposalSlotRepository;
+import com.dearhyunji.planner.proposal.service.assist.FitScorer;
+import com.dearhyunji.planner.proposal.service.assist.FitScorer.SlotFact;
 import com.dearhyunji.planner.proposal.service.assist.RouteEstimator;
 import com.dearhyunji.planner.proposal.service.assist.SemanticCheck;
 import com.dearhyunji.planner.proposal.service.assist.SemanticChecker;
@@ -63,6 +66,7 @@ public class ProposalCommandService {
     private final TripRequestProposalGate proposalGate;
     private final RegisteredRegionReader registeredRegionReader;
     private final SemanticChecker semanticChecker;
+    private final FitScorer fitScorer;
     private final TransactionTemplate readTransaction;
     private final Clock clock;
 
@@ -75,6 +79,7 @@ public class ProposalCommandService {
             TripRequestProposalGate proposalGate,
             RegisteredRegionReader registeredRegionReader,
             SemanticChecker semanticChecker,
+            FitScorer fitScorer,
             PlatformTransactionManager transactionManager,
             Clock clock) {
         this.proposalRepository = proposalRepository;
@@ -86,6 +91,7 @@ public class ProposalCommandService {
         this.proposalGate = proposalGate;
         this.registeredRegionReader = registeredRegionReader;
         this.semanticChecker = semanticChecker;
+        this.fitScorer = fitScorer;
         this.readTransaction = new TransactionTemplate(transactionManager);
         this.readTransaction.setReadOnly(true);
         this.clock = clock;
@@ -145,7 +151,7 @@ public class ProposalCommandService {
     }
 
     /**
-     * 제출 전에 트랜잭션 밖에서 AI 의미 검증을 받아 둔다. 제출은 잠금을 잡은 채 LLM을 기다리지 않도록 이 결과(캐시)만 쓴다.
+     * 제출 전에 트랜잭션 밖에서 AI 의미 검증과 맞춤순 AI 점수를 받아 둔다. 제출은 잠금을 잡은 채 LLM을 기다리지 않도록 이 결과(캐시)만 쓴다.
      * 고칠 수 없는 제안서 같은 오류는 여기서 내지 않고 제출이 같은 기준으로 판단한다.
      */
     public void prepareSubmit(long plannerId, ProposalDraftDto request) {
@@ -153,6 +159,7 @@ public class ProposalCommandService {
             CheckTarget target = readTransaction.execute(
                     status -> checkTarget(plannerId, request, LocalDateTime.now(clock)));
             semanticChecker.check(plannerId, target.view(), target.content());
+            fitScorer.aiScore(plannerId, target.view(), target.content());
         } catch (ApiException rejected) {
             // 제출이 잠근 뒤 최신 값으로 같은 오류를 낸다.
         }
@@ -243,11 +250,11 @@ public class ProposalCommandService {
             proposal = insert(Proposal.draft(plannerId, target.tripRequestId(), target.tripRequestRegionId(),
                     target.regionId(), json, now));
         }
-        proposal.submit(json, content.fullPrice(), now);
-
-        slotRepository.deleteByProposalId(proposal.getId());
         Map<String, ItemValidation> badges = validation.items().stream()
                 .collect(Collectors.toMap(ItemValidation::itemId, Function.identity()));
+        proposal.submit(json, content.fullPrice(), fitScore(plannerId, requestView, content, badges), now);
+
+        slotRepository.deleteByProposalId(proposal.getId());
         List<ProposalSlot> slots = new ArrayList<>();
         for (DraftContent.Day day : content.days()) {
             for (int i = 0; i < day.items().size(); i++) {
@@ -259,6 +266,23 @@ public class ProposalCommandService {
         }
         slotRepository.saveAll(slots);
         return proposal.getId();
+    }
+
+    /** 맞춤순 점수. 코드 점수는 제출본 배지로, AI 점수는 prepareSubmit이 같은 내용으로 받아 둔 값만 쓴다. */
+    private int fitScore(long plannerId, TripRequestView requestView, DraftContent content,
+            Map<String, ItemValidation> badges) {
+        List<SlotFact> facts = new ArrayList<>();
+        for (DraftContent.Day day : content.days()) {
+            for (DraftContent.Item item : day.items()) {
+                ItemValidation badge = badges.get(item.id());
+                boolean aiFlagged = "AI".equals(badge.source());
+                facts.add(new SlotFact(day.day(), item.place().category(), aiFlagged,
+                        aiFlagged && "PASS".equals(badge.kind())));
+            }
+        }
+        int code = FitScorer.codeScore(requestView.purposes(), content.days().size(), facts);
+        OptionalInt ai = fitScorer.cachedAiScore(plannerId, requestView, content);
+        return FitScorer.combine(code, ai);
     }
 
     private Proposal insert(Proposal proposal) {
