@@ -6,7 +6,7 @@ spring:
     driver-class-name: org.h2.Driver
   jpa:
     hibernate:
-      ddl-auto: none
+      ddl-auto: validate
   flyway:
     enabled: true
   main:
@@ -17,3 +17,45 @@ server:
     session:
       cookie:
         secure: false
+
+app:
+  scheduling:
+    enabled: false
+  kakao:
+    local:
+      base-url: https://dapi.kakao.com
+      rest-api-key: test-kakao-rest-api-key
+      connect-timeout: 2s
+      read-timeout: 3s
+  llm:
+    base-url: https://api.openai.com/v1
+    api-key: ""
+    model: test-model
+    connect-timeout: 1s
+    read-timeout: 1s
+  place-token:
+    secret: test-place-token-secret-at-least-32-characters
+    ttl: 10m
+  auth:
+    trial-subject-pepper: test-trial-subject-pepper
+  cursor:
+    secret: test-cursor-secret-not-for-production-use
+  cors:
+    allowed-origins: http://localhost:5173,http://localhost:5174
+
+springdoc:
+  api-docs:
+    enabled: true
+  paths-to-match: /api/**
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+    disable-swagger-default-url: true
+    csrf:
+      enabled: true
+      cookie-name: XSRF-TOKEN
+      header-name: X-XSRF-TOKEN
+GOOGLE_CLIENT_ID: test-google-client-id
+GOOGLE_CLIENT_SECRET: test-google-client-secret
+NAVER_CLIENT_ID: test-naver-client-id
+NAVER_CLIENT_SECRET: test-naver-client-secret

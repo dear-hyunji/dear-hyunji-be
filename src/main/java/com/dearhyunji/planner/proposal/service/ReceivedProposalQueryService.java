@@ -1,0 +1,197 @@
+package com.dearhyunji.planner.proposal.service;
+
+import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalInt;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
+import java.util.stream.Collectors;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.common.exception.CommonErrorCode;
+import com.dearhyunji.guest.proposal.service.port.UnlockSummary;
+import com.dearhyunji.guest.proposal.service.port.UnlockSummaryReader;
+import com.dearhyunji.guest.review.service.port.LocalScore;
+import com.dearhyunji.guest.review.service.port.LocalScoreReader;
+import com.dearhyunji.guest.triprequest.service.port.TripRequestReader;
+import com.dearhyunji.guest.triprequest.service.port.TripRequestView;
+import com.dearhyunji.planner.proposal.domain.BadgeKind;
+import com.dearhyunji.planner.proposal.domain.BadgeSource;
+import com.dearhyunji.planner.proposal.domain.Proposal;
+import com.dearhyunji.planner.proposal.domain.ProposalSlot;
+import com.dearhyunji.planner.proposal.dto.ProposalSummaryResponse;
+import com.dearhyunji.planner.proposal.repository.ProposalReadRepository;
+import com.dearhyunji.planner.proposal.repository.ProposalRepository;
+import com.dearhyunji.planner.proposal.repository.ProposalSlotRepository;
+import com.dearhyunji.planner.proposal.repository.SlotStats;
+import com.dearhyunji.planner.proposal.service.assist.FitScorer;
+import com.dearhyunji.planner.proposal.service.assist.FitScorer.SlotFact;
+import com.dearhyunji.planner.subscription.domain.PlanType;
+import com.dearhyunji.planner.subscription.service.port.PlannerPlanReader;
+
+/**
+ * 여행자가 받은 제안서 목록(F-PRO-06). 의뢰서 주인만 본다. 임시저장은 빼고 제출·열람·기한 지난 제안서를 보여 준다.
+ * 현지력·요금제·열람 요약·읽음·칸 통계를 모두 제안서 ID 목록으로 한 번씩 읽어 N+1을 피한다.
+ * 맞춤순 점수가 없는 옛 제안서는 처음 볼 때 제출본 칸으로 코드 점수를 매겨 채운다(LLM은 부르지 않음).
+ */
+@Service
+public class ReceivedProposalQueryService {
+
+    private static final LocalScore NO_SCORE = new LocalScore(50, 0);
+
+    private final ProposalRepository proposalRepository;
+    private final ProposalSlotRepository slotRepository;
+    private final ProposalReadRepository readRepository;
+    private final ReceivedProposalAccess access;
+    private final UnlockSummaryReader unlockSummaryReader;
+    private final LocalScoreReader localScoreReader;
+    private final PlannerPlanReader plannerPlanReader;
+    private final TripRequestReader tripRequestReader;
+
+    public ReceivedProposalQueryService(ProposalRepository proposalRepository,
+            ProposalSlotRepository slotRepository,
+            ProposalReadRepository readRepository,
+            ReceivedProposalAccess access,
+            UnlockSummaryReader unlockSummaryReader,
+            LocalScoreReader localScoreReader,
+            PlannerPlanReader plannerPlanReader,
+            TripRequestReader tripRequestReader) {
+        this.proposalRepository = proposalRepository;
+        this.slotRepository = slotRepository;
+        this.readRepository = readRepository;
+        this.access = access;
+        this.unlockSummaryReader = unlockSummaryReader;
+        this.localScoreReader = localScoreReader;
+        this.plannerPlanReader = plannerPlanReader;
+        this.tripRequestReader = tripRequestReader;
+    }
+
+    @Transactional
+    public List<ProposalSummaryResponse> list(long accountId, long tripRequestId, ProposalListSort sort) {
+        long guestProfileId = access.guestProfileId(accountId);
+        access.requireOwner(guestProfileId, tripRequestId);
+
+        List<Proposal> proposals = proposalRepository.findSubmittedByTripRequest(tripRequestId);
+        if (proposals.isEmpty()) {
+            return List.of();
+        }
+        List<Long> proposalIds = proposals.stream().map(Proposal::getId).toList();
+        List<Long> plannerIds = proposals.stream().map(Proposal::getPlannerId).distinct().toList();
+
+        Map<Long, LocalScore> scores = localScoreReader.getLocalScores(plannerIds);
+        Map<Long, PlanType> plans = plannerPlanReader.currentPlans(plannerIds);
+        Map<Long, UnlockSummary> unlocks = unlockSummaryReader.summarizeUnlocks(guestProfileId, proposalIds);
+        Set<Long> read = new HashSet<>(readRepository.findReadProposalIds(guestProfileId, proposalIds));
+        Map<Long, SlotStats> stats = slotRepository.findSlotStats(proposalIds).stream()
+                .collect(Collectors.toMap(SlotStats::proposalId, Function.identity()));
+        Map<Long, String> labels = new HashMap<>();
+        Map<Long, Integer> fitScores = fitScores(tripRequestId, proposals);
+
+        ToIntFunction<Proposal> localScore = proposal -> scores.getOrDefault(proposal.getPlannerId(), NO_SCORE).score();
+        Predicate<Proposal> premium = proposal ->
+                plans.getOrDefault(proposal.getPlannerId(), PlanType.BASIC) != PlanType.BASIC;
+        ToIntFunction<Proposal> fitGrade = proposal -> FitScorer.grade(fitScores.get(proposal.getId()));
+        return proposals.stream()
+                .sorted(sort.comparator(localScore, premium, fitGrade))
+                .map(proposal -> {
+                    LocalScore score = scores.getOrDefault(proposal.getPlannerId(), NO_SCORE);
+                    UnlockSummary unlock = unlocks.getOrDefault(proposal.getId(), UnlockSummary.NONE);
+                    SlotStats slot = stats.getOrDefault(proposal.getId(), SlotStats.empty(proposal.getId()));
+                    return new ProposalSummaryResponse(
+                            String.valueOf(proposal.getId()),
+                            labels.computeIfAbsent(proposal.getRegionId(), access::plannerLabel),
+                            premium.test(proposal),
+                            score.score(),
+                            score.ratingCount(),
+                            slot.slotCount(),
+                            slot.blindCount(),
+                            slot.passCount(),
+                            slot.checkCount(),
+                            unlock.fullPriceNow(proposal.getFullPrice()),
+                            !read.contains(proposal.getId()) && !unlock.anyUnlocked(),
+                            fitGrade.applyAsInt(proposal));
+                })
+                .toList();
+    }
+
+    /** 제안서 ID별 맞춤순 점수. 비어 있는 옛 제안서는 제출본 칸으로 코드 점수만 매겨(100점 환산) 한 번 저장한다. */
+    private Map<Long, Integer> fitScores(long tripRequestId, List<Proposal> proposals) {
+        Map<Long, Integer> fitScores = new HashMap<>();
+        List<Proposal> missing = proposals.stream().filter(proposal -> proposal.getFitScore() == null).toList();
+        proposals.stream().filter(proposal -> proposal.getFitScore() != null)
+                .forEach(proposal -> fitScores.put(proposal.getId(), proposal.getFitScore()));
+        if (missing.isEmpty()) {
+            return fitScores;
+        }
+        Map<Long, List<ProposalSlot>> slots = slotRepository
+                .findByProposalIdInOrderByDayNoAscSortOrderAsc(missing.stream().map(Proposal::getId).toList())
+                .stream()
+                .collect(Collectors.groupingBy(ProposalSlot::getProposalId));
+        Map<Long, TripRequestView> views = new HashMap<>();
+        for (Proposal proposal : missing) {
+            TripRequestView view = views.computeIfAbsent(proposal.getRegionId(),
+                    regionId -> tripRequestReader.findForProposal(tripRequestId, regionId).orElse(null));
+            int fit = view == null ? 0 : backfillScore(view, slots.getOrDefault(proposal.getId(), List.of()));
+            proposalRepository.fillFitScore(proposal.getId(), fit);
+            fitScores.put(proposal.getId(), fit);
+        }
+        return fitScores;
+    }
+
+    private static int backfillScore(TripRequestView view, List<ProposalSlot> slots) {
+        List<SlotFact> facts = slots.stream()
+                .map(slot -> {
+                    boolean aiFlagged = slot.getBadgeSource() == BadgeSource.AI;
+                    return new SlotFact(slot.getDayNo(), slot.getCategory(), aiFlagged,
+                            aiFlagged && slot.getBadgeKind() == BadgeKind.PASS);
+                })
+                .toList();
+        int dayCount = (int) ChronoUnit.DAYS.between(view.regionStartDate(), view.regionEndDate()) + 1;
+        return FitScorer.combine(FitScorer.codeScore(view.purposes(), dayCount, facts), OptionalInt.empty());
+    }
+
+    /**
+     * fit(기본): 맞춤 10점 구간 높은 순 → 현지력 높은 순 → 프리미엄 먼저 → 최신순.
+     * score: 현지력 높은 순(같으면 최신순). latest: 처음 제출한 시각 최신순. 다시 제출해도 순서가 바뀌지 않는다.
+     */
+    public enum ProposalListSort {
+        FIT, SCORE, LATEST;
+
+        public static ProposalListSort from(String raw) {
+            if (raw == null || raw.isBlank()) {
+                return FIT;
+            }
+            return switch (raw) {
+                case "fit" -> FIT;
+                case "score" -> SCORE;
+                case "latest" -> LATEST;
+                default -> throw new ApiException(CommonErrorCode.BAD_REQUEST);
+            };
+        }
+
+        Comparator<Proposal> comparator(ToIntFunction<Proposal> localScore, Predicate<Proposal> premium,
+                ToIntFunction<Proposal> fitGrade) {
+            Comparator<Proposal> latest = Comparator.comparing(Proposal::getFirstSubmittedAt)
+                    .thenComparing(Proposal::getId)
+                    .reversed();
+            Comparator<Proposal> byLocalScore = Comparator.comparingInt(localScore).reversed();
+            return switch (this) {
+                case LATEST -> latest;
+                case SCORE -> byLocalScore.thenComparing(latest);
+                case FIT -> Comparator.comparingInt(fitGrade).reversed()
+                        .thenComparing(byLocalScore)
+                        .thenComparing(Comparator.comparing(premium::test).reversed())
+                        .thenComparing(latest);
+            };
+        }
+    }
+}

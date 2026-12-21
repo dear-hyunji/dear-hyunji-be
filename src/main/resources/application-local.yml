@@ -3,14 +3,42 @@ spring:
     url: ${DB_URL:jdbc:mysql://localhost:3307/dear_hyunji?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Seoul}
     username: ${DB_USERNAME:dear_hyunji}
     password: ${DB_PASSWORD:dear_hyunji_local}
-  jpa:
-    hibernate:
-      ddl-auto: validate
-  flyway:
-    enabled: true
 
 server:
   servlet:
     session:
       cookie:
         secure: ${SESSION_COOKIE_SECURE:false}
+
+app:
+  kakao:
+    local:
+      rest-api-key: ${KAKAO_REST_API_KEY:local-kakao-rest-api-key-not-for-real-calls}
+  place-token:
+    secret: ${PLACE_TOKEN_SECRET:local-place-token-secret-not-for-production-use}
+  auth:
+    trial-subject-pepper: ${TRIAL_SUBJECT_PEPPER:local-trial-subject-pepper-change-me}
+  cursor:
+    secret: ${CURSOR_SECRET:local-cursor-secret-not-for-production-use}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174}
+
+springdoc:
+  api-docs:
+    enabled: true
+  paths-to-match: /api/**
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+    disable-swagger-default-url: true
+    doc-expansion: none
+    operations-sorter: method
+    tags-sorter: alpha
+    csrf:
+      enabled: true
+      cookie-name: XSRF-TOKEN
+      header-name: X-XSRF-TOKEN
+GOOGLE_CLIENT_ID: local-google-client-id
+GOOGLE_CLIENT_SECRET: local-google-client-secret
+NAVER_CLIENT_ID: local-naver-client-id
+NAVER_CLIENT_SECRET: local-naver-client-secret

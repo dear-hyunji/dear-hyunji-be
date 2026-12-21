@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dearhyunji.guest.wallet.repository.WalletLedgerQueryMapper">
+
+    <resultMap id="ledgerRow" type="com.dearhyunji.guest.wallet.repository.LedgerRow">
+        <constructor>
+            <idArg column="id" javaType="_long"/>
+            <arg column="created_at" javaType="java.time.LocalDateTime"/>
+            <arg column="kind" javaType="com.dearhyunji.guest.wallet.domain.LedgerKind"/>
+            <arg column="paid_delta" javaType="_long"/>
+            <arg column="bonus_delta" javaType="_long"/>
+            <arg column="payment_id" javaType="java.lang.Long"/>
+            <arg column="original_kind" javaType="com.dearhyunji.guest.wallet.domain.LedgerKind"/>
+        </constructor>
+    </resultMap>
+
+    <!-- idx_wallet_ledger_entries_wallet_created (wallet_id, created_at, id)를 타는 keyset 페이지. -->
+    <select id="findPage" resultMap="ledgerRow">
+        SELECT e.id, e.created_at, e.kind, e.paid_delta, e.bonus_delta, e.payment_id,
+               o.kind AS original_kind
+        FROM wallet_ledger_entries e
+        LEFT JOIN wallet_ledger_entries o ON o.id = e.reversal_of_id
+        WHERE e.wallet_id = #{walletId}
+        <if test="cursorId != null">
+            AND (e.created_at &lt; #{cursorCreatedAt}
+                 OR (e.created_at = #{cursorCreatedAt} AND e.id &lt; #{cursorId}))
+        </if>
+        ORDER BY e.created_at DESC, e.id DESC
+        LIMIT #{limit}
+    </select>
+</mapper>

@@ -1,7 +1,7 @@
 # 요청·응답 모양 [초안]
 
 > 원본은 백엔드 레포 `docs/dto.md`. 프론트 레포의 같은 파일은 사본이에요.
-> 아래 응답 타입은 `guest/src/api/types.ts`, `planner/src/api/types.ts`를 그대로 옮긴 거예요. 바꿀 때는 이 문서와 두 `types.ts`를 같이 고쳐요.
+> 이 문서가 백엔드 DTO 계약 원본입니다. 2026-12-01 확정된 cursor·`autoCloseAt` 변경은 두 프론트의 `src/api/types.ts`와 Mock 서버에 연결 PR로 동기화해야 합니다.
 > 백엔드는 Java record로 같은 이름·같은 필드를 만들어요(JSON은 camelCase).
 
 ## 공통 규칙
@@ -9,8 +9,33 @@
 - 날짜는 `YYYY-MM-DD`, 시각은 ISO-8601(`2026-11-28T15:00:00+09:00`), 시간대는 Asia/Seoul.
 - 도장은 정수(1도장 = 100원). 원 단위는 `…Won` 접미사의 정수. 서버 원장은 원 단위 `long`.
 - 가격·결제 금액은 요청에 넣지 않아요. 서버가 DB·PG에서 다시 읽어요.
-- id는 문자열(서버는 숫자 id여도 문자열로 내려 줘요) [추정].
-- 목록은 지금 페이지 없이 전체를 줘요. 100건이 넘을 수 있는 곳(피드, 원장)은 `?cursor=`를 나중에 붙여요.
+- 공개 JSON의 모든 id는 문자열입니다. 서버 내부가 숫자 ID여도 API DTO에서는 문자열로 변환합니다.
+- `GET /api/trip-requests`, `GET /api/me/ledger`, `GET /api/planner/me/feed`는 첫 구현부터 cursor를 사용합니다.
+- cursor 목록은 기본 20건·최대 100건이며 빈 페이지도 `items: []`, 마지막 페이지는 `nextCursor: null`을 반환합니다.
+
+## 공통 응답 타입
+
+```ts
+export interface CursorPage<T> {
+  items: T[]
+  nextCursor: string | null
+}
+
+export interface RegionOption {
+  id: string
+  code: string
+  name: string
+}
+
+export interface TravelZoneOption extends RegionOption {
+  // 이 권역에 들어가는 시·군·구. 시·도 전체면 "부산 전역"처럼 한 줄
+  districts: string[]
+}
+
+export interface RegionGroup extends RegionOption {
+  travelZones: TravelZoneOption[]
+}
+```
 
 ## 요청 본문
 
@@ -18,9 +43,9 @@
 
 | 주소 | 본문 |
 |---|---|
-| `POST /api/me/setup` | `{ nickname: string, region: Region, marketing: boolean }` |
+| `POST /api/me/setup` | `{ nickname: string, regionId: string, ageOver14: boolean, serviceTerms: boolean, privacyPolicy: boolean, marketing: boolean }` (필수 3개는 `true`만 허용) |
 | `PATCH /api/me/nickname` | `{ nickname: string }` |
-| `PATCH /api/me/region` | `{ region: Region }` |
+| `PATCH /api/me/region` | `{ regionId: string }` |
 | `POST /api/trip-requests/clarify` | `{ notes: string }` |
 | `POST /api/trip-requests` | `TripRequestInput` |
 | `POST /api/proposals/{id}/unlocks` | `{ scope: 'ALL' \| 'SLOT', slotId: string \| null }` + `Idempotency-Key` 헤더 |
@@ -33,9 +58,11 @@
 
 | 주소 | 본문 |
 |---|---|
-| `POST /api/planner/me/onboarding` | `{ regionConfirmed: Region, startTrial: boolean }` |
-| `PATCH /api/planner/me/region` | `{ region: Region }` |
-| `POST /api/planner/me/library-places` | `{ kakaoId: string, memo: string, closedDays: string[] }` |
+| `POST /api/planner/me/onboarding` | `{ regionId: string, startTrial: boolean }` |
+| `PATCH /api/planner/me/region` | `{ regionId: string }` |
+| `POST /api/planner/me/library-places` | `{ placeToken: string, memo: string, closedDays: ClosedDay[], operatingInfoConfirmed: boolean }` |
+| `PATCH /api/planner/me/library-places/{id}` | `{ memo: string, closedDays: ClosedDay[], operatingInfoConfirmed: boolean, version: number }` |
+| `DELETE /api/planner/me/library-places/{id}?version={version}` | 본문 없음 |
 | `PUT /api/planner/me/proposals/draft?requestId=` | `ProposalDraft` |
 | `POST /api/planner/me/proposals/validate` | `ProposalDraft` |
 | `POST /api/planner/me/proposals/ai-picks` | `{ requestId: string }` |
@@ -44,13 +71,26 @@
 | `POST /api/planner/me/subscription` | `{ plan: 'PREMIUM' }` |
 | `PATCH /api/planner/me/subscription` | `{ autoRenew: boolean }` |
 
+`operatingInfoConfirmed=false`이면 `closedDays`는 빈 배열이어야 하며 장소함 저장은 허용합니다. `true`이면 플래너가 카카오맵 장소 페이지 또는 매장 공식 채널에서 최신 운영 정보를 확인했다는 뜻이며, 빈 배열은 `정기 휴무 없음`을 확인한 것으로 처리합니다.
+
+`ProposalDraft` 요청 규칙 (`PUT …/draft`, `POST /api/planner/me/proposals`)
+- `days`는 의뢰서에서 내 활동 권역 줄의 기간과 같아야 해요(`day` 1부터, `date` 순서대로). 다르면 400 `INVALID_PROPOSAL_DRAFT`.
+- 칸 `id`는 프론트가 만든 50자 이하 문자열이며 제안서 안에서 겹치지 않아요. 하루 최대 12곳.
+- `source=LIBRARY`는 `placeId`(내 활성 장소함 장소)만 보내면 되고 이름·카테고리·휴무·운영 정보 확인 여부는 서버가 장소함 값으로 채워요. 요청의 같은 필드는 무시해요.
+- `source=KAKAO_DIRECT`는 처음 넣을 때 `placeToken`, 이후 저장은 같은 칸 `id`와 `kakaoId`로 이전 snapshot을 이어 써요. 둘 다 없으면 400 `MAP_PLACE_REQUIRED`. `closedDays`·`operatingInfoConfirmed`는 요청 값을 써요(장소함 규칙과 같음).
+- `time`은 `HH:mm`, `meal`은 `아침`·`점심`·`저녁`·`null`. `memo`(게스트 공개 추천 문구)·`response`는 500자, `hint`는 100자 이하.
+- 가린 칸 `price`는 0~10도장. 공개 칸(`blind=false`)은 서버가 `price=0`, `hint=""`로 저장해요.
+- 응답의 `placeToken`은 항상 `null`이에요(토큰 원문을 저장하지 않음).
+
 ## 응답 타입: 현지에게 (유빈이)
 
 ```ts
 
+// regionId는 내 여행권역 id. 피드 regionId 필터 기본값·지역 선택 미리 채우기용
 export interface Region {
-  sido: string
-  sigungu: string
+  regionId: string
+  group: string
+  travelZone: string
 }
 
 export interface Me {
@@ -63,9 +103,19 @@ export interface Me {
 
 export type TripRequestStatus = 'OPEN' | 'CLOSED' | 'TRAVELED' | 'ENDED'
 
+// 의뢰서의 권역 한 줄(visit 순서대로). group·travelZone은 화면 표시용 이름
+export interface TripRegion {
+  regionId: string
+  group: string
+  travelZone: string
+  startDate: string
+  endDate: string
+}
+
 export interface TripRequestCard {
   id: string
-  region: Region
+  regions: TripRegion[]
+  // 전체 기간 = 권역 기간 min~max
   startDate: string
   endDate: string
   women: number
@@ -74,29 +124,46 @@ export interface TripRequestCard {
   purposes: string[]
   tags: string[]
   status: TripRequestStatus
+  // 제안서 기능 전까지 0
   proposalCount: number
+  // 주인이 아닌 사람이 상세를 열 때마다 +1
   viewCount: number
 }
 
 export interface TripRequestDetail extends TripRequestCard {
   excludedTransports: string[]
   notes: string
+  // AI 되묻기로 확정한 조건. "‘표현’ → 고른 답" 문장. 카드 태그에는 넣지 않음
   confirmedConditions: string[]
-  autoCloseDate: string
+  // 수정 화면에 그대로 다시 채워 보낼 수 있는 원본
+  clarifications: ClarifyAnswer[]
+  // 마지막 권역 종료일 23:59 Asia/Seoul. 유빈이가 직접 마감하면 그 전에 닫힘
+  autoCloseAt: string
   editable: boolean
 }
 
-export interface TripRequestInput {
+// 권역 1~3개, 권역별 기간. 기간끼리 겹치면 안 되고 방문 순서는 서버가 날짜순으로 매긴다.
+export interface TripRegionInput {
+  regionId: string
   startDate: string
   endDate: string
-  region: Region
+}
+
+export interface TripRequestInput {
+  regions: TripRegionInput[]
   women: number
   men: number
+  // 고른 순서 = 순위. 관광·덕질·쇼핑·효도·힐링·데이트·먹거리·호캉스·액티비티
   purposes: string[]
   budgetPerPersonWon: number
+  // 대중교통·비행기·배·자차·렌터카·택시·도보·자전거
   excludedTransports: string[]
+  // 1000자까지
   notes: string
+  // AI 되묻기에서 고른 답. 최대 3개. quote가 notes에 없으면(공백 정리 후 비교) 저장하지 않고 버림. 수정하면 통째로 교체
   clarifications: ClarifyAnswer[]
+  // "이 의뢰서로 새로 쓰기"일 때 내 이전 의뢰서 id. 작성에서만 쓰고 수정에서는 무시. 빈 문자열은 없는 것과 같음
+  sourceTripRequestId?: string | null
 }
 
 // AI 되묻기: LLM은 질문과 선택지만 만든다. 유빈이가 고른 답만 저장된다.
@@ -106,14 +173,16 @@ export interface ClarifyQuestion {
   question: string
   options: string[]
 }
+// 받은 ClarifyQuestion의 quote·question과 고른 option을 그대로 보낸다. quote 100자, question 100자, answer 30자까지
 export interface ClarifyAnswer {
-  questionId: string
+  quote: string
+  question: string
   answer: string
 }
 
 export interface MyTripRequest {
   id: string
-  region: Region
+  regions: TripRegion[]
   startDate: string
   endDate: string
   status: TripRequestStatus
@@ -134,10 +203,13 @@ export interface ProposalSummary {
   checkCount: number
   fullPriceNow: number
   unread: boolean
+  // 맞춤 점수(0~100)의 10점 구간 0~10. 맞춤순(sort=fit, 기본) 정렬 기준 [BE 추가]
+  fitGrade: number
 }
 
 export type BadgeKind = 'PASS' | 'CHECK' | 'VIOLATION'
-export type BadgeSource = 'PUBLIC_DATA' | 'AI'
+// RULE: 플래너가 확인한 운영 정보로 통과 [BE 추가]
+export type BadgeSource = 'PUBLIC_DATA' | 'AI' | 'RULE'
 
 export interface SlotBadge {
   kind: BadgeKind
@@ -158,12 +230,19 @@ export interface ProposalSlot {
   hint: string | null
   unlocked: boolean
   place: SlotContent | null
-  // 지도 위 대략 위치(0~100). 잠긴 칸은 서버가 범위만 주므로 정확한 좌표가 아니다.
+  // 지도 위치(10~90). 범위는 열린 칸으로만 잡고, 잠긴 칸은 10 단위 대략 위치다.
   mapPos: { x: number; y: number }
 }
 
 export interface SlotContent {
   name: string
+  category: PlaceCategory
+  addressName: string
+  roadAddressName: string | null
+  latitude: number
+  longitude: number
+  phone: string | null
+  placeUrl: string
   note: string
 }
 
@@ -171,6 +250,7 @@ export interface ProposalDay {
   day: number
   date: string
   slots: ProposalSlot[]
+  // legs[i]는 i번째 칸에서 다음 칸으로 가는 이동. 잠긴 칸이 끼면 "열면 보여요"
   legs: string[]
 }
 
@@ -199,7 +279,7 @@ export interface Wallet {
   bonus: number
 }
 
-export type LedgerKind = 'CHARGE' | 'BONUS' | 'UNLOCK_ALL' | 'UNLOCK_SLOT'
+export type LedgerKind = 'CHARGE' | 'BONUS' | 'UNLOCK_ALL' | 'UNLOCK_SLOT' | 'REVERSAL'
 export interface LedgerItem {
   id: string
   at: string
@@ -224,6 +304,7 @@ export interface PaymentResult {
 
 export interface UnlockedProposal {
   proposalId: string
+  tripRequestId: string
   title: string
   summary: string
   unlockedLabel: string
@@ -263,8 +344,8 @@ export interface MyPlan {
 
 ```ts
 export interface Region {
-  sido: string
-  sigungu: string
+  group: string
+  travelZone: string
 }
 
 export type PlanType = 'BASIC' | 'TRIAL' | 'PREMIUM'
@@ -280,7 +361,10 @@ export interface PlannerMe {
   trialUsed: boolean
   trialStart: string | null
   trialEnd: string | null
+  // PREMIUM일 때 이번 이용 기간의 끝. autoRenew=true면 이때 갱신하고, false면 이때 BASIC으로 돌아간다. 그 밖에는 null.
+  premiumEnd: string | null
   autoRenew: boolean
+  // 현재 MVP 상품 seed는 9,900원. 상품이 없으면 null.
   premiumMonthlyWon: number | null
 }
 
@@ -302,39 +386,83 @@ export interface FeedItem {
 }
 
 export interface FeedSummary {
+  // 아래 3개 count는 현재 페이지가 아니라 Planner 활동 지역 전체 집계다.
   openCount: number
   zeroProposalCount: number
   libraryCount: number
   items: FeedItem[]
+  nextCursor: string | null
 }
 
 export type PlaceCategory = '식당' | '카페' | '숙소' | '볼거리' | '즐길거리' | '쇼핑'
 export const CATEGORIES: PlaceCategory[] = ['식당', '카페', '숙소', '볼거리', '즐길거리', '쇼핑']
 
+export type ClosedDay =
+  | 'MONDAY'
+  | 'TUESDAY'
+  | 'WEDNESDAY'
+  | 'THURSDAY'
+  | 'FRIDAY'
+  | 'SATURDAY'
+  | 'SUNDAY'
+
 export interface LibraryPlace {
   id: string
+  kakaoId: string
   name: string
+  // 목록 표시용 '시·군·구 동·읍·면' (예: '강릉시 초당동'). 지번 주소에서 시·도와 번지를 뺀 값
   area: string
   category: PlaceCategory
   memo: string
-  closedDays: string[]
-  status: 'OPEN' | 'SUSPECT_CLOSED'
+  closedDays: ClosedDay[]
+  status: 'OPEN' | 'SUSPECT_CLOSED' | 'CLOSED'
+  verificationStatus: 'KAKAO_ONLY' | 'PUBLIC_DATA_VERIFIED'
+  closedDaysSource: 'UNCONFIRMED' | 'PLANNER_CONFIRMED'
+  publicDataCheckedAt: string | null
+  closedDaysCheckedAt: string | null
+  placeUrl: string
+  // 낙관적 잠금 버전. PATCH 본문과 DELETE 쿼리에 그대로 보내며, 다르면 409 PLACE_UPDATE_CONFLICT
+  version: number
+}
+
+export interface LibraryPlaceList {
+  items: LibraryPlace[]
+  totalCount: number
+  capacity: 300
 }
 
 // 카카오 장소 검색 결과. 직접 입력은 받지 않는다.
 export interface MapPlace {
   kakaoId: string
   name: string
+  // LibraryPlace.area와 같은 규칙. 전체 주소는 addressName·roadAddressName
   area: string
   kind: string
   category: PlaceCategory
+  addressName: string
+  roadAddressName: string | null
+  phone: string | null
+  latitude: number
+  longitude: number
+  placeUrl: string
+  // 백엔드가 확인한 카카오 검색 결과임을 증명하는 10분 유효 opaque 서명 토큰
+  placeToken: string
+}
+
+export interface PlaceSearchResult {
+  items: MapPlace[]
+  page: number
+  isEnd: boolean
 }
 
 export type BadgeKind = 'PASS' | 'CHECK' | 'VIOLATION'
 
 export interface DraftItem {
   id: string
+  source: 'LIBRARY' | 'KAKAO_DIRECT'
   placeId: string | null
+  // KAKAO_DIRECT 입력 시에만 전달하며 백엔드가 즉시 검증한 뒤 원문을 저장하지 않는다.
+  placeToken?: string | null
   kakaoId: string | null
   name: string
   category: PlaceCategory
@@ -346,6 +474,8 @@ export interface DraftItem {
   price: number
   hint: string
   response: string
+  closedDays: ClosedDay[]
+  operatingInfoConfirmed: boolean
 }
 
 export interface DraftDay {
@@ -381,6 +511,10 @@ export interface AiPick {
   placeId: string
   name: string
   reason: string
+  // 운영 정보 미확인이거나 확인한 지 30일이 지나 '확인 필요'. 그대로 넣으면 제출 검증에서 위반
+  needsCheck: boolean
+  // 의뢰서 여행권역 밖 장소(주소의 시·군·구 기준). 주소로 판단할 수 없으면 false
+  outsideRegion: boolean
 }
 
 export interface RouteResult {

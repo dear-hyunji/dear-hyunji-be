@@ -1,0 +1,192 @@
+package com.dearhyunji.planner.proposal.service;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.springframework.stereotype.Component;
+
+import com.dearhyunji.planner.library.domain.ClosedDay;
+import com.dearhyunji.planner.library.domain.LibraryPlaceStatus;
+import com.dearhyunji.planner.library.domain.PlaceVerificationStatus;
+import com.dearhyunji.planner.library.service.port.OwnedPlaceReader;
+import com.dearhyunji.planner.library.service.port.OwnedPlaceSnapshot;
+import com.dearhyunji.planner.proposal.domain.DraftContent;
+import com.dearhyunji.planner.proposal.domain.SlotSource;
+import com.dearhyunji.planner.proposal.dto.ValidationResultResponse;
+import com.dearhyunji.planner.proposal.dto.ValidationResultResponse.ItemValidation;
+import com.dearhyunji.planner.proposal.dto.ValidationResultResponse.Step;
+import com.dearhyunji.planner.proposal.service.assist.SemanticCheck;
+
+/**
+ * 제출 전 규칙 검증(F-VER-01). 판정은 코드로만 하고, 검증 화면과 제출이 같은 결과를 쓴다.
+ * VIOLATION이 하나라도 있으면 제출할 수 없다(ADR-0005: 휴무 중복·운영 정보 미확인·확인 후 30일 초과·폐업 의심).
+ * AI 의미 검증(F-VER-04)은 위반이 아닌 칸에만 CHECK(대응 방법을 적으면 PASS)로 붙이며 제출을 막지 않는다.
+ * 식약처 재료 대조는 아직 없다. 이동수단·예산은 칸에 정보가 없어 경로 검증에서 다룬다.
+ */
+@Component
+public class ProposalValidator {
+
+    static final int CONFIRMATION_VALID_DAYS = 30;
+    private static final String PASS = "PASS";
+    private static final String VIOLATION = "VIOLATION";
+    private static final String CHECK = "CHECK";
+    private static final Map<ClosedDay, String> DAY_LABELS = Map.of(
+            ClosedDay.MONDAY, "월", ClosedDay.TUESDAY, "화", ClosedDay.WEDNESDAY, "수", ClosedDay.THURSDAY, "목",
+            ClosedDay.FRIDAY, "금", ClosedDay.SATURDAY, "토", ClosedDay.SUNDAY, "일");
+
+    private final OwnedPlaceReader ownedPlaceReader;
+
+    public ProposalValidator(OwnedPlaceReader ownedPlaceReader) {
+        this.ownedPlaceReader = ownedPlaceReader;
+    }
+
+    /** @param content DraftAssembler가 방금 만든 작업본. 장소함 칸의 휴무·확인 시각은 이미 최신 장소함 값이다. */
+    public ValidationResultResponse validate(long plannerId, DraftContent content, SemanticCheck semantic,
+            LocalDateTime now) {
+        Map<Long, OwnedPlaceSnapshot> places = libraryPlaces(plannerId, content);
+        List<ItemValidation> items = new ArrayList<>();
+        List<String> problems = new ArrayList<>();
+        int emptyDays = 0;
+        int ruleViolations = 0;
+        int statusViolations = 0;
+        int aiChecks = 0;
+
+        for (DraftContent.Day day : content.days()) {
+            if (day.items().isEmpty()) {
+                emptyDays++;
+                problems.add("Day " + day.day() + "이 비어 있어요. 모든 날을 채워야 제출돼요.");
+            }
+            ClosedDay weekday = ClosedDay.valueOf(day.date().getDayOfWeek().name());
+            for (DraftContent.Item item : day.items()) {
+                OwnedPlaceSnapshot place = item.source() == SlotSource.LIBRARY
+                        ? places.get(item.libraryPlaceId())
+                        : null;
+                List<String> reasons = new ArrayList<>();
+                String statusReason = statusReason(place);
+                if (statusReason != null) {
+                    reasons.add(statusReason);
+                    statusViolations++;
+                }
+                List<String> ruleReasons = ruleReasons(item, weekday, now);
+                if (!ruleReasons.isEmpty()) {
+                    reasons.addAll(ruleReasons);
+                    ruleViolations++;
+                }
+                if (!reasons.isEmpty()) {
+                    // 규칙·영업 상태 위반이 먼저다. AI 판단은 위반을 덮거나 뒤집지 못한다.
+                    items.add(new ItemValidation(item.id(), VIOLATION,
+                            ruleReasons.isEmpty() ? "PUBLIC_DATA" : "RULE",
+                            "위반 · " + String.join(" · ", reasons), false));
+                    continue;
+                }
+                SemanticCheck.Flag flag = semantic.flags().get(item.id());
+                if (flag == null) {
+                    items.add(pass(item, place));
+                } else if (item.response() == null || item.response().isBlank()) {
+                    aiChecks++;
+                    items.add(new ItemValidation(item.id(), CHECK, "AI",
+                            "확인 필요 · ‘" + flag.condition() + "’와 겹칠 수 있어요. " + flag.reason(), true));
+                } else {
+                    items.add(new ItemValidation(item.id(), PASS, "AI", "통과 · AI 판단 (대응 방법 확인)", true));
+                }
+            }
+        }
+
+        int blindSum = content.blindPriceSum();
+        if (content.fullPrice() > blindSum) {
+            problems.add("전체 열기 가격은 칸별 합계(" + blindSum + "도장) 이하여야 해요.");
+        }
+        long violatingItems = items.stream().filter(item -> VIOLATION.equals(item.kind())).count();
+        if (violatingItems > 0) {
+            // 규칙 위반과 영업 상태 위반(폐업·폐업 의심)을 합친 칸 수다.
+            problems.add("위반 " + violatingItems + "건을 고쳐야 제출돼요.");
+        }
+
+        List<Step> steps = List.of(
+                step("1 규칙 (일수·휴무·운영 정보)", emptyDays + ruleViolations),
+                step("2 영업 상태", statusViolations),
+                semanticStep(semantic, aiChecks));
+        return new ValidationResultResponse(items, steps, problems.isEmpty(), problems);
+    }
+
+    /** 확인 필요는 제출을 막지 않는다. AI에 연결하지 못하면 통과로 보이지 않게 확인 필요로 알린다. */
+    private static Step semanticStep(SemanticCheck semantic, int aiChecks) {
+        String label = "3 AI 의미 검증";
+        return switch (semantic.status()) {
+            case NO_CONDITIONS -> new Step(label, "통과 (요청사항 없음)", PASS);
+            case UNAVAILABLE -> new Step(label, "AI 확인 못 함", CHECK);
+            case CHECKED -> aiChecks > 0
+                    ? new Step(label, "확인 필요 " + aiChecks, CHECK)
+                    : new Step(label, "통과", PASS);
+        };
+    }
+
+    /**
+     * 30일은 방문일이 아니라 검증(제출) 시점 기준이다. 방문일 기준이면 30일보다 먼 여행은 오늘 다시 확인해도
+     * 통과할 수 없다. 방문 직전 변동은 제출 전 재확인과 장소함 재검증 배치(폐업 의심)로 보완한다.
+     */
+    private static List<String> ruleReasons(DraftContent.Item item, ClosedDay weekday, LocalDateTime now) {
+        List<String> reasons = new ArrayList<>();
+        if (!item.operatingInfoConfirmed()) {
+            reasons.add("운영 정보 미확인");
+        } else if (!confirmationValid(true, item.closedDaysCheckedAt(), now)) {
+            reasons.add("운영 정보 확인 후 " + CONFIRMATION_VALID_DAYS + "일 지남");
+        }
+        if (item.closedDays().contains(weekday)) {
+            reasons.add("정기 휴무(" + DAY_LABELS.get(weekday) + ")");
+        }
+        return reasons;
+    }
+
+    /** 운영 정보를 확인했고 확인한 지 30일이 지나지 않았으면 이 규칙에 걸리지 않는다. AI 장소 추천도 같은 기준을 쓴다. */
+    public static boolean confirmationValid(boolean confirmed, LocalDateTime checkedAt, LocalDateTime now) {
+        return confirmed && checkedAt != null && !now.isAfter(checkedAt.plusDays(CONFIRMATION_VALID_DAYS));
+    }
+
+    private static String statusReason(OwnedPlaceSnapshot place) {
+        if (place == null) {
+            return null;
+        }
+        if (place.status() == LibraryPlaceStatus.CLOSED) {
+            return "폐업한 장소";
+        }
+        if (place.status() == LibraryPlaceStatus.SUSPECT_CLOSED) {
+            return "폐업 의심 장소";
+        }
+        return null;
+    }
+
+    private static ItemValidation pass(DraftContent.Item item, OwnedPlaceSnapshot place) {
+        boolean publicData = place != null && place.verificationStatus() == PlaceVerificationStatus.PUBLIC_DATA_VERIFIED;
+        return publicData
+                ? new ItemValidation(item.id(), PASS, "PUBLIC_DATA", "통과 · 공공데이터 기준", false)
+                : new ItemValidation(item.id(), PASS, "RULE", "통과 · 운영 정보 확인", false);
+    }
+
+    private static Step step(String label, int violations) {
+        return violations > 0
+                ? new Step(label, "위반 " + violations, VIOLATION)
+                : new Step(label, "통과", PASS);
+    }
+
+    /** 영업 상태·공공데이터 확인 여부는 작업본에 저장하지 않으므로 검증할 때 장소함에서 지금 값을 읽는다. */
+    private Map<Long, OwnedPlaceSnapshot> libraryPlaces(long plannerId, DraftContent content) {
+        Set<Long> ids = new LinkedHashSet<>();
+        for (DraftContent.Item item : content.allItems()) {
+            if (item.source() == SlotSource.LIBRARY) {
+                ids.add(item.libraryPlaceId());
+            }
+        }
+        Map<Long, OwnedPlaceSnapshot> places = new HashMap<>();
+        if (!ids.isEmpty()) {
+            ownedPlaceReader.getOwnedActivePlaces(plannerId, List.copyOf(ids))
+                    .forEach(place -> places.put(place.libraryPlaceId(), place));
+        }
+        return places;
+    }
+}
