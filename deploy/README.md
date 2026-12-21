@@ -62,10 +62,21 @@ docker compose -f docker-compose.prod.yml logs -f backend
 
 ## 6. 다시 배포
 
+`main`에 머지되면 GitHub Actions가 자동으로 배포한다(9번). 손으로 돌릴 때도 같은 스크립트를 쓴다.
+
 ```bash
-cd ~/app/dear-hyunji-be && git pull && cd ../dear-hyunji-fe && git pull
-cd ../dear-hyunji-be/deploy && docker compose -f docker-compose.prod.yml up -d --build
+bash ~/app/dear-hyunji-be/deploy/deploy.sh
 ```
+
+`deploy.sh`가 하는 일:
+
+1. 서버 잠금(`~/.deploy.lock`)을 잡는다. BE·FE 배포가 겹치면 하나씩 돈다.
+2. mysql이 떠 있으면 `~/backups/db-날짜.sql.gz`로 덤프한다. 최근 14개만 남긴다(`BACKUP_KEEP`).
+3. BE·FE 둘 다 `git fetch` 뒤 `checkout -B main origin/main`. 서버에서 고친 추적 파일이 있으면 여기서 멈춘다.
+4. `docker compose up -d --build`.
+5. 서버 안에서 `/api/regions`, guest, planner가 200인지 최대 3분 본다. 실패하면 백엔드·웹 로그 끝을 찍고 실패로 끝난다.
+
+다른 브랜치로 띄우려면 `DEPLOY_BRANCH=develop bash …/deploy.sh`.
 
 ## 7. DB 백업·복구
 
@@ -103,6 +114,51 @@ docker compose -f docker-compose.prod.yml run --rm --no-deps -v ~/licenses:/data
 - 끝나면 업종마다 동기화 기준 시점이 파일의 가장 늦은 갱신 시점으로 맞춰진다. 초기 적재를 안 한 업종은 일간 동기화가 건너뛴다(API로 전국을 읽지 않음).
 - 일간 동기화에는 `.env`의 `PUBLIC_DATA_SERVICE_KEY`가 있어야 한다. 결과는 `public_business_sync_states`의 `last_success_point`·`last_error`와 백엔드 로그(`인허가데이터 동기화`)로 본다.
 - 04:10 무렵에는 초기 적재를 돌리지 않는다(같은 행을 동시에 쓰면 한쪽이 다시 시도해 느려진다).
+
+## 9. 자동 배포 (CD)
+
+```
+BE main push → Backend CI(check) 통과 → Deploy ┐
+FE main push → FE 빌드 통과        → Deploy ┴ SSH → deploy.sh (서버 잠금으로 하나씩)
+```
+
+두 저장소의 `.github/workflows/deploy.yml`이 같은 서버 스크립트를 부른다. Actions 탭의 Deploy → Run workflow로 손으로도 돌릴 수 있다.
+
+### 처음 한 번 설정
+
+1. 배포 전용 키를 만든다(아무 PC에서). 비밀번호는 비워 둔다.
+
+```bash
+ssh-keygen -t ed25519 -N "" -C "github-actions-deploy" -f deploy_key
+```
+
+2. 서버 `~/.ssh/authorized_keys`에 `deploy_key.pub`을 한 줄로 넣는다. 앞에 옵션을 붙여 이 키로는 배포 스크립트만 돌게 한다.
+
+```
+command="bash /home/ubuntu/app/dear-hyunji-be/deploy/deploy.sh",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty ssh-ed25519 AAAA... github-actions-deploy
+```
+
+3. BE·FE 두 저장소 Settings → Secrets and variables → Actions에 같은 값을 넣는다.
+
+| 이름 | 값 |
+|---|---|
+| `DEPLOY_HOST` | 탄력적 IP (예: `13.209.127.233`) |
+| `DEPLOY_USER` | `ubuntu` |
+| `DEPLOY_SSH_KEY` | `deploy_key` 파일 내용 전체(개인키) |
+
+4. 넣은 뒤 `deploy_key` 파일은 지운다. 키를 바꿀 땐 1~3을 다시 하고 authorized_keys의 옛 줄을 지운다.
+
+### 사람 접속
+
+- 팀원은 각자 자기 SSH 공개키를 `authorized_keys`에 한 줄씩 넣는다(옵션 없이). `.pem`이나 개인키를 주고받지 않는다.
+- 빠진 사람은 그 줄만 지우면 된다. 브라우저 접속은 EC2 Instance Connect로도 된다.
+- GitHub Actions 러너 IP가 매번 달라 보안 그룹 22번은 0.0.0.0/0으로 둔다. 대신 비밀번호 로그인은 꺼 둔다(Ubuntu 기본값, `PasswordAuthentication no`).
+
+### 켜는 순서
+
+1. `develop` → `main` PR을 **Create a merge commit**으로 머지한다(스쿼시하면 main이 develop의 조상이 아니게 된다).
+2. 서버를 main으로 바꾼다: `DEPLOY_BRANCH=main bash ~/app/dear-hyunji-be/deploy/deploy.sh`가 처음 한 번 통과하는지 본다. 스크립트가 아직 서버에 없으면 BE만 `git fetch && git checkout -B main origin/main` 한 뒤 돌린다.
+3. 위의 키·Secrets를 넣는다. 그다음 main 머지부터 자동 배포된다.
 
 ## 확인할 것
 
