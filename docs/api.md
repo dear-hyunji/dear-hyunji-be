@@ -29,7 +29,7 @@
 | POST | `/api/me/setup` | `setup` | `Me` |  |
 | PATCH | `/api/me/nickname` | `changeNickname` | `Me` | 앞뒤 공백을 자른 뒤 2~12자 한글·영문·숫자(400 `INVALID_NICKNAME`), 중복 허용. 설정 전 409 `SETUP_REQUIRED` |
 | PATCH | `/api/me/region` | `changeRegion` | `Me` | 마지막 변경(처음엔 첫 정보 설정) 뒤 30일이 지나야 바꿈(429 `REGION_CHANGE_TOO_SOON`, message에 남은 일수). 같은 지역이면 지역 검증 없이 그대로 200. 빈 값 400 `REGION_REQUIRED`, 고를 수 없는 지역 400 `REGION_INVALID`. 설정 전 409 `SETUP_REQUIRED` |
-| GET | `/api/regions` | `regions` | `RegionGroup[]` | 인증 불필요 |
+| GET | `/api/regions` | `regions` | `RegionGroup[]` | 인증 불필요. 여행권역마다 포함된 시·군·구(`districts`) |
 | GET | `/api/trip-requests?regionId={regionId?}&sort={views,latest}&cursor={cursor?}&limit={1..100}` | `feed` | `CursorPage<TripRequestCard>` | 인증 불필요. 모집 중 먼저, 그다음 마감. 여행 완료·종료는 제외. sort 기본 `views`, regionId 없으면 전체 |
 | POST | `/api/trip-requests/clarify` | `clarify` | `ClarifyQuestion[]` | 최초 설정 필요. 계정당 1시간 10번(넘으면 429), 같은 요청사항은 10분 동안 지난 결과(횟수 안 셈). AI 실패 시 `[]` |
 | POST | `/api/trip-requests` | `createRequest` | `201 { id: string }` |  |
@@ -62,7 +62,7 @@
 | POST | `/api/auth/logout` | `logout` | `void` |  |
 | POST | `/api/planner/me/onboarding` | `onboard` | `PlannerMe` |  |
 | PATCH | `/api/planner/me/region` | `changeRegion` | `PlannerMe` |  |
-| GET | `/api/regions` | `regions` | `RegionGroup[]` | 인증 불필요 |
+| GET | `/api/regions` | `regions` | `RegionGroup[]` | 인증 불필요. 여행권역마다 포함된 시·군·구(`districts`) |
 | GET | `/api/planner/me/feed?sort={deadline,latest}&hideProposed={hideProposed}&cursor={cursor?}&limit={1..100}` | `feed` | `FeedSummary` | 내 활동 권역 줄이 있는 모집 중(`OPEN`) 의뢰서. 내가 여행자로 쓴 의뢰서는 빠짐. sort 기본 `deadline`(자동 마감 빠른 순), `latest`(최신 등록 순). `hideProposed=true`면 이미 제출한 의뢰서를 뺌(임시저장은 안 뺌). `startDate`·`endDate`는 내 권역 줄 기간, `deadline`은 자동 마감 시각(+09:00 ISO-8601), `urgent`는 마감까지 48시간 이하. `proposalCount`는 제출된 제안서 수(임시저장 제외), `myProposalId`는 내가 제출한 제안서. `openCount`·`zeroProposalCount`·`libraryCount`는 페이지가 아닌 권역 전체 집계(숨기기와 무관). cursor는 정렬·숨기기·권역에 묶임(다르면 400 `INVALID_CURSOR`) |
 | GET | `/api/planner/places/search?q={q}&page={1..45}&size={1..15}` | `searchMap` | `PlaceSearchResult` | Planner 전용 카카오 장소 검색. `placeToken` 유효기간 10분 |
 | GET | `/api/planner/me/library-places?category={category?}&status={status?}` | `library` | `LibraryPlaceList` | 활성 장소만 조회, 최대 300곳 |

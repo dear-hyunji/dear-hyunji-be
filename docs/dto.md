@@ -27,8 +27,13 @@ export interface RegionOption {
   name: string
 }
 
+export interface TravelZoneOption extends RegionOption {
+  // 이 권역에 들어가는 시·군·구. 시·도 전체면 "부산 전역"처럼 한 줄
+  districts: string[]
+}
+
 export interface RegionGroup extends RegionOption {
-  travelZones: RegionOption[]
+  travelZones: TravelZoneOption[]
 }
 ```
 

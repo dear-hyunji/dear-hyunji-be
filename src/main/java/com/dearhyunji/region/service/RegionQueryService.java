@@ -4,13 +4,16 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.region.domain.Region;
+import com.dearhyunji.region.domain.RegionDistrict;
 import com.dearhyunji.region.domain.RegionType;
 import com.dearhyunji.region.dto.RegionGroupResponse;
 import com.dearhyunji.region.dto.RegionOptionResponse;
 import com.dearhyunji.region.repository.ActiveRegionRow;
+import com.dearhyunji.region.repository.RegionDistrictRepository;
 import com.dearhyunji.region.repository.RegionRepository;
 import com.dearhyunji.region.service.port.RegionReader;
 import com.dearhyunji.region.service.port.RegionSnapshot;
@@ -23,9 +26,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class RegionQueryService implements RegionReader {
 
     private final RegionRepository regionRepository;
+    private final RegionDistrictRepository districtRepository;
 
-    public RegionQueryService(RegionRepository regionRepository) {
+    public RegionQueryService(RegionRepository regionRepository, RegionDistrictRepository districtRepository) {
         this.regionRepository = regionRepository;
+        this.districtRepository = districtRepository;
     }
 
     public List<RegionGroupResponse> getActiveRegionTree() {
@@ -33,6 +38,9 @@ public class RegionQueryService implements RegionReader {
                 RegionType.REGION_GROUP,
                 RegionType.TRAVEL_ZONE
         );
+        Map<Long, List<String>> districts = districtRepository.findAllByOrderByRegionIdAscDisplayOrderAsc().stream()
+                .collect(Collectors.groupingBy(RegionDistrict::getRegionId,
+                        Collectors.mapping(RegionDistrict::displayName, Collectors.toList())));
         Map<Long, RegionGroupAccumulator> groups = new LinkedHashMap<>();
 
         for (ActiveRegionRow row : rows) {
@@ -47,7 +55,8 @@ public class RegionQueryService implements RegionReader {
             group.travelZones().add(new RegionOptionResponse(
                     String.valueOf(row.getTravelZoneId()),
                     row.getTravelZoneCode(),
-                    row.getTravelZoneName()
+                    row.getTravelZoneName(),
+                    districts.getOrDefault(row.getTravelZoneId(), List.of())
             ));
         }
 
