@@ -26,13 +26,15 @@ import com.dearhyunji.planner.businessstatus.domain.PublicBusinessSource;
 
 /**
  * 행정안전부 지방행정 인허가데이터 Open API (ADR-0006 "실제 호출로 확인한 것").
- * {baseUrl}/{업종 경로}/info?serviceKey&pageNo&numOfRows&returnType=json&cond[DAT_UPDT_PNT::GTE]=...
+ * {baseUrl}/{업종 경로}/info?serviceKey&pageNo&numOfRows&returnType=json&cond[DAT_UPDT_PNT::GTE]=yyyyMMddHHmmss
+ * 갱신 시점 조건 값은 숫자만 붙여 쓴다. 응답의 DAT_UPDT_PNT 형식(yyyy-MM-dd HH:mm:ss)으로 보내면 날짜와 상관없이 같은 건수가 와서
+ * 걸러지지 않는다(2026-12-21 실제 호출로 확인).
  * 서비스 키에는 '+'·'/'·'='가 들어 있어 RestClient의 URI 템플릿 인코딩에 맡기지 않고 값을 직접 인코딩한다.
  */
 @Component
 public class PublicBusinessApiClient implements PublicBusinessApi {
 
-    static final DateTimeFormatter UPDATED_SINCE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    static final DateTimeFormatter UPDATED_SINCE = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private final PublicBusinessSyncProperties properties;
     private final RestClient restClient;

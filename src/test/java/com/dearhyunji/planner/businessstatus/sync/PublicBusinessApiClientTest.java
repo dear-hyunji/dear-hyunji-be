@@ -37,7 +37,7 @@ class PublicBusinessApiClientTest {
         assertThat(uri).startsWith("https://apis.example/1741000/general_restaurants/info?")
                 .contains("serviceKey=ab%2Bc%2Fd%3D%3D")
                 .contains("pageNo=2&numOfRows=100&returnType=json")
-                .contains("cond%5BDAT_UPDT_PNT%3A%3AGTE%5D=2026-12-18%2004%3A10%3A00");
+                .contains("cond%5BDAT_UPDT_PNT%3A%3AGTE%5D=20261218041000");
     }
 
     @Test
