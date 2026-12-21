@@ -87,7 +87,7 @@ docker compose -f docker-compose.prod.yml exec -T mysql sh -c 'mysql -uroot -p"$
 
 ```bash
 cd ~/app/dear-hyunji-be/deploy
-docker compose -f docker-compose.prod.yml run --rm --no-deps -v ~/licenses:/data:ro \
+flock ~/.deploy.lock docker compose -f docker-compose.prod.yml run --rm --no-deps -v ~/licenses:/data:ro \
   -e JAVA_TOOL_OPTIONS=-Xmx384m backend \
   --spring.profiles.active=prod,license-import --spring.main.web-application-type=none \
   --app.scheduling.enabled=false --app.public-business.import.dry-run=true \
@@ -103,6 +103,7 @@ docker compose -f docker-compose.prod.yml run --rm --no-deps -v ~/licenses:/data
 - 끝나면 업종마다 동기화 기준 시점이 파일의 가장 늦은 갱신 시점으로 맞춰진다. 초기 적재를 안 한 업종은 일간 동기화가 건너뛴다(API로 전국을 읽지 않음).
 - 일간 동기화에는 `.env`의 `PUBLIC_DATA_SERVICE_KEY`가 있어야 한다. 결과는 `public_business_sync_states`의 `last_success_point`·`last_error`와 백엔드 로그(`인허가데이터 동기화`)로 본다.
 - 04:10 무렵에는 초기 적재를 돌리지 않는다(같은 행을 동시에 쓰면 한쪽이 다시 시도해 느려진다).
+- 명령 앞의 `flock ~/.deploy.lock`은 배포 스크립트(`deploy.sh`)와 같은 잠금이다. 배포 중이면 끝날 때까지 기다렸다가 적재하고, 적재 중에 온 배포는 적재가 끝난 뒤에 돈다(배포 전 백업·백엔드 재시작과 겹치지 않게). 배포는 15분까지만 기다리므로 적재가 그보다 길면 그사이 온 배포가 실패한다. 적재 뒤 Actions의 Deploy를 다시 돌리면 된다.
 
 ## 확인할 것
 
