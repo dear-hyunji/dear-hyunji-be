@@ -3,6 +3,7 @@ package com.dearhyunji.common.security;
 import java.util.List;
 
 import org.springframework.context.annotation.Bean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -20,6 +21,8 @@ import com.dearhyunji.auth.security.OAuthLoginFailureHandler;
 import com.dearhyunji.auth.security.OAuthLoginSuccessHandler;
 import com.dearhyunji.auth.security.RedirectSavingAuthorizationRequestResolver;
 
+// 웹 서버 없이 띄우는 배치·적재 실행(license-import 등)에는 HttpSecurity가 없어 보안 필터 체인을 만들지 않는다.
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
 
