@@ -115,6 +115,101 @@ class PlannerProposalControllerIntegrationTest {
     }
 
     @Test
+    void 임시저장만_한_제안서는_임시저장_목록에_있다가_제출하면_내_목록으로_옮겨간다() throws Exception {
+        long accountId = plannerAccount();
+        long placeId = libraryPlace(accountId);
+        long requestId = request();
+
+        mockMvc.perform(put(PATH + "/draft").param("requestId", String.valueOf(requestId))
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(requestId, placeId, false)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get(PATH + "/drafts").with(login(accountId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].requestId").value(String.valueOf(requestId)))
+                .andExpect(jsonPath("$[0].editState").value("EDITABLE"))
+                .andExpect(jsonPath("$[0].unlockCount").value(0));
+        mockMvc.perform(get(PATH).with(login(accountId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        mockMvc.perform(post(PATH).with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(requestId, placeId, true)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get(PATH + "/drafts").with(login(accountId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get(PATH).with(login(accountId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void 제출한_제안서는_제출_뒤_임시저장과_상관없이_제출본을_보기_전용으로_돌려준다() throws Exception {
+        long accountId = plannerAccount();
+        long placeId = libraryPlace(accountId);
+        long requestId = request();
+        String proposalId = submit(accountId, requestId, placeId);
+
+        // 제출 뒤 작업본만 고친다. 게스트에게 보이는 제출본은 그대로여야 한다.
+        mockMvc.perform(put(PATH + "/draft").param("requestId", String.valueOf(requestId))
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(requestId, placeId, true).replace("\"추천\"", "\"고치는 중\"")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.days[0].items[0].memo").value("고치는 중"));
+
+        mockMvc.perform(get(PATH + "/" + proposalId).with(login(accountId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(proposalId))
+                .andExpect(jsonPath("$.requestId").value(String.valueOf(requestId)))
+                .andExpect(jsonPath("$.locked").value(true))
+                .andExpect(jsonPath("$.fullPrice").value(0))
+                .andExpect(jsonPath("$.days.length()").value(2))
+                .andExpect(jsonPath("$.days[0].date").value(base.toString()))
+                .andExpect(jsonPath("$.days[1].date").value(base.plusDays(1).toString()))
+                .andExpect(jsonPath("$.days[0].items[0].memo").value("추천"))
+                .andExpect(jsonPath("$.days[0].items[0].name").value("컨트롤러 카페"))
+                .andExpect(jsonPath("$.days[0].items[0].category").value("카페"))
+                .andExpect(jsonPath("$.days[0].items[0].placeId").value(String.valueOf(placeId)))
+                .andExpect(jsonPath("$.days[0].items[0].time").value("12:00"))
+                .andExpect(jsonPath("$.days[0].items[0].meal").value("점심"))
+                .andExpect(jsonPath("$.days[0].items[0].operatingInfoConfirmed").value(true))
+                .andExpect(jsonPath("$.days[1].items.length()").value(1));
+    }
+
+    @Test
+    void 제출본_보기는_남의_제안서_제출_안_한_제안서_잘못된_ID면_404다() throws Exception {
+        long ownerId = plannerAccount();
+        long placeId = libraryPlace(ownerId);
+        String proposalId = submit(ownerId, request(), placeId);
+
+        long otherId = plannerAccount();
+        mockMvc.perform(get(PATH + "/" + proposalId).with(login(otherId)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+
+        long draftRequestId = request();
+        mockMvc.perform(put(PATH + "/draft").param("requestId", String.valueOf(draftRequestId))
+                        .with(login(ownerId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(draftRequestId, placeId, false)))
+                .andExpect(status().isOk());
+        long draftId = jdbcTemplate.queryForObject(
+                "select id from proposals where trip_request_id = ?", Long.class, draftRequestId);
+        mockMvc.perform(get(PATH + "/" + draftId).with(login(ownerId)))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get(PATH + "/abc").with(login(ownerId)))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void 제출_규칙_위반은_422와_첫_번째_문제를_돌려준다() throws Exception {
         long accountId = plannerAccount();
         long placeId = libraryPlace(accountId);
@@ -219,6 +314,15 @@ class PlannerProposalControllerIntegrationTest {
 
         assertThat(jdbcTemplate.queryForObject(
                 "select count(*) from proposals where trip_request_id = ?", Long.class, requestId)).isZero();
+    }
+
+    private String submit(long accountId, long requestId, long placeId) throws Exception {
+        String response = mockMvc.perform(post(PATH).with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body(requestId, placeId, true)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return response.replaceAll(".*\"proposalId\":\"(\\d+)\".*", "$1");
     }
 
     private String body(long requestId, long placeId, boolean fillSecondDay) {

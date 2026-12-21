@@ -46,6 +46,14 @@ public interface ProposalRepository extends JpaRepository<Proposal, Long> {
             """)
     List<Proposal> findSubmittedByPlanner(@Param("plannerId") Long plannerId);
 
+    /** 한 번도 제출하지 않은 작업본 목록. 최근 저장 순. idx_proposals_planner_status를 탄다. */
+    @Query("""
+            select p from Proposal p
+            where p.plannerId = :plannerId and p.status = com.dearhyunji.planner.proposal.domain.ProposalStatus.DRAFT
+            order by p.updatedAt desc, p.id desc
+            """)
+    List<Proposal> findDraftsByPlanner(@Param("plannerId") Long plannerId);
+
     long countByTripRequestIdAndStatusNot(Long tripRequestId, ProposalStatus status);
 
     /** 의뢰서별 제출된 제안서 수(임시저장 제외). 제출본이 없는 의뢰서는 결과에 없다. */

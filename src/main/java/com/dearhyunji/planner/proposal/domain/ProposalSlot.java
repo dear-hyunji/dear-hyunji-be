@@ -281,6 +281,18 @@ public class ProposalSlot {
         return hint;
     }
 
+    public String getResponse() {
+        return response;
+    }
+
+    public boolean isOperatingInfoConfirmed() {
+        return closedDaysSource == ClosedDaysSource.PLANNER_CONFIRMED;
+    }
+
+    public LocalDateTime getClosedDaysCheckedAt() {
+        return closedDaysCheckedAt;
+    }
+
     public BadgeKind getBadgeKind() {
         return badgeKind;
     }
