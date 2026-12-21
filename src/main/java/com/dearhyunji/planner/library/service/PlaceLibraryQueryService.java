@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.planner.library.domain.ClosedDaysSource;
 import com.dearhyunji.planner.library.domain.LibraryPlaceStatus;
 import com.dearhyunji.planner.library.domain.PlaceCategory;
 import com.dearhyunji.planner.library.domain.PlaceLibraryErrorCode;
@@ -78,7 +79,11 @@ public class PlaceLibraryQueryService implements OwnedPlaceReader, Recommendable
                         item.getCategory(),
                         item.getKakaoCategoryName(),
                         item.getMemo(),
-                        item.getClosedDays()))
+                        item.getAddressName(),
+                        item.getRoadAddressName(),
+                        item.getClosedDays(),
+                        item.getClosedDaysSource() == ClosedDaysSource.PLANNER_CONFIRMED,
+                        item.getClosedDaysCheckedAt()))
                 .toList();
     }
 

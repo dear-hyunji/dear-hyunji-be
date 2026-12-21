@@ -27,8 +27,13 @@ export interface RegionOption {
   name: string
 }
 
+export interface TravelZoneOption extends RegionOption {
+  // 이 권역에 들어가는 시·군·구. 시·도 전체면 "부산 전역"처럼 한 줄
+  districts: string[]
+}
+
 export interface RegionGroup extends RegionOption {
-  travelZones: RegionOption[]
+  travelZones: TravelZoneOption[]
 }
 ```
 
@@ -504,6 +509,10 @@ export interface AiPick {
   placeId: string
   name: string
   reason: string
+  // 운영 정보 미확인이거나 확인한 지 30일이 지나 '확인 필요'. 그대로 넣으면 제출 검증에서 위반
+  needsCheck: boolean
+  // 의뢰서 여행권역 밖 장소(주소의 시·군·구 기준). 주소로 판단할 수 없으면 false
+  outsideRegion: boolean
 }
 
 export interface RouteResult {

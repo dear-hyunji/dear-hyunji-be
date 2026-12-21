@@ -134,14 +134,18 @@ public class ProposalValidator {
         List<String> reasons = new ArrayList<>();
         if (!item.operatingInfoConfirmed()) {
             reasons.add("운영 정보 미확인");
-        } else if (item.closedDaysCheckedAt() == null
-                || now.isAfter(item.closedDaysCheckedAt().plusDays(CONFIRMATION_VALID_DAYS))) {
+        } else if (!confirmationValid(true, item.closedDaysCheckedAt(), now)) {
             reasons.add("운영 정보 확인 후 " + CONFIRMATION_VALID_DAYS + "일 지남");
         }
         if (item.closedDays().contains(weekday)) {
             reasons.add("정기 휴무(" + DAY_LABELS.get(weekday) + ")");
         }
         return reasons;
+    }
+
+    /** 운영 정보를 확인했고 확인한 지 30일이 지나지 않았으면 이 규칙에 걸리지 않는다. AI 장소 추천도 같은 기준을 쓴다. */
+    public static boolean confirmationValid(boolean confirmed, LocalDateTime checkedAt, LocalDateTime now) {
+        return confirmed && checkedAt != null && !now.isAfter(checkedAt.plusDays(CONFIRMATION_VALID_DAYS));
     }
 
     private static String statusReason(OwnedPlaceSnapshot place) {
