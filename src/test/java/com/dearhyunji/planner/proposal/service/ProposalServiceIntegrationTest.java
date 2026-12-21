@@ -305,6 +305,53 @@ class ProposalServiceIntegrationTest {
     }
 
     @Test
+    void 맞춤순은_10점_구간_다음에_현지력_프리미엄_순이고_점수_없는_옛_제안서는_처음_볼_때_채운다() {
+        String guestProviderId = "fit-guest-" + UUID.randomUUID();
+        long guestAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, guestProviderId);
+        long guestProfileId = guestFixture.guestProfile(guestProviderId);
+        long requestId = tripRequestCommandService.create(guestAccountId, input());
+
+        // 목적은 힐링·먹거리. 카페만 둔 제안서는 코드 점수 60 + AI 없음 20 → 80점(8구간), 쇼핑만 둔 제안서는 30 + 20 → 50점(5구간).
+        long reviewed = planner();
+        long premium = trialPlanner();
+        long plain = planner();
+        long premiumOffTopic = trialPlanner();
+        long reviewedProposal = commandService.submit(reviewed,
+                fullDraft(requestId, libraryPlace(reviewed, "fit-a", Set.of(), true), 0));
+        long premiumProposal = commandService.submit(premium,
+                fullDraft(requestId, libraryPlace(premium, "fit-b", Set.of(), true), 0));
+        long plainProposal = commandService.submit(plain,
+                fullDraft(requestId, libraryPlace(plain, "fit-c", Set.of(), true), 0));
+        long offTopicProposal = commandService.submit(premiumOffTopic,
+                fullDraft(requestId, libraryPlace(premiumOffTopic, "fit-d", PlaceCategory.SHOPPING), 0));
+        // 후기 100점 하나로 현지력 58. 나머지는 50.
+        jdbcTemplate.update("""
+                insert into reviews (guest_profile_id, proposal_id, planner_id, trip_request_id, score, text,
+                                     score_month, created_at)
+                values (?, ?, ?, ?, 100, '', ?, ?)
+                """, guestProfileId, reviewedProposal, reviewed, requestId, base.withDayOfMonth(1),
+                base.atStartOfDay());
+        // 이 컬럼 전에 제출한 제안서처럼 점수를 비운다.
+        jdbcTemplate.update("update proposals set fit_score = null where id = ?", plainProposal);
+
+        List<ProposalSummaryResponse> byFit = receivedProposals.list(guestAccountId, requestId,
+                ProposalListSort.from(null));
+
+        // 같은 10구간이면 현지력 높은 순, 현지력도 같으면 프리미엄이 먼저. 구간이 낮으면 프리미엄이어도 뒤다.
+        assertThat(byFit).extracting(ProposalSummaryResponse::id).containsExactly(
+                String.valueOf(reviewedProposal), String.valueOf(premiumProposal), String.valueOf(plainProposal),
+                String.valueOf(offTopicProposal));
+        assertThat(byFit).extracting(ProposalSummaryResponse::fitGrade).containsExactly(8, 8, 8, 5);
+        assertThat(jdbcTemplate.queryForObject("select fit_score from proposals where id = ?", Integer.class,
+                plainProposal)).isEqualTo(80);
+        assertThat(jdbcTemplate.queryForObject("select fit_score from proposals where id = ?", Integer.class,
+                offTopicProposal)).isEqualTo(50);
+        // 현지력순은 그대로 현지력이 먼저다.
+        assertThat(receivedProposals.list(guestAccountId, requestId, ProposalListSort.SCORE).getFirst().id())
+                .isEqualTo(String.valueOf(reviewedProposal));
+    }
+
+    @Test
     void 받은_제안서_상세는_연_칸만_장소를_보여주고_처음_열면_읽음을_남긴다() {
         String guestProviderId = "proposal-guest-" + UUID.randomUUID();
         long guestAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, guestProviderId);
@@ -425,7 +472,8 @@ class ProposalServiceIntegrationTest {
         expectCode(() -> receivedProposals.list(noProfileAccountId, requestId, ProposalListSort.SCORE),
                 "SETUP_REQUIRED");
         expectCode(() -> ProposalListSort.from("views"), "BAD_REQUEST");
-        assertThat(ProposalListSort.from(null)).isEqualTo(ProposalListSort.SCORE);
+        assertThat(ProposalListSort.from(null)).isEqualTo(ProposalListSort.FIT);
+        assertThat(ProposalListSort.from("fit")).isEqualTo(ProposalListSort.FIT);
     }
 
     @Test
@@ -885,6 +933,14 @@ class ProposalServiceIntegrationTest {
         return plannerProfileService.onboard(accountId, zoneIds.get(0)).plannerId();
     }
 
+    long trialPlanner() {
+        long accountId = accountLinkService.findOrCreateAccount(
+                AuthProvider.GOOGLE, "proposal-planner-" + UUID.randomUUID());
+        long plannerId = plannerProfileService.onboard(accountId, zoneIds.get(0)).plannerId();
+        subscriptionService.startTrial(plannerId, accountId);
+        return plannerId;
+    }
+
     long request() {
         String providerId = "proposal-guest-" + UUID.randomUUID();
         long accountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, providerId);
@@ -900,8 +956,17 @@ class ProposalServiceIntegrationTest {
     }
 
     long libraryPlace(long plannerId, String kakaoPlaceId, Set<ClosedDay> closedDays, boolean confirmed) {
+        return libraryPlace(plannerId, kakaoPlaceId, PlaceCategory.CAFE, closedDays, confirmed);
+    }
+
+    long libraryPlace(long plannerId, String kakaoPlaceId, PlaceCategory category) {
+        return libraryPlace(plannerId, kakaoPlaceId, category, Set.of(), true);
+    }
+
+    long libraryPlace(long plannerId, String kakaoPlaceId, PlaceCategory category, Set<ClosedDay> closedDays,
+            boolean confirmed) {
         return placeLibraryCommandService.register(plannerId, new PlaceRegistrationCommand(
-                kakaoPlaceId.substring(0, Math.min(kakaoPlaceId.length(), 12)) + "-" + UUID.randomUUID(), "장소함 카페", PlaceCategory.CAFE, "음식점 > 카페",
+                kakaoPlaceId.substring(0, Math.min(kakaoPlaceId.length(), 12)) + "-" + UUID.randomUUID(), "장소함 카페", category, "음식점 > 카페",
                 "033-123-4567", "강원특별자치도 강릉시 창해로 1", null,
                 new BigDecimal("128.12345678"), new BigDecimal("37.12345678"),
                 "https://place.map.kakao.com/123", "내부 메모", closedDays, confirmed)).id();

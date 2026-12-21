@@ -81,6 +81,14 @@ public interface ProposalRepository extends JpaRepository<Proposal, Long> {
     List<Proposal> findSubmittedByTripRequest(@Param("tripRequestId") Long tripRequestId);
 
     /**
+     * 맞춤순 점수가 없는 옛 제안서에 점수를 한 번 채운다. 그사이 다시 제출해 점수가 생겼으면 덮지 않는다.
+     * 엔티티를 고쳐 저장하면 모든 컬럼을 다시 써서 동시에 들어온 제출을 덮을 수 있어 이 컬럼만 조건부로 바꾼다.
+     */
+    @Modifying
+    @Query("update Proposal p set p.fitScore = :fitScore where p.id = :id and p.fitScore is null")
+    int fillFitScore(@Param("id") Long id, @Param("fitScore") int fitScore);
+
+    /**
      * 의뢰서 수정·삭제 트랜잭션에서 임시저장 제안서를 지운다. 임시저장에는 칸 행이 없다.
      * 호출자(TripRequest)의 영속성 컨텍스트를 비우지 않도록 clearAutomatically를 쓰지 않는다.
      */

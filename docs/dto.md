@@ -203,6 +203,8 @@ export interface ProposalSummary {
   checkCount: number
   fullPriceNow: number
   unread: boolean
+  // 맞춤 점수(0~100)의 10점 구간 0~10. 맞춤순(sort=fit, 기본) 정렬 기준 [BE 추가]
+  fitGrade: number
 }
 
 export type BadgeKind = 'PASS' | 'CHECK' | 'VIOLATION'

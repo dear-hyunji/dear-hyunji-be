@@ -53,7 +53,7 @@ public class ReceivedProposalController {
     @SecurityRequirement(name = "sessionCookie")
     List<ProposalSummaryResponse> list(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
             @PathVariable String tripRequestId,
-            @Parameter(description = "score(현지력순, 기본) 또는 latest(최신순)")
+            @Parameter(description = "fit(맞춤순, 기본), score(현지력순) 또는 latest(최신순)")
             @RequestParam(required = false) String sort) {
         return queryService.list(loginUser.accountId(), parseId(tripRequestId), ProposalListSort.from(sort));
     }
