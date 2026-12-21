@@ -14,7 +14,7 @@ import com.dearhyunji.planner.proposal.dto.RouteResultResponse;
 
 /**
  * 칸 사이 이동을 좌표로 추정한다. 외부 길찾기 없이 직선거리 × 우회 계수로 도로 거리를 잡고 수단별 평균 속도로 시간을 낸다.
- * 가까우면 도보, 멀면 자차·렌터카 → 대중교통 → 택시 순으로 의뢰서에서 빼지 않은 수단을 고른다.
+ * 가까우면 도보, 멀면 자차 → 대중교통 → 렌터카 → 택시 순으로 의뢰서에서 빼지 않은 수단을 고른다.
  */
 public final class RouteEstimator {
 
@@ -105,11 +105,13 @@ public final class RouteEstimator {
         if (!excluded.contains(Transport.OWN_CAR)) {
             return Mode.OWN_CAR;
         }
-        if (!excluded.contains(Transport.RENTAL_CAR)) {
-            return Mode.RENTAL_CAR;
-        }
+        // 자차를 뺀 여행자는 차를 가져오지 않는다. 렌터카는 따로 빌려야 하니 대중교통을 먼저 쓰고,
+        // 대중교통도 뺐을 때만 렌터카로 잡는다(#67: 자차 제외인데 렌터카로 추정).
         if (!excluded.contains(Transport.PUBLIC_TRANSIT)) {
             return Mode.PUBLIC_TRANSIT;
+        }
+        if (!excluded.contains(Transport.RENTAL_CAR)) {
+            return Mode.RENTAL_CAR;
         }
         if (!excluded.contains(Transport.TAXI)) {
             return Mode.TAXI;
