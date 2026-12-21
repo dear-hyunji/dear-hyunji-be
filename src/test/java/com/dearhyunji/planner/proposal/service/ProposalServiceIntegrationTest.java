@@ -305,7 +305,7 @@ class ProposalServiceIntegrationTest {
     }
 
     @Test
-    void 맞춤순은_10점_구간_다음에_프리미엄_현지력_순이고_점수_없는_옛_제안서는_처음_볼_때_채운다() {
+    void 맞춤순은_10점_구간_다음에_현지력_프리미엄_순이고_점수_없는_옛_제안서는_처음_볼_때_채운다() {
         String guestProviderId = "fit-guest-" + UUID.randomUUID();
         long guestAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, guestProviderId);
         long guestProfileId = guestFixture.guestProfile(guestProviderId);
@@ -337,9 +337,9 @@ class ProposalServiceIntegrationTest {
         List<ProposalSummaryResponse> byFit = receivedProposals.list(guestAccountId, requestId,
                 ProposalListSort.from(null));
 
-        // 같은 10구간이면 프리미엄이 먼저, 그다음 현지력. 구간이 낮으면 프리미엄이어도 뒤다.
+        // 같은 10구간이면 현지력 높은 순, 현지력도 같으면 프리미엄이 먼저. 구간이 낮으면 프리미엄이어도 뒤다.
         assertThat(byFit).extracting(ProposalSummaryResponse::id).containsExactly(
-                String.valueOf(premiumProposal), String.valueOf(reviewedProposal), String.valueOf(plainProposal),
+                String.valueOf(reviewedProposal), String.valueOf(premiumProposal), String.valueOf(plainProposal),
                 String.valueOf(offTopicProposal));
         assertThat(byFit).extracting(ProposalSummaryResponse::fitGrade).containsExactly(8, 8, 8, 5);
         assertThat(jdbcTemplate.queryForObject("select fit_score from proposals where id = ?", Integer.class,

@@ -160,7 +160,7 @@ public class ReceivedProposalQueryService {
     }
 
     /**
-     * fit(기본): 맞춤 10점 구간 높은 순 → 프리미엄 먼저 → 현지력 높은 순 → 최신순.
+     * fit(기본): 맞춤 10점 구간 높은 순 → 현지력 높은 순 → 프리미엄 먼저 → 최신순.
      * score: 현지력 높은 순(같으면 최신순). latest: 처음 제출한 시각 최신순. 다시 제출해도 순서가 바뀌지 않는다.
      */
     public enum ProposalListSort {
@@ -188,8 +188,8 @@ public class ReceivedProposalQueryService {
                 case LATEST -> latest;
                 case SCORE -> byLocalScore.thenComparing(latest);
                 case FIT -> Comparator.comparingInt(fitGrade).reversed()
-                        .thenComparing(Comparator.comparing(premium::test).reversed())
                         .thenComparing(byLocalScore)
+                        .thenComparing(Comparator.comparing(premium::test).reversed())
                         .thenComparing(latest);
             };
         }
