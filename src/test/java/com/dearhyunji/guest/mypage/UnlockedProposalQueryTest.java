@@ -105,6 +105,7 @@ class UnlockedProposalQueryTest {
         UnlockedProposalResponse row = queryService.list(guest.accountId).getFirst();
 
         assertThat(row.proposalId()).isEqualTo(String.valueOf(proposalId));
+        assertThat(row.tripRequestId()).isEqualTo(String.valueOf(trip));
         assertThat(row.reviewable()).isFalse();
     }
 
