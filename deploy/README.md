@@ -96,6 +96,8 @@ docker compose -f docker-compose.prod.yml run --rm --no-deps -v ~/licenses:/data
 
 4. 결과가 맞으면 `dry-run=true`를 빼고 같은 명령을 돌린다. 업종은 쉼표로 이어 한 번에 넣을 수 있다(`GENERAL_RESTAURANT=/data/a.csv,LODGING=/data/b.csv`). 업종 이름: `GENERAL_RESTAURANT`, `TOURIST_RESTAURANT`, `REST_RESTAURANT`, `BAKERY`, `LODGING`, `TOURIST_LODGING`, `FOREIGN_HOMESTAY`.
 
+5. **이미 장소함에 있는 장소를 다시 확인한다.** 장소는 등록·복원 때만 확인하므로, 적재 전에 등록한 장소는 이걸 돌려야 "공공데이터 확인" 배지가 붙는다. 4번 명령의 `--app.public-business.import.files=...` 대신 `--app.public-business.import.recheck-library=true`를 넣어 돌린다(`dry-run=true`를 함께 주면 바꿀 건수만 본다). 4번과 한 번에 하려면 두 옵션을 같이 준다. 로그의 `장소함 영업 상태 재확인 끝 Result[...]`에서 `changed`가 올린 수, `closed`가 폐업으로 보이는 수(바꾸지 않음)다.
+
 - 서버 메모리가 2GB라 적재 컨테이너는 힙을 384MB로 묶는다. 사용자가 없는 시간에 돌린다.
 - 같은 파일을 다시 돌려도 된다. 관리번호 기준으로 원천 갱신 시점이 더 새로울 때만 덮어쓴다.
 - 끝나면 업종마다 동기화 기준 시점이 파일의 가장 늦은 갱신 시점으로 맞춰진다. 초기 적재를 안 한 업종은 일간 동기화가 건너뛴다(API로 전국을 읽지 않음).

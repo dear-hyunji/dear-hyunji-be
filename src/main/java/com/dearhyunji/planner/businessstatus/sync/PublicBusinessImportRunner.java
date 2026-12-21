@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import com.dearhyunji.planner.businessstatus.domain.PublicBusinessSource;
+import com.dearhyunji.planner.library.service.PlaceLibraryRecheckService;
 
 /**
  * license-import 프로필로 띄우면 파일 초기 적재만 하고 끝난다. 사용법은 deploy/README.md "인허가데이터 초기 적재".
@@ -23,6 +24,7 @@ import com.dearhyunji.planner.businessstatus.domain.PublicBusinessSource;
  * app.public-business.import.files=GENERAL_RESTAURANT=/data/general.csv,LODGING=/data/lodging.csv
  * app.public-business.import.dry-run=true   # 쓰지 않고 건수·열 매핑만 확인
  * app.public-business.import.charset=MS949  # 비우면 앞부분으로 UTF-8·MS949를 고름
+ * app.public-business.import.recheck-library=true  # 적재 뒤 장소함의 기존 장소를 다시 확인(files 없이 이것만 해도 됨)
  * </pre>
  */
 @Component
@@ -33,22 +35,33 @@ public class PublicBusinessImportRunner implements ApplicationRunner {
     private final String files;
     private final boolean dryRun;
     private final String charset;
+    private final boolean recheckLibrary;
+    private final PlaceLibraryRecheckService recheckService;
 
     public PublicBusinessImportRunner(PublicBusinessFileImporter importer,
+            PlaceLibraryRecheckService recheckService,
             @Value("${app.public-business.import.files:}") String files,
             @Value("${app.public-business.import.dry-run:false}") boolean dryRun,
-            @Value("${app.public-business.import.charset:}") String charset) {
+            @Value("${app.public-business.import.charset:}") String charset,
+            @Value("${app.public-business.import.recheck-library:false}") boolean recheckLibrary) {
         this.importer = importer;
         this.files = files;
         this.dryRun = dryRun;
         this.charset = charset;
+        this.recheckLibrary = recheckLibrary;
+        this.recheckService = recheckService;
     }
 
     @Override
     public void run(ApplicationArguments args) {
         Charset chosen = charset.isBlank() ? null : Charset.forName(charset.strip());
-        for (Target target : parse(files)) {
-            importer.importFile(target.source(), target.file(), chosen, dryRun);
+        if (!recheckLibrary || !files.isBlank()) {
+            for (Target target : parse(files)) {
+                importer.importFile(target.source(), target.file(), chosen, dryRun);
+            }
+        }
+        if (recheckLibrary) {
+            recheckService.recheckActive(dryRun);
         }
     }
 

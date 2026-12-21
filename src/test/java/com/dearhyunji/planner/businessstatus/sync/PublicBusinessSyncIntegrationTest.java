@@ -14,6 +14,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,11 +26,20 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.dearhyunji.common.time.TimeConfig;
+import com.dearhyunji.auth.domain.AuthProvider;
+import com.dearhyunji.auth.service.AccountLinkService;
+import com.dearhyunji.planner.profile.service.PlannerProfileService;
+import com.dearhyunji.region.dto.RegionGroupResponse;
+import com.dearhyunji.region.service.RegionQueryService;
 import com.dearhyunji.planner.businessstatus.domain.BusinessLicenseStatus;
 import com.dearhyunji.planner.businessstatus.domain.PublicBusinessRecord;
 import com.dearhyunji.planner.businessstatus.domain.PublicBusinessSource;
 import com.dearhyunji.planner.businessstatus.service.PublicDataBusinessStatusVerifier;
 import com.dearhyunji.planner.library.domain.PlaceCategory;
+import com.dearhyunji.planner.library.domain.PlaceLibraryItem;
+import com.dearhyunji.planner.library.domain.PlaceVerificationStatus;
+import com.dearhyunji.planner.library.repository.PlaceLibraryItemRepository;
+import com.dearhyunji.planner.library.service.PlaceLibraryRecheckService;
 import com.dearhyunji.planner.library.service.port.BusinessVerification.Result;
 import com.dearhyunji.planner.library.client.KakaoPlaceSnapshot;
 
@@ -59,6 +70,21 @@ class PublicBusinessSyncIntegrationTest {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    PlaceLibraryRecheckService recheckService;
+
+    @Autowired
+    PlaceLibraryItemRepository places;
+
+    @Autowired
+    AccountLinkService accountLinkService;
+
+    @Autowired
+    PlannerProfileService plannerProfileService;
+
+    @Autowired
+    RegionQueryService regionQueryService;
 
     LocalDate today;
 
@@ -133,6 +159,48 @@ class PublicBusinessSyncIntegrationTest {
                 new BigDecimal("126.98100000"), new BigDecimal("37.56100000"), "https://place.map.kakao.com/1");
         assertThat(verifier.verify(place).result()).isEqualTo(Result.VERIFIED_OPEN);
         assertThat(verifier.verify(place).publicDataId()).isEqualTo("3000000-101-2020-00001");
+    }
+
+    @Test
+    void 적재_전에_등록한_장소는_재확인하면_공공데이터_확인으로_올라가고_보관한_장소와_dry_run은_그대로다() {
+        long accountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, "recheck-" + UUID.randomUUID());
+        RegionGroupResponse group = regionQueryService.getActiveRegionTree().getFirst();
+        long plannerId = plannerProfileService.onboard(accountId,
+                Long.parseLong(group.travelZones().getFirst().id())).plannerId();
+        LocalDateTime before = LocalDateTime.of(2026, 12, 1, 9, 0);
+        PlaceLibraryItem open = places.saveAndFlush(sogong(plannerId, "k-recheck-open", before));
+        PlaceLibraryItem archived = sogong(plannerId, "k-recheck-archived", before);
+        archived.archive(before);
+        archived = places.saveAndFlush(archived);
+        assertThat(open.getVerificationStatus()).isEqualTo(PlaceVerificationStatus.KAKAO_ONLY);
+
+        writer.upsert(FOOD, List.of(new PublicBusinessRecord("3000000-101-2020-00001", "3000000", "소공 국수",
+                "서울특별시 중구 소공로 63", "서울특별시 중구 충무로1가 52-5", BusinessLicenseStatus.OPEN, "01", null,
+                new BigDecimal("37.56100000"), new BigDecimal("126.98100000"), LocalDateTime.of(2026, 12, 10, 9, 0))),
+                LocalDateTime.now());
+
+        PlaceLibraryRecheckService.Result dryRun = recheckService.recheckActive(true);
+        assertThat(dryRun.changed()).isGreaterThanOrEqualTo(1);
+        assertThat(places.findById(open.getId()).orElseThrow().getVerificationStatus())
+                .isEqualTo(PlaceVerificationStatus.KAKAO_ONLY);
+
+        recheckService.recheckActive(false);
+        PlaceLibraryItem rechecked = places.findById(open.getId()).orElseThrow();
+        assertThat(rechecked.getVerificationStatus()).isEqualTo(PlaceVerificationStatus.PUBLIC_DATA_VERIFIED);
+        assertThat(rechecked.getPublicDataId()).isEqualTo("3000000-101-2020-00001");
+        assertThat(places.findById(archived.getId()).orElseThrow().getVerificationStatus())
+                .isEqualTo(PlaceVerificationStatus.KAKAO_ONLY);
+
+        // 다시 돌리면 결과가 같아 쓰지 않는다(version이 그대로라 편집 중인 화면과 부딪히지 않음).
+        long version = rechecked.getVersion();
+        recheckService.recheckActive(false);
+        assertThat(places.findById(open.getId()).orElseThrow().getVersion()).isEqualTo(version);
+    }
+
+    private static PlaceLibraryItem sogong(long plannerId, String kakaoPlaceId, LocalDateTime now) {
+        return PlaceLibraryItem.register(plannerId, kakaoPlaceId, "소공 국수", PlaceCategory.RESTAURANT, "음식점 > 한식",
+                null, "서울 중구 충무로1가 52-5", "서울 중구 소공로 63", new BigDecimal("126.98100000"),
+                new BigDecimal("37.56100000"), "https://place.map.kakao.com/1", "", Set.of(), false, now);
     }
 
     @Test
