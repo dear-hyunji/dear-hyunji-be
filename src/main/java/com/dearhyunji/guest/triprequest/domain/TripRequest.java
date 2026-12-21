@@ -3,6 +3,7 @@ package com.dearhyunji.guest.triprequest.domain;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -40,6 +41,10 @@ public class TripRequest {
 
     public static final int MAX_REGIONS = 3;
     public static final int MAX_NOTES_LENGTH = 1000;
+    // 의뢰서 전체 기간(첫 권역 시작 ~ 마지막 권역 끝) 상한. 6박 7일. 늘릴 땐 이 값과 docs/errors.md만 바꾼다.
+    public static final int MAX_TRIP_DAYS = 7;
+    // 인당 경비 상한(원). 프론트 입력 칸도 같은 값으로 막는다.
+    public static final int MAX_BUDGET_PER_PERSON_WON = 10_000_000;
     public static final int MAX_CLARIFICATIONS = 3;
     // 여행 중에도 남은 일정을 계속 제안받을 수 있게 마감은 여행 마지막 날 끝으로(2026-12-03 합의).
     public static final LocalTime AUTO_CLOSE_TIME = LocalTime.of(23, 59);
@@ -146,6 +151,9 @@ public class TripRequest {
         if (firstStart.isBefore(now.toLocalDate())) {
             throw new ApiException(TripRequestErrorCode.PAST_DATE);
         }
+        if (ChronoUnit.DAYS.between(firstStart, lastEnd) + 1 > MAX_TRIP_DAYS) {
+            throw new ApiException(TripRequestErrorCode.TRIP_TOO_LONG);
+        }
 
         TripRequest request = new TripRequest();
         request.guestProfileId = guestProfileId;
@@ -250,7 +258,7 @@ public class TripRequest {
 
     // 0원은 허용: '경비 상관없음'으로 쓰는 경우가 있어서.
     private static void requireBudget(Integer budgetPerPersonWon) {
-        if (budgetPerPersonWon == null || budgetPerPersonWon < 0) {
+        if (budgetPerPersonWon == null || budgetPerPersonWon < 0 || budgetPerPersonWon > MAX_BUDGET_PER_PERSON_WON) {
             throw new ApiException(TripRequestErrorCode.INVALID_BUDGET);
         }
     }
