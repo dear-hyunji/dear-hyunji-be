@@ -1,5 +1,6 @@
 package com.dearhyunji.planner.library.service.port;
 
+import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Set;
@@ -17,7 +18,9 @@ public record RecommendablePlace(
         PlaceCategory category,
         String kakaoCategoryName,
         String memo,
-        Set<ClosedDay> closedDays
+        Set<ClosedDay> closedDays,
+        boolean operatingInfoConfirmed,
+        LocalDateTime closedDaysCheckedAt
 ) {
     public RecommendablePlace {
         closedDays = closedDays.isEmpty()

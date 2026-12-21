@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
@@ -98,6 +99,55 @@ class AiPickServiceIntegrationTest {
                 .containsExactly(
                         tuple(String.valueOf(cafe), "바다 카페", "여행 목적 '힐링'(1순위)에 맞는 카페예요."),
                         tuple(String.valueOf(restaurant), "물회집", "여행 목적 '먹거리'(2순위)에 맞는 식당이에요."));
+    }
+
+    @Test
+    void 운영_정보를_확인한_장소를_먼저_추천하고_미확인이나_30일_지난_장소는_확인_필요로_표시한다() {
+        long plannerId = planner();
+        long requestId = request(); // 목적: 힐링(1순위), 먹거리(2순위)
+        long unconfirmedCafe = place(plannerId, "미확인 카페", PlaceCategory.CAFE, "", Set.of(), false);
+        long staleCafe = place(plannerId, "오래 전 확인 카페", PlaceCategory.CAFE, "", Set.of());
+        jdbcTemplate.update("update place_library_items set closed_days_checked_at = ? where id = ?",
+                LocalDateTime.now(TimeConfig.BUSINESS_ZONE).minusDays(31), staleCafe);
+        long restaurant = place(plannerId, "물회집", PlaceCategory.RESTAURANT, "", Set.of());
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.empty());
+
+        List<AiPickResponse> picks = aiPickService.aiPicks(plannerId, requestId);
+
+        // 목적 점수는 카페(힐링 1순위)가 높아도 운영 정보를 확인한 식당이 먼저다. 두 카페끼리는 장소함 순서를 따른다.
+        assertThat(picks).hasSize(3);
+        assertThat(picks.getFirst()).extracting(AiPickResponse::placeId, AiPickResponse::needsCheck)
+                .containsExactly(String.valueOf(restaurant), false);
+        assertThat(picks.subList(1, 3)).extracting(AiPickResponse::placeId, AiPickResponse::needsCheck)
+                .containsExactlyInAnyOrder(
+                        tuple(String.valueOf(unconfirmedCafe), true),
+                        tuple(String.valueOf(staleCafe), true));
+    }
+
+    @Test
+    void LLM이_미확인_장소를_앞에_골라도_확인한_장소를_먼저_보여주고_후보에_확인_여부를_넘긴다() {
+        long plannerId = planner();
+        long requestId = request();
+        long unconfirmedCafe = place(plannerId, "미확인 카페", PlaceCategory.CAFE, "", Set.of(), false);
+        long restaurant = place(plannerId, "물회집", PlaceCategory.RESTAURANT, "", Set.of());
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of("""
+                {"picks":[
+                  {"id":"%d","reason":"힐링에 맞는 카페"},
+                  {"id":"%d","reason":"먹거리에 맞는 식당"}
+                ]}
+                """.formatted(unconfirmedCafe, restaurant)));
+
+        List<AiPickResponse> picks = aiPickService.aiPicks(plannerId, requestId);
+
+        assertThat(picks).extracting(AiPickResponse::placeId, AiPickResponse::reason, AiPickResponse::needsCheck)
+                .containsExactly(
+                        tuple(String.valueOf(restaurant), "먹거리에 맞는 식당", false),
+                        tuple(String.valueOf(unconfirmedCafe), "힐링에 맞는 카페", true));
+        ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).completeJson(eq(AiPickService.SYSTEM_PROMPT), data.capture());
+        assertThat(data.getValue())
+                .contains("\"id\":\"" + restaurant + "\"", "\"operatingInfoConfirmed\":true")
+                .contains("\"id\":\"" + unconfirmedCafe + "\"", "\"operatingInfoConfirmed\":false");
     }
 
     @Test
@@ -214,9 +264,14 @@ class AiPickServiceIntegrationTest {
     }
 
     private long place(long plannerId, String name, PlaceCategory category, String memo, Set<ClosedDay> closedDays) {
+        return place(plannerId, name, category, memo, closedDays, true);
+    }
+
+    private long place(long plannerId, String name, PlaceCategory category, String memo, Set<ClosedDay> closedDays,
+            boolean operatingInfoConfirmed) {
         return placeLibraryCommandService.register(plannerId, new PlaceRegistrationCommand(
                 "ai-" + UUID.randomUUID(), name, category, "분류", null, "강원특별자치도 강릉시 창해로 1", null,
                 new BigDecimal("128.90000000"), new BigDecimal("37.75000000"), "https://place.map.kakao.com/1",
-                memo, closedDays, true)).id();
+                memo, closedDays, operatingInfoConfirmed)).id();
     }
 }
