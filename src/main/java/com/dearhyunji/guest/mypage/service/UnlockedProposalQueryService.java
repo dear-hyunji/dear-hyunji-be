@@ -104,6 +104,7 @@ public class UnlockedProposalQueryService {
                     && ReviewWindow.of(trip.getEndDate(), trip.getStatus(), today) == ReviewWindow.OPEN;
             rows.add(new UnlockedProposalResponse(
                     String.valueOf(proposalId),
+                    String.valueOf(trip.getId()),
                     title(trip, regionNames),
                     summary(trip, plannerLabel) + "\n장소 " + card.placeCount() + "곳 · "
                             + monthDay(unlockedAt.toLocalDate()) + " " + unlockedLabel,

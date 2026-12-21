@@ -24,6 +24,10 @@ public class Account {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
+    // 탈퇴는 행을 지우지 않고 시각만 남긴다. 의뢰서·후기·원장이 이 계정을 계속 가리켜야 해서.
+    @Column(name = "withdrawn_at")
+    private LocalDateTime withdrawnAt;
+
     protected Account() {
     }
 
@@ -34,6 +38,17 @@ public class Account {
 
     public static Account create(LocalDateTime now) {
         return new Account(now);
+    }
+
+    public void withdraw(LocalDateTime now) {
+        if (withdrawnAt == null) {
+            this.withdrawnAt = now;
+            this.updatedAt = now;
+        }
+    }
+
+    public boolean isWithdrawn() {
+        return withdrawnAt != null;
     }
 
     public Long getId() {

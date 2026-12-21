@@ -87,6 +87,14 @@ public interface TripRequestRepository extends JpaRepository<TripRequest, Long> 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
             update TripRequest r set r.status = :to, r.closedAt = :now, r.updatedAt = :now
+            where r.guestProfileId = :guestProfileId and r.status = :from
+            """)
+    int closeAllOf(@Param("guestProfileId") Long guestProfileId, @Param("from") TripRequestStatus from,
+            @Param("to") TripRequestStatus to, @Param("now") LocalDateTime now);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("""
+            update TripRequest r set r.status = :to, r.closedAt = :now, r.updatedAt = :now
             where r.status = :from and r.autoCloseAt <= :now
             """)
     int closeDue(@Param("from") TripRequestStatus from, @Param("to") TripRequestStatus to,
