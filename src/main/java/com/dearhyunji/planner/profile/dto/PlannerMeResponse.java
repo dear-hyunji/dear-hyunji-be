@@ -15,6 +15,7 @@ public record PlannerMeResponse(
         boolean trialUsed,
         OffsetDateTime trialStart,
         OffsetDateTime trialEnd,
+        OffsetDateTime premiumEnd,
         boolean autoRenew,
         Long premiumMonthlyWon
 ) {

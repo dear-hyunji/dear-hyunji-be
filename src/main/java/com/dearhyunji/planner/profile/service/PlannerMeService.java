@@ -122,6 +122,7 @@ public class PlannerMeService {
                 subscription.trialUsed(),
                 offset(subscription.trialStart()),
                 offset(subscription.trialEnd()),
+                offset(subscription.premiumEnd()),
                 subscription.autoRenew(),
                 subscription.premiumMonthlyWon()
         );

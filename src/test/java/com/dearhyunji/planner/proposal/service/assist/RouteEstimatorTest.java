@@ -23,10 +23,14 @@ class RouteEstimatorTest {
     private static final double LNG = 128.90;
 
     @Test
-    void 가까우면_도보_멀면_빼지_않은_수단을_자차_렌터카_대중교통_택시_순으로_고른다() {
+    void 가까우면_도보_멀면_빼지_않은_수단을_자차_대중교통_렌터카_택시_순으로_고른다() {
         assertThat(RouteEstimator.choose(1_000, Set.of())).isEqualTo(Mode.WALK);
         assertThat(RouteEstimator.choose(5_000, Set.of())).isEqualTo(Mode.OWN_CAR);
-        assertThat(RouteEstimator.choose(5_000, Set.of(Transport.OWN_CAR))).isEqualTo(Mode.RENTAL_CAR);
+        // 자차만 빼면 렌터카가 아니라 대중교통이다.
+        assertThat(RouteEstimator.choose(5_000, Set.of(Transport.OWN_CAR))).isEqualTo(Mode.PUBLIC_TRANSIT);
+        assertThat(RouteEstimator.choose(10_000, Set.of(Transport.OWN_CAR))).isEqualTo(Mode.PUBLIC_TRANSIT);
+        assertThat(RouteEstimator.choose(5_000, Set.of(Transport.OWN_CAR, Transport.PUBLIC_TRANSIT)))
+                .isEqualTo(Mode.RENTAL_CAR);
         assertThat(RouteEstimator.choose(5_000, Set.of(Transport.OWN_CAR, Transport.RENTAL_CAR)))
                 .isEqualTo(Mode.PUBLIC_TRANSIT);
         assertThat(RouteEstimator.choose(5_000, Set.of(Transport.OWN_CAR, Transport.RENTAL_CAR,

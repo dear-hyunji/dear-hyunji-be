@@ -58,14 +58,16 @@ class PlannerSubscriptionControllerIntegrationTest {
         send(patch(PATH), accountId, "{\"autoRenew\":true}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.plan").value("TRIAL"))
-                .andExpect(jsonPath("$.autoRenew").value(true));
+                .andExpect(jsonPath("$.autoRenew").value(true))
+                .andExpect(jsonPath("$.premiumEnd").doesNotExist());
 
         send(post(PATH), accountId, "{\"plan\":\"PREMIUM\"}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.plan").value("PREMIUM"))
                 .andExpect(jsonPath("$.autoRenew").value(true))
                 .andExpect(jsonPath("$.trialUsed").value(true))
-                .andExpect(jsonPath("$.trialStart").doesNotExist());
+                .andExpect(jsonPath("$.trialStart").doesNotExist())
+                .andExpect(jsonPath("$.premiumEnd").isNotEmpty());
 
         send(post(PATH), accountId, "{\"plan\":\"PREMIUM\"}")
                 .andExpect(status().isConflict())
@@ -74,7 +76,9 @@ class PlannerSubscriptionControllerIntegrationTest {
         send(patch(PATH), accountId, "{\"autoRenew\":false}")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.plan").value("PREMIUM"))
-                .andExpect(jsonPath("$.autoRenew").value(false));
+                .andExpect(jsonPath("$.autoRenew").value(false))
+                // 자동 갱신을 꺼도 이번 기간 끝까지는 프리미엄이라 종료일을 계속 준다.
+                .andExpect(jsonPath("$.premiumEnd").isNotEmpty());
     }
 
     @Test

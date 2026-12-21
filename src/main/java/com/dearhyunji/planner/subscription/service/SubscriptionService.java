@@ -121,24 +121,26 @@ public class SubscriptionService implements SubscriptionSnapshotReader {
                 .map(SubscriptionProduct::getMonthlyPriceWon)
                 .orElse(null);
         if (plannerId == null) {
-            return new SubscriptionSnapshot(PlanType.BASIC, null, trialUsed, null, null, false, premiumMonthlyWon);
+            return new SubscriptionSnapshot(PlanType.BASIC, null, trialUsed, null, null, null, false, premiumMonthlyWon);
         }
         LocalDateTime now = now();
         return subscriptionRepository.findByPlannerId(plannerId)
                 .filter(subscription -> subscription.isCurrent(now))
                 .map(subscription -> {
                     boolean trial = subscription.getPlanType() == PlanType.TRIAL;
+                    boolean premium = subscription.getPlanType() == PlanType.PREMIUM;
                     return new SubscriptionSnapshot(
                             subscription.getPlanType(),
                             subscription.getStatus(),
                             trialUsed,
                             trial ? subscription.getPeriodStartAt() : null,
                             trial ? subscription.getPeriodEndAt() : null,
+                            premium ? subscription.getPeriodEndAt() : null,
                             subscription.isAutoRenew(),
                             premiumMonthlyWon);
                 })
                 .orElseGet(() -> new SubscriptionSnapshot(
-                        PlanType.BASIC, null, trialUsed, null, null, false, premiumMonthlyWon));
+                        PlanType.BASIC, null, trialUsed, null, null, null, false, premiumMonthlyWon));
     }
 
     private void requirePremiumProduct() {
