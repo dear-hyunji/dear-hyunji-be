@@ -11,6 +11,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -68,7 +69,7 @@ public class PlannerProposalController {
     })
     ProposalDraftDto draft(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
             @Parameter(description = "의뢰서 ID", required = true) @RequestParam String requestId) {
-        return commandService.getDraft(plannerId(loginUser.accountId()), parseRequestId(requestId));
+        return commandService.getDraft(plannerId(loginUser.accountId()), parseId(requestId));
     }
 
     @PutMapping("/draft")
@@ -90,7 +91,7 @@ public class PlannerProposalController {
     ProposalDraftDto saveDraft(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
             @Parameter(description = "의뢰서 ID", required = true) @RequestParam String requestId,
             @RequestBody ProposalDraftDto request) {
-        long tripRequestId = parseRequestId(requestId);
+        long tripRequestId = parseId(requestId);
         if (request.requestId() != null && !request.requestId().equals(requestId)) {
             throw new ApiException(ProposalErrorCode.INVALID_PROPOSAL_DRAFT
                     .withMessage("주소의 의뢰서와 본문의 의뢰서가 달라요."));
@@ -132,7 +133,7 @@ public class PlannerProposalController {
     @SecurityRequirement(name = "csrfHeader")
     List<AiPickResponse> aiPicks(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
             @RequestBody AiPickRequest request) {
-        return aiPickService.aiPicks(plannerId(loginUser.accountId()), parseRequestId(request.requestId()));
+        return aiPickService.aiPicks(plannerId(loginUser.accountId()), parseId(request.requestId()));
     }
 
     @PostMapping("/route")
@@ -191,15 +192,42 @@ public class PlannerProposalController {
         return queryService.myProposals(plannerId(loginUser.accountId()));
     }
 
+    @GetMapping("/drafts")
+    @Operation(summary = "임시저장 목록", description = "한 번도 제출하지 않은 작업본만 최근 저장 순으로 돌려줍니다. "
+            + "행 모양은 내 제안서 목록과 같고 unlockCount는 항상 0입니다. 이어 쓰기는 GET /draft?requestId=로 엽니다. "
+            + "의뢰서가 마감됐으면 editState=LOCKED_EXPIRED입니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "조회 성공"),
+            @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
+            @ApiResponse(responseCode = "403", description = "Planner 온보딩 필요 (FORBIDDEN)")
+    })
+    List<MyProposalRowResponse> myDrafts(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser) {
+        return queryService.myDrafts(plannerId(loginUser.accountId()));
+    }
+
+    @GetMapping("/{proposalId}")
+    @Operation(summary = "제출한 제안서 보기", description = "게스트에게 보이는 제출본을 작업본과 같은 모양으로 돌려줍니다(보기 전용, "
+            + "locked=true). 제출 뒤 임시저장한 내용은 들어가지 않습니다. 칸 id는 제출본 칸 ID라 작업본의 칸 id와 다릅니다.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "조회 성공"),
+            @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
+            @ApiResponse(responseCode = "403", description = "Planner 온보딩 필요 (FORBIDDEN)"),
+            @ApiResponse(responseCode = "404", description = "없는 제안서, 내 제안서가 아님, 아직 제출하지 않음 (NOT_FOUND)")
+    })
+    ProposalDraftDto submittedProposal(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
+            @Parameter(description = "제안서 ID", required = true) @PathVariable String proposalId) {
+        return queryService.submittedProposal(plannerId(loginUser.accountId()), parseId(proposalId));
+    }
+
     private long plannerId(long accountId) {
         return plannerProfileReader.findByAccountId(accountId)
                 .orElseThrow(() -> new ApiException(PlannerProfileErrorCode.PLANNER_PROFILE_NOT_FOUND))
                 .plannerId();
     }
 
-    private static long parseRequestId(String requestId) {
+    private static long parseId(String value) {
         try {
-            long parsed = Long.parseLong(requestId);
+            long parsed = Long.parseLong(value);
             if (parsed <= 0) {
                 throw new NumberFormatException();
             }
