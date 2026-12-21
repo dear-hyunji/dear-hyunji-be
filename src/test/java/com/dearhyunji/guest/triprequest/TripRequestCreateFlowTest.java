@@ -160,8 +160,33 @@ class TripRequestCreateFlowTest {
         expectError(session, body(z, 1, 0, "[null]", 0, "[]", ""), "INVALID_PURPOSE");
         expectError(session, body(z, 1, 0, "[\"관광\"]", 0, "[null]", ""), "INVALID_TRANSPORT");
         expectError(session, body(z, 1, 0, "[\"관광\"]", -1, "[]", ""), "INVALID_BUDGET");
+        expectError(session, body(z, 1, 0, "[\"관광\"]", 10_000_001, "[]", ""), "INVALID_BUDGET");
+        // 경비는 원 단위 정수만. 소수는 잘라 받지 않고, int를 넘는 값도 400.
+        expectError(session, body(z, 1, 0, "[\"관광\"]", 0, "[]", "").replace("\"budgetPerPersonWon\":0", "\"budgetPerPersonWon\":12000.5"), "BAD_REQUEST");
+        expectError(session, body(z, 1, 0, "[\"관광\"]", 0, "[]", "").replace("\"budgetPerPersonWon\":0", "\"budgetPerPersonWon\":99999999999"), "BAD_REQUEST");
         expectError(session, body(z, 1, 0, "[\"관광\"]", 0, "[\"순간이동\"]", ""), "INVALID_TRANSPORT");
         expectError(session, body(z, 1, 0, "[\"관광\"]", 0, "[]", "가".repeat(1001)), "NOTES_TOO_LONG");
+
+        assertThat(countRequests()).isEqualTo(before);
+    }
+
+    @Test
+    void 경비_상한과_여행_기간_6박7일까지는_저장된다() throws Exception {
+        MockHttpSession session = loginWithSetup("req-limits");
+        create(session, body(zone(zoneIds.get(0), base, base.plusDays(6)), 1, 0, "[\"관광\"]", 10_000_000, "[]", ""));
+    }
+
+    @Test
+    void 여행_기간이_6박7일을_넘으면_400() throws Exception {
+        MockHttpSession session = loginWithSetup("req-too-long");
+        int before = countRequests();
+
+        expectError(session, body(zone(zoneIds.get(0), base, base.plusDays(7)), 1, 0, "[\"관광\"]", 0, "[]", ""),
+                "TRIP_TOO_LONG");
+        // 권역마다 짧아도 첫 권역 시작부터 마지막 권역 끝까지로 센다.
+        expectError(session, body(zone(zoneIds.get(0), base, base.plusDays(3)) + ","
+                + zone(zoneIds.get(1), base.plusDays(4), base.plusDays(7)), 1, 0, "[\"관광\"]", 0, "[]", ""),
+                "TRIP_TOO_LONG");
 
         assertThat(countRequests()).isEqualTo(before);
     }

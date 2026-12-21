@@ -41,24 +41,36 @@ class MyPlanCandidateLoader {
     MyPlanCandidates load(long guestProfileId, TripRequest request) {
         List<Unlock> unlocks = unlockRepository.findByGuestProfileIdAndTripRequestIdOrderById(guestProfileId,
                 request.getId());
-        if (unlocks.isEmpty()) {
-            return new MyPlanCandidates(List.of());
-        }
-        Set<Long> proposalIds = new LinkedHashSet<>();
+        Set<Long> unlockedProposals = new LinkedHashSet<>();
         Set<Long> allUnlocked = new HashSet<>();
         Set<Long> unlockedSlots = new HashSet<>();
         for (Unlock unlock : unlocks) {
-            proposalIds.add(unlock.getProposalId());
+            unlockedProposals.add(unlock.getProposalId());
             if (unlock.getScope() == UnlockScope.ALL) {
                 allUnlocked.add(unlock.getProposalId());
             } else {
                 unlockedSlots.add(unlock.getProposalSlotId());
             }
         }
+        // 연 제안서는 지금처럼 ID로 읽고, 안 연 제안서도 공개 칸은 후보가 된다(가린 칸은 selectable=false).
+        List<MyPlanSlot> slots = new ArrayList<>();
+        if (!unlockedProposals.isEmpty()) {
+            slots.addAll(slotReader.getSubmittedSlots(unlockedProposals));
+        }
+        for (MyPlanSlot slot : slotReader.getSubmittedSlotsOfTripRequest(request.getId())) {
+            if (!unlockedProposals.contains(slot.proposalId())) {
+                slots.add(slot);
+            }
+        }
+        if (slots.isEmpty()) {
+            return new MyPlanCandidates(List.of());
+        }
+        Set<Long> proposalIds = new LinkedHashSet<>();
+        slots.forEach(slot -> proposalIds.add(slot.proposalId()));
         Map<Long, String> labels = plannerLabels(proposalCardReader.getProposalCards(proposalIds));
         long lastDay = days(request);
         List<MyPlanCandidates.Candidate> candidates = new ArrayList<>();
-        for (MyPlanSlot slot : slotReader.getSubmittedSlots(proposalIds)) {
+        for (MyPlanSlot slot : slots) {
             long day = ChronoUnit.DAYS.between(request.getStartDate(), slot.visitDate()) + 1;
             if (day < 1 || day > lastDay) {
                 continue;

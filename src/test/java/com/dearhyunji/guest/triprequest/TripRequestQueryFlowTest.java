@@ -139,13 +139,38 @@ class TripRequestQueryFlowTest {
     }
 
     @Test
-    void 없는_권역이나_상위_그룹으로_거르면_400() throws Exception {
+    void 없는_권역이면_400() throws Exception {
         long missing = jdbcTemplate.queryForObject("select max(id) + 1000 from regions", Long.class);
-        long group = jdbcTemplate.queryForObject(
-                "select min(id) from regions where type = 'REGION_GROUP'", Long.class);
 
         expectFeedError(get("/api/trip-requests").param("regionId", String.valueOf(missing)), "REGION_INVALID");
-        expectFeedError(get("/api/trip-requests").param("regionId", String.valueOf(group)), "REGION_INVALID");
+    }
+
+    // 뒤쪽 권역은 다른 테스트가 쓰므로 앞쪽 그룹을 쓴다(H2를 테스트끼리 공유해서).
+    @Test
+    void 상위_지역으로_거르면_그_아래_여행권역_의뢰서를_모두_보여준다() throws Exception {
+        long group = jdbcTemplate.queryForObject("""
+                select g.id from regions g join regions z on z.parent_id = g.id
+                where g.type = 'REGION_GROUP' and g.active = true and z.active = true
+                group by g.id having count(*) >= 2 order by g.id limit 1
+                """, Long.class);
+        List<Long> zones = jdbcTemplate.queryForList(
+                "select id from regions where parent_id = ? and active = true order by id", Long.class, group);
+        long outside = jdbcTemplate.queryForObject(
+                "select min(id) from regions where type = 'TRAVEL_ZONE' and active = true and parent_id <> ?",
+                Long.class, group);
+        MockHttpSession writer = loginWithSetup("feed-group");
+        long first = create(writer, zones.get(0));
+        long second = create(writer, zones.get(1));
+        long other = create(writer, outside);
+
+        String json = mockMvc.perform(get("/api/trip-requests").param("regionId", String.valueOf(group))
+                        .param("sort", "latest").param("limit", "100"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(ids(json)).contains(second, first).doesNotContain(other);
+        List<String> regionIds = JsonPath.read(json, "$.items[*].regions[0].regionId");
+        assertThat(regionIds).allMatch(id -> zones.contains(Long.valueOf(id)));
     }
 
     @Test

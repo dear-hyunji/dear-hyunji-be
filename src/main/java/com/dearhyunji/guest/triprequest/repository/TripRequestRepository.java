@@ -27,26 +27,28 @@ public interface TripRequestRepository extends JpaRepository<TripRequest, Long> 
     @Query("""
             select r.id from TripRequest r
             where r.status = :status
-              and (:regionId is null or exists (
-                    select 1 from TripRequestRegion g where g.tripRequest = r and g.regionId = :regionId))
+              and (:allRegions = true or exists (
+                    select 1 from TripRequestRegion g where g.tripRequest = r and g.regionId in :regionIds))
               and (:lastViews is null
                    or r.viewCount < :lastViews
                    or (r.viewCount = :lastViews and r.id < :lastId))
             order by r.viewCount desc, r.id desc
             """)
-    List<Long> findFeedIdsByViews(@Param("status") TripRequestStatus status, @Param("regionId") Long regionId,
+    List<Long> findFeedIdsByViews(@Param("status") TripRequestStatus status, @Param("allRegions") boolean allRegions,
+            @Param("regionIds") Collection<Long> regionIds,
             @Param("lastViews") Long lastViews, @Param("lastId") Long lastId, Limit limit);
 
     // 최신순: id가 곧 작성 순서(AUTO_INCREMENT)라 id만으로 정렬.
     @Query("""
             select r.id from TripRequest r
             where r.status = :status
-              and (:regionId is null or exists (
-                    select 1 from TripRequestRegion g where g.tripRequest = r and g.regionId = :regionId))
+              and (:allRegions = true or exists (
+                    select 1 from TripRequestRegion g where g.tripRequest = r and g.regionId in :regionIds))
               and (:lastId is null or r.id < :lastId)
             order by r.id desc
             """)
-    List<Long> findFeedIdsByLatest(@Param("status") TripRequestStatus status, @Param("regionId") Long regionId,
+    List<Long> findFeedIdsByLatest(@Param("status") TripRequestStatus status, @Param("allRegions") boolean allRegions,
+            @Param("regionIds") Collection<Long> regionIds,
             @Param("lastId") Long lastId, Limit limit);
 
     @Query("select r.id from TripRequest r where r.guestProfileId = :guestProfileId order by r.id desc")
