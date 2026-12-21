@@ -501,6 +501,8 @@ export interface AiPick {
   placeId: string
   name: string
   reason: string
+  // 운영 정보 미확인이거나 확인한 지 30일이 지나 '확인 필요'. 그대로 넣으면 제출 검증에서 위반
+  needsCheck: boolean
 }
 
 export interface RouteResult {
