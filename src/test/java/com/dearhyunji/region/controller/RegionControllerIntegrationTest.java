@@ -33,6 +33,8 @@ class RegionControllerIntegrationTest {
                 .andExpect(jsonPath("$[0].name").value("서울"))
                 .andExpect(jsonPath("$[0].travelZones", hasSize(4)))
                 .andExpect(jsonPath("$[0].travelZones[0].id").isString())
-                .andExpect(jsonPath("$[0].travelZones[0].code").value("SEOUL_CENTRAL_NW"));
+                .andExpect(jsonPath("$[0].travelZones[0].code").value("SEOUL_CENTRAL_NW"))
+                .andExpect(jsonPath("$[0].travelZones[0].districts", hasSize(6)))
+                .andExpect(jsonPath("$[0].travelZones[0].districts[0]").value("종로구"));
     }
 }
