@@ -27,7 +27,12 @@ main() {
   mkdir -p "$backup_dir"
   if [ -n "$("${compose[@]}" ps --status running -q mysql 2>/dev/null)" ]; then
     local dump="$backup_dir/db-$(date +%Y%m%d-%H%M%S).sql.gz"
-    "${compose[@]}" exec -T mysql sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines "$MYSQL_DATABASE"' | gzip > "$dump"
+    # 인허가데이터(약 129만 행)는 파일·API로 다시 채울 수 있어 구조만 뜬다. 복구 뒤 README 8번으로 다시 적재.
+    "${compose[@]}" exec -T mysql sh -c '
+      mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --routines \
+        --ignore-table="$MYSQL_DATABASE.public_business_licenses" "$MYSQL_DATABASE" &&
+      mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --no-data "$MYSQL_DATABASE" public_business_licenses
+    ' | gzip > "$dump"
     echo "백업: $dump"
     ls -1t "$backup_dir"/db-*.sql.gz | tail -n +"$((keep + 1))" | xargs -r rm --
   else

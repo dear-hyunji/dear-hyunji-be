@@ -71,7 +71,7 @@ bash ~/app/dear-hyunji-be/deploy/deploy.sh
 `deploy.sh`가 하는 일:
 
 1. 서버 잠금(`~/.deploy.lock`)을 잡는다. BE·FE 배포가 겹치면 하나씩 돈다.
-2. mysql이 떠 있으면 `~/backups/db-날짜.sql.gz`로 덤프한다. 최근 14개만 남긴다(`BACKUP_KEEP`).
+2. mysql이 떠 있으면 `~/backups/db-날짜.sql.gz`로 덤프한다. 최근 14개만 남긴다(`BACKUP_KEEP`). `public_business_licenses`는 구조만 뜨므로 이 백업으로 복구한 뒤에는 8번으로 다시 적재한다.
 3. BE·FE 둘 다 `git fetch` 뒤 `checkout -B main origin/main`. 서버에서 고친 추적 파일이 있으면 여기서 멈춘다.
 4. `docker compose up -d --build`.
 5. 서버 안에서 `/api/regions`, guest, planner가 200인지 최대 3분 본다. 실패하면 백엔드·웹 로그 끝을 찍고 실패로 끝난다.
@@ -145,6 +145,7 @@ command="bash /home/ubuntu/app/dear-hyunji-be/deploy/deploy.sh",no-port-forwardi
 | `DEPLOY_HOST` | 탄력적 IP (예: `13.209.127.233`) |
 | `DEPLOY_USER` | `ubuntu` |
 | `DEPLOY_SSH_KEY` | `deploy_key` 파일 내용 전체(개인키) |
+| `DEPLOY_KNOWN_HOSTS` (선택) | 서버에서 `ssh-keyscan -t ed25519 localhost`의 출력에서 `localhost`를 탄력적 IP로 바꾼 한 줄. 없으면 배포 때마다 호스트 키를 받아 와 그대로 믿는다 |
 
 4. 넣은 뒤 `deploy_key` 파일은 지운다. 키를 바꿀 땐 1~3을 다시 하고 authorized_keys의 옛 줄을 지운다.
 
