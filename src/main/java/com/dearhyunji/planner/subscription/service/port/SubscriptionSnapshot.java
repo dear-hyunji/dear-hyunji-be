@@ -11,6 +11,7 @@ public record SubscriptionSnapshot(
         boolean trialUsed,
         LocalDateTime trialStart,
         LocalDateTime trialEnd,
+        LocalDateTime premiumEnd,
         boolean autoRenew,
         Long premiumMonthlyWon
 ) {
