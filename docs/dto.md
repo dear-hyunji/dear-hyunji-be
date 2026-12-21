@@ -353,6 +353,8 @@ export interface PlannerMe {
   trialUsed: boolean
   trialStart: string | null
   trialEnd: string | null
+  // PREMIUM일 때 이번 이용 기간의 끝. autoRenew=true면 이때 갱신하고, false면 이때 BASIC으로 돌아간다. 그 밖에는 null.
+  premiumEnd: string | null
   autoRenew: boolean
   // 현재 MVP 상품 seed는 9,900원. 상품이 없으면 null.
   premiumMonthlyWon: number | null
