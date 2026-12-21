@@ -9,4 +9,6 @@ import com.dearhyunji.region.domain.RegionDistrict;
 public interface RegionDistrictRepository extends JpaRepository<RegionDistrict, Long> {
 
     List<RegionDistrict> findAllByOrderByRegionIdAscDisplayOrderAsc();
+
+    List<RegionDistrict> findByRegionId(Long regionId);
 }

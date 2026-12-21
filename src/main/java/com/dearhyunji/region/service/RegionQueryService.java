@@ -1,9 +1,11 @@
 package com.dearhyunji.region.service;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import com.dearhyunji.common.exception.ApiException;
@@ -15,6 +17,8 @@ import com.dearhyunji.region.dto.RegionOptionResponse;
 import com.dearhyunji.region.repository.ActiveRegionRow;
 import com.dearhyunji.region.repository.RegionDistrictRepository;
 import com.dearhyunji.region.repository.RegionRepository;
+import com.dearhyunji.region.service.port.RegionArea;
+import com.dearhyunji.region.service.port.RegionAreaReader;
 import com.dearhyunji.region.service.port.RegionReader;
 import com.dearhyunji.region.service.port.RegionSnapshot;
 
@@ -23,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @Transactional(readOnly = true)
-public class RegionQueryService implements RegionReader {
+public class RegionQueryService implements RegionReader, RegionAreaReader {
 
     private final RegionRepository regionRepository;
     private final RegionDistrictRepository districtRepository;
@@ -83,6 +87,20 @@ public class RegionQueryService implements RegionReader {
             throw new ApiException(RegionErrorCode.REGION_INVALID);
         }
         return snapshot(region);
+    }
+
+    @Override
+    public RegionArea getArea(long regionId) {
+        Set<String> wholeSidos = new HashSet<>();
+        Set<String> sigungus = new HashSet<>();
+        for (RegionDistrict district : districtRepository.findByRegionId(regionId)) {
+            if (district.getSigungu() == null) {
+                wholeSidos.add(district.getSido());
+            } else {
+                sigungus.add(district.getSido() + " " + district.getSigungu());
+            }
+        }
+        return new RegionArea(wholeSidos, sigungus);
     }
 
     private Region findRegion(long regionId) {

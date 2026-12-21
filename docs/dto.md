@@ -510,6 +510,8 @@ export interface AiPick {
   reason: string
   // 운영 정보 미확인이거나 확인한 지 30일이 지나 '확인 필요'. 그대로 넣으면 제출 검증에서 위반
   needsCheck: boolean
+  // 의뢰서 여행권역 밖 장소(주소의 시·군·구 기준). 주소로 판단할 수 없으면 false
+  outsideRegion: boolean
 }
 
 export interface RouteResult {
