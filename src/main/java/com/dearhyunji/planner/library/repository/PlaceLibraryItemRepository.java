@@ -39,4 +39,7 @@ public interface PlaceLibraryItemRepository extends JpaRepository<PlaceLibraryIt
     List<PlaceLibraryItem> findByPlannerIdAndIdInAndArchivedAtIsNull(Long plannerId, Collection<Long> ids);
 
     long countByPlannerIdAndArchivedAtIsNull(Long plannerId);
+
+    @Query("select p.id from PlaceLibraryItem p where p.archivedAt is null order by p.id")
+    List<Long> findActiveIds();
 }
