@@ -36,6 +36,8 @@ import com.dearhyunji.guest.triprequest.dto.TripRequestCardResponse;
 import com.dearhyunji.guest.triprequest.dto.TripRequestDetailResponse;
 import com.dearhyunji.guest.triprequest.repository.TripRequestRepository;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestProposalPort;
+import com.dearhyunji.region.dto.RegionGroupResponse;
+import com.dearhyunji.region.service.RegionQueryService;
 import com.dearhyunji.region.service.port.RegionReader;
 import com.dearhyunji.region.service.port.RegionSnapshot;
 
@@ -53,6 +55,7 @@ public class TripRequestQueryService {
     private final TripRequestRepository tripRequestRepository;
     private final GuestProfileRepository guestProfileRepository;
     private final RegionReader regionReader;
+    private final RegionQueryService regionQueryService;
     private final CursorCodec cursorCodec;
     private final TripRequestProposalPort proposalPort;
     private final UnlockRepository unlockRepository;
@@ -61,6 +64,7 @@ public class TripRequestQueryService {
     public TripRequestQueryService(TripRequestRepository tripRequestRepository,
             GuestProfileRepository guestProfileRepository,
             RegionReader regionReader,
+            RegionQueryService regionQueryService,
             CursorCodec cursorCodec,
             TripRequestProposalPort proposalPort,
             UnlockRepository unlockRepository,
@@ -68,6 +72,7 @@ public class TripRequestQueryService {
         this.tripRequestRepository = tripRequestRepository;
         this.guestProfileRepository = guestProfileRepository;
         this.regionReader = regionReader;
+        this.regionQueryService = regionQueryService;
         this.cursorCodec = cursorCodec;
         this.proposalPort = proposalPort;
         this.unlockRepository = unlockRepository;
@@ -80,9 +85,7 @@ public class TripRequestQueryService {
         if (size < 1 || size > MAX_LIMIT) {
             throw new ApiException(CommonErrorCode.BAD_REQUEST);
         }
-        if (regionId != null) {
-            regionReader.getSelectableRegion(regionId);
-        }
+        List<Long> regionIds = feedRegionIds(regionId);
         // scope에 정렬·지역을 넣어 서명 → 다른 정렬·지역의 cursor를 들고 오면 400.
         String scope = FEED_SCOPE + ":" + sort.name() + ":" + (regionId == null ? "all" : regionId);
         FeedPosition position = cursor == null || cursor.isBlank()
@@ -95,7 +98,7 @@ public class TripRequestQueryService {
         FeedPosition from = position;
         while (phase < FEED_PHASES.size() && ids.size() <= size) {
             TripRequestStatus status = FEED_PHASES.get(phase);
-            ids.addAll(findFeedIds(status, regionId, sort, from, size + 1 - ids.size()));
+            ids.addAll(findFeedIds(status, regionIds, sort, from, size + 1 - ids.size()));
             phase++;
             from = FeedPosition.startOf(phase);
         }
@@ -179,12 +182,32 @@ public class TripRequestQueryService {
         return requests.stream().map(TripRequest::getId).toList();
     }
 
-    private List<Long> findFeedIds(TripRequestStatus status, Long regionId, FeedSort sort, FeedPosition from,
-            int count) {
+    // null이면 전체. 상위 지역(REGION_GROUP) id면 그 아래 여행권역 전부, 여행권역 id면 그 하나.
+    // 그룹→권역 목록은 Region Owner의 /api/regions와 같은 트리에서 읽는다(활성 권역만).
+    private List<Long> feedRegionIds(Long regionId) {
+        if (regionId == null) {
+            return null;
+        }
+        String id = String.valueOf(regionId);
+        for (RegionGroupResponse group : regionQueryService.getActiveRegionTree()) {
+            if (group.id().equals(id)) {
+                return group.travelZones().stream().map(zone -> Long.valueOf(zone.id())).toList();
+            }
+        }
+        regionReader.getSelectableRegion(regionId);
+        return List.of(regionId);
+    }
+
+    private List<Long> findFeedIds(TripRequestStatus status, List<Long> regionIds, FeedSort sort,
+            FeedPosition from, int count) {
+        boolean all = regionIds == null;
+        // IN ()은 JPQL에서 안 되므로 전체일 때는 쓰이지 않는 값을 하나 넣는다.
+        List<Long> ids = all || regionIds.isEmpty() ? List.of(-1L) : regionIds;
         return switch (sort) {
-            case VIEWS -> tripRequestRepository.findFeedIdsByViews(status, regionId, from.lastViews(), from.lastId(),
+            case VIEWS -> tripRequestRepository.findFeedIdsByViews(status, all, ids, from.lastViews(),
+                    from.lastId(), Limit.of(count));
+            case LATEST -> tripRequestRepository.findFeedIdsByLatest(status, all, ids, from.lastId(),
                     Limit.of(count));
-            case LATEST -> tripRequestRepository.findFeedIdsByLatest(status, regionId, from.lastId(), Limit.of(count));
         };
     }
 

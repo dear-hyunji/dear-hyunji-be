@@ -59,11 +59,12 @@
 | 400 | `INVALID_DATES` | 오는 날 < 가는 날 (권역별) |
 | 400 | `OVERLAPPING_REGION_DATES` | 권역끼리 기간이 겹침. 앞 권역 마지막 날 = 뒤 권역 첫날(이동일)과 사이 빈 날은 허용 [BE 추가] |
 | 400 | `PAST_DATE` | 첫 권역 시작일이 오늘보다 전. 오늘 출발·여행 중 새 의뢰는 허용 [BE 추가] |
+| 400 | `TRIP_TOO_LONG` | 첫 권역 시작일부터 마지막 권역 종료일까지 7일(6박 7일) 초과. 작성·수정·새로 쓰기 같은 기준(`TripRequest.MAX_TRIP_DAYS`) [BE 추가] |
 | 400 | `NO_PEOPLE` | 인원 0명 |
 | 400 | `NO_PURPOSE` | 여행 목적 0개 |
 | 400 | `INVALID_PURPOSE` | 목록에 없는 목적이거나 같은 목적 두 번 [BE 추가] |
 | 400 | `INVALID_TRANSPORT` | 목록에 없는 이동수단 [BE 추가] |
-| 400 | `INVALID_BUDGET` | 인당 경비 없음 또는 0 미만 [BE 추가] |
+| 400 | `INVALID_BUDGET` | 인당 경비 없음, 0 미만, 10,000,000원 초과. 소수·int 범위 밖 값은 JSON 단계에서 400 `BAD_REQUEST` [BE 추가] |
 | 400 | `NOTES_TOO_LONG` | 요청사항 1000자 초과 [BE 추가] |
 | 400 | `INVALID_CLARIFICATION` | AI 되묻기 답이 비었거나 너무 김, 4개 이상 [BE 추가] |
 | 409 | `REQUEST_CLOSED` | 마감됐거나 마감 시각이 지난 의뢰서를 수정·삭제 [BE 추가] |
