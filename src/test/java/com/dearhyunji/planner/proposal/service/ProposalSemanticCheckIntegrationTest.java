@@ -183,7 +183,7 @@ class ProposalSemanticCheckIntegrationTest {
         commandService.prepareSubmit(plannerId, draft);
         long proposalId = commandService.submit(plannerId, draft);
 
-        // 목적(먹거리)과 분류(쇼핑)가 안 맞아 코드 점수는 대응 20 + Day 10 = 30. AI 답 100은 범위 밖이라 버리고 30 × 100/60 = 50.
+        // 목적(먹거리)과 분류(쇼핑)가 안 맞아 코드 점수는 대응 20 + Day 10 = 30. AI 답 100은 범위 밖이라 버리고 중간값 20을 넣어 30 + 20 = 50.
         assertThat(fitScore(proposalId)).isEqualTo(50);
         // 메모는 지시문이 아니라 데이터로만 넘어간다.
         ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);

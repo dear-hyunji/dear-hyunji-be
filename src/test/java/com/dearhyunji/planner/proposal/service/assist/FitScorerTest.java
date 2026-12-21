@@ -41,11 +41,13 @@ class FitScorerTest {
     }
 
     @Test
-    void AI_점수가_없으면_코드_점수를_100점_만점으로_환산하고_구간은_10점_단위다() {
+    void AI_점수가_없으면_중간값_20을_넣고_구간은_10점_단위다() {
         assertThat(FitScorer.combine(45, OptionalInt.of(30))).isEqualTo(75);
-        assertThat(FitScorer.combine(45, OptionalInt.empty())).isEqualTo(75);
-        assertThat(FitScorer.combine(60, OptionalInt.empty())).isEqualTo(100);
+        assertThat(FitScorer.combine(45, OptionalInt.empty())).isEqualTo(65);
+        assertThat(FitScorer.combine(60, OptionalInt.empty())).isEqualTo(80);
         assertThat(FitScorer.combine(30, OptionalInt.empty())).isEqualTo(50);
+        // AI가 실패한 제안서가 AI에게 낮은 점수를 받은 같은 코드 점수의 제안서보다 위로 가지 않는다.
+        assertThat(FitScorer.combine(60, OptionalInt.empty())).isLessThan(FitScorer.combine(60, OptionalInt.of(27)));
 
         assertThat(FitScorer.grade(100)).isEqualTo(10);
         assertThat(FitScorer.grade(99)).isEqualTo(9);

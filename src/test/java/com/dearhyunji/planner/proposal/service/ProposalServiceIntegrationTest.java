@@ -311,7 +311,7 @@ class ProposalServiceIntegrationTest {
         long guestProfileId = guestFixture.guestProfile(guestProviderId);
         long requestId = tripRequestCommandService.create(guestAccountId, input());
 
-        // 목적은 힐링·먹거리. 카페만 둔 제안서는 코드 점수 60 → 100점(10구간), 쇼핑만 둔 제안서는 30 → 50점(5구간).
+        // 목적은 힐링·먹거리. 카페만 둔 제안서는 코드 점수 60 + AI 없음 20 → 80점(8구간), 쇼핑만 둔 제안서는 30 + 20 → 50점(5구간).
         long reviewed = planner();
         long premium = trialPlanner();
         long plain = planner();
@@ -341,9 +341,9 @@ class ProposalServiceIntegrationTest {
         assertThat(byFit).extracting(ProposalSummaryResponse::id).containsExactly(
                 String.valueOf(premiumProposal), String.valueOf(reviewedProposal), String.valueOf(plainProposal),
                 String.valueOf(offTopicProposal));
-        assertThat(byFit).extracting(ProposalSummaryResponse::fitGrade).containsExactly(10, 10, 10, 5);
+        assertThat(byFit).extracting(ProposalSummaryResponse::fitGrade).containsExactly(8, 8, 8, 5);
         assertThat(jdbcTemplate.queryForObject("select fit_score from proposals where id = ?", Integer.class,
-                plainProposal)).isEqualTo(100);
+                plainProposal)).isEqualTo(80);
         assertThat(jdbcTemplate.queryForObject("select fit_score from proposals where id = ?", Integer.class,
                 offTopicProposal)).isEqualTo(50);
         // 현지력순은 그대로 현지력이 먼저다.

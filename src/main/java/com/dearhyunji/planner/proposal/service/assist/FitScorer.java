@@ -28,7 +28,7 @@ import com.dearhyunji.planner.proposal.domain.DraftContent;
 /**
  * 받은 제안서 '맞춤순' 점수(fitScore 0~100). 제출할 때 한 번 매겨 proposals에 저장하고, 목록은 저장한 값만 쓴다.
  * 코드 점수 60(목적 반영 30, 요청사항 대응 20, 빈 Day 없음 10) + AI 점수 40.
- * AI는 정수 하나만 낼 수 있고 0~40을 벗어나거나 정수가 아니면 버린다. AI 점수가 없으면 코드 점수를 100점 만점으로 환산한다.
+ * AI는 정수 하나만 낼 수 있고 0~40을 벗어나거나 정수가 아니면 버린다. AI 점수가 없으면 중간값 20을 넣는다.
  * 점수와 이유는 여행자에게 보이지 않는다(가린 칸 내용이 새지 않게). 목록에는 10점 구간만 내려간다.
  * 제출은 잠금 안에서 LLM을 기다리지 않도록 {@link #cachedAiScore}로 prepareSubmit이 미리 받은 값만 쓴다.
  */
@@ -37,6 +37,8 @@ public class FitScorer {
 
     public static final int CODE_MAX = 60;
     public static final int AI_MAX = 40;
+    /** AI 점수가 없을 때(키 없음·실패·범위 밖 답) 넣는 중간값. 코드 점수를 늘려 환산하면 AI 실패가 AI 낮은 점수보다 위로 갈 수 있다. */
+    public static final int AI_FALLBACK = AI_MAX / 2;
     static final int PURPOSE_POINTS = 30;
     static final int RESPONSE_POINTS = 20;
     static final int DAY_POINTS = 10;
@@ -118,13 +120,9 @@ public class FitScorer {
         return (int) Math.round(PURPOSE_POINTS * purpose + RESPONSE_POINTS * response + DAY_POINTS * days);
     }
 
-    /** 코드 점수 + AI 점수. AI 점수가 없으면 코드 점수를 100점 만점으로 환산한다. */
+    /** 코드 점수 + AI 점수. AI 점수가 없으면 중간값 20을 더한다. */
     public static int combine(int codeScore, OptionalInt aiScore) {
-        int code = Math.clamp(codeScore, 0, CODE_MAX);
-        if (aiScore.isPresent()) {
-            return code + aiScore.getAsInt();
-        }
-        return (int) Math.round(code * 100.0 / CODE_MAX);
+        return Math.clamp(codeScore, 0, CODE_MAX) + aiScore.orElse(AI_FALLBACK);
     }
 
     /** 10점 구간. 0~9점은 0, 100점은 10. */
