@@ -18,6 +18,8 @@ public record RecommendablePlace(
         PlaceCategory category,
         String kakaoCategoryName,
         String memo,
+        String addressName,
+        String roadAddressName,
         Set<ClosedDay> closedDays,
         boolean operatingInfoConfirmed,
         LocalDateTime closedDaysCheckedAt

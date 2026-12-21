@@ -79,6 +79,8 @@ public class PlaceLibraryQueryService implements OwnedPlaceReader, Recommendable
                         item.getCategory(),
                         item.getKakaoCategoryName(),
                         item.getMemo(),
+                        item.getAddressName(),
+                        item.getRoadAddressName(),
                         item.getClosedDays(),
                         item.getClosedDaysSource() == ClosedDaysSource.PLANNER_CONFIRMED,
                         item.getClosedDaysCheckedAt()))

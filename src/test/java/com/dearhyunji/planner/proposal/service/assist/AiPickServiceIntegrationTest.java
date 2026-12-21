@@ -151,6 +151,49 @@ class AiPickServiceIntegrationTest {
     }
 
     @Test
+    void 의뢰서_권역_안_장소를_먼저_추천하고_권역_밖_장소는_표시한다() {
+        // 테스트 의뢰서 권역은 첫 여행권역(도심·서북권: 종로·중구·용산·은평·서대문·마포)이다.
+        long plannerId = planner();
+        long requestId = request(); // 목적: 힐링(1순위), 먹거리(2순위)
+        long outsideCafe = placeAt(plannerId, "구로 카페", PlaceCategory.CAFE, "서울 구로구 구로동 1", true);
+        long insideUnconfirmed = placeAt(plannerId, "마포 카페", PlaceCategory.CAFE, "서울 마포구 서교동 1", false);
+        long insideRestaurant = placeAt(plannerId, "종로 식당", PlaceCategory.RESTAURANT, "서울 종로구 관철동 1", true);
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.empty());
+
+        List<AiPickResponse> picks = aiPickService.aiPicks(plannerId, requestId);
+
+        // 권역 안 → 운영 정보 확인 → 목적 점수 순. 권역 밖 카페는 목적 점수가 높아도 맨 뒤다.
+        assertThat(picks).extracting(AiPickResponse::placeId, AiPickResponse::outsideRegion, AiPickResponse::needsCheck)
+                .containsExactly(
+                        tuple(String.valueOf(insideRestaurant), false, false),
+                        tuple(String.valueOf(insideUnconfirmed), false, true),
+                        tuple(String.valueOf(outsideCafe), true, false));
+    }
+
+    @Test
+    void LLM이_권역_밖_장소를_앞에_골라도_권역_안을_먼저_보여주고_후보에_권역_여부를_넘긴다() {
+        long plannerId = planner();
+        long requestId = request();
+        long outsideCafe = placeAt(plannerId, "구로 카페", PlaceCategory.CAFE, "서울 구로구 구로동 1", true);
+        long insideRestaurant = placeAt(plannerId, "종로 식당", PlaceCategory.RESTAURANT, "서울 종로구 관철동 1", true);
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of("""
+                {"picks":[
+                  {"id":"%d","reason":"힐링에 맞는 카페"},
+                  {"id":"%d","reason":"먹거리에 맞는 식당"}
+                ]}
+                """.formatted(outsideCafe, insideRestaurant)));
+
+        List<AiPickResponse> picks = aiPickService.aiPicks(plannerId, requestId);
+
+        assertThat(picks).extracting(AiPickResponse::placeId, AiPickResponse::outsideRegion)
+                .containsExactly(tuple(String.valueOf(insideRestaurant), false), tuple(String.valueOf(outsideCafe), true));
+        ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).completeJson(eq(AiPickService.SYSTEM_PROMPT), data.capture());
+        assertThat(data.getValue())
+                .contains("\"inRequestRegion\":true", "\"inRequestRegion\":false");
+    }
+
+    @Test
     void LLM에는_거른_후보와_의뢰서를_데이터로만_넘기고_답에서_후보가_아닌_장소는_버린다() {
         long plannerId = planner();
         long requestId = request();
@@ -265,6 +308,14 @@ class AiPickServiceIntegrationTest {
 
     private long place(long plannerId, String name, PlaceCategory category, String memo, Set<ClosedDay> closedDays) {
         return place(plannerId, name, category, memo, closedDays, true);
+    }
+
+    private long placeAt(long plannerId, String name, PlaceCategory category, String address,
+            boolean operatingInfoConfirmed) {
+        return placeLibraryCommandService.register(plannerId, new PlaceRegistrationCommand(
+                "ai-" + UUID.randomUUID(), name, category, "분류", null, address, null,
+                new BigDecimal("126.98000000"), new BigDecimal("37.57000000"), "https://place.map.kakao.com/1",
+                "", Set.of(), operatingInfoConfirmed)).id();
     }
 
     private long place(long plannerId, String name, PlaceCategory category, String memo, Set<ClosedDay> closedDays,

@@ -17,7 +17,7 @@ class AiPickCallGuardTest {
 
     private final MutableClock clock = new MutableClock(Instant.parse("2027-01-04T00:00:00Z"));
     private final AiPickCallGuard guard = new AiPickCallGuard(clock);
-    private final List<AiPickResponse> picks = List.of(new AiPickResponse("1", "바다 카페", "이유", false));
+    private final List<AiPickResponse> picks = List.of(new AiPickResponse("1", "바다 카페", "이유", false, false));
 
     @Test
     void 같은_플래너가_같은_데이터로_부르면_TTL_동안_지난_결과를_쓴다() {
