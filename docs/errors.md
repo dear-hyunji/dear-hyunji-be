@@ -36,6 +36,8 @@
 | 404 | `REGION_NOT_FOUND` | 기존 데이터가 참조한 지역을 조회할 수 없음 |
 | 429 | `REGION_CHANGE_TOO_SOON` | 지역은 30일에 한 번 |
 | 409 | `SETUP_ALREADY_DONE` | 첫 정보 설정을 이미 마친 계정이 다시 설정 [BE 추가] |
+| 409 | `PAYMENT_IN_PROGRESS` | 끝나지 않은 결제(`REQUESTED`·`UNKNOWN`)가 있는데 탈퇴 [BE 추가] |
+| 409 | `PLANNER_PROFILE_EXISTS` | 현지 프로필이 있는 계정이 탈퇴(현지 쪽 정리는 아직 없음) [BE 추가] |
 | 409 | `TRIAL_ALREADY_USED` | 무료 체험은 계정(해시)당 1회 |
 | 409 | `ALREADY_PREMIUM` | 프리미엄 기간 중(자동 갱신 해지 `CANCELED` 포함)에 다시 프리미엄 시작. 해지 취소는 `PATCH autoRenew=true` [BE 추가] |
 | 409 | `SUBSCRIPTION_NOT_IN_PROGRESS` | 진행 중인 체험·프리미엄 없이 자동 갱신 변경 [BE 추가] |

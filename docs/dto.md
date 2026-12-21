@@ -302,6 +302,7 @@ export interface PaymentResult {
 
 export interface UnlockedProposal {
   proposalId: string
+  tripRequestId: string
   title: string
   summary: string
   unlockedLabel: string

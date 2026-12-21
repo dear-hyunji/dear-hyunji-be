@@ -21,6 +21,8 @@ import com.dearhyunji.common.exception.ApiException;
         uniqueConstraints = @UniqueConstraint(name = "uk_guest_profiles_account", columnNames = "account_id"))
 public class GuestProfile {
 
+    public static final String WITHDRAWN_NICKNAME = "(탈퇴한 사용자)";
+
     public static final int REGION_CHANGE_INTERVAL_DAYS = 30;
 
     @Id
@@ -71,6 +73,12 @@ public class GuestProfile {
 
     public void changeNickname(Nickname nickname, LocalDateTime now) {
         this.nickname = nickname.value();
+        this.updatedAt = now;
+    }
+
+    // 탈퇴하면 닉네임만 바꾼다. 후기 작성자처럼 닉네임을 보여 주는 곳이 모두 '(탈퇴한 사용자)'로 보인다.
+    public void withdraw(LocalDateTime now) {
+        this.nickname = WITHDRAWN_NICKNAME;
         this.updatedAt = now;
     }
 
