@@ -13,6 +13,7 @@
 | `errors.md` | 오류 응답과 코드 |
 | `states.md` | 상태값과 전이 |
 | `auth.md` | 세션·OAuth2·CSRF·권한 |
+| `development.md` | 로컬 실행, 합성 데이터, 테스트, 환경변수 |
 | `open-questions.md` | 현재 남은 미결정 정책과 새 쟁점 기록 |
 | `decisions/` | 기술 결정 기록(ADR) |
 | `decisions/0002-team-ownership-and-work-scope.md` | 역할별 소유권, 내부 접점, MVP 우선순위, 화면·기능 ID |
