@@ -101,15 +101,16 @@ public class MyPlanOrderService {
             return cached.get();
         }
         if (!callGuard.tryAcquire(accountId)) {
-            return fallback(visits);
+            return fallback(input);
         }
         Optional<MyPlanOrderResponse> ordered = parse(llmClient.completeJson(SYSTEM_PROMPT, userData), ids);
         ordered.ifPresent(found -> callGuard.remember(accountId, llmInput, found));
-        return ordered.orElseGet(() -> fallback(visits));
+        return ordered.orElseGet(() -> fallback(input));
     }
 
-    private static MyPlanOrderResponse fallback(List<MyPlanSlot> visits) {
-        List<String> route = spreadRepeats(nearestFirst(visits));
+    private static MyPlanOrderResponse fallback(DayInput input) {
+        List<MyPlanSlot> visits = input.visits();
+        List<String> route = spreadRepeats(nearestFirst(visits, input.visitTimes()));
         if (hasAdjacentRepeat(route)) {
             route = visits.stream().map(slot -> String.valueOf(slot.slotId())).toList();
         }
@@ -117,7 +118,8 @@ public class MyPlanOrderService {
     }
 
     /** visits는 방문 하나하나(같은 칸이 여러 번 올 수 있음), slotTimes는 그날 시각을 정렬한 목록. */
-    private record DayInput(List<String> purposes, List<MyPlanSlot> visits, List<String> slotTimes) {
+    private record DayInput(List<String> purposes, List<MyPlanSlot> visits, List<String> visitTimes,
+            List<String> slotTimes) {
     }
 
     private DayInput dayInput(long accountId, long tripRequestId, MyPlanOrderRequest body) {
@@ -133,9 +135,10 @@ public class MyPlanOrderService {
             LocalTime time = requested.get(i).time();
             slotTimes.add(time == null ? visits.get(i).time() : HH_MM.format(time));
         }
+        List<String> visitTimes = List.copyOf(slotTimes);
         slotTimes.sort(Comparator.naturalOrder());
         List<String> purposes = request.getPurposes().stream().map(TripPurpose::label).toList();
-        return new DayInput(purposes, visits, slotTimes);
+        return new DayInput(purposes, visits, visitTimes, slotTimes);
     }
 
     private static List<MyPlanService.Visit> requestedVisits(MyPlanOrderRequest body, long days) {
@@ -250,10 +253,14 @@ public class MyPlanOrderService {
         return spread;
     }
 
-    static List<String> nearestFirst(List<MyPlanSlot> places) {
-        List<MyPlanSlot> remaining = new ArrayList<>(places.stream()
-                .sorted(Comparator.comparing(MyPlanSlot::time))
-                .toList());
+    /** times[i]는 places[i] 방문의 시각(여행자가 바꾼 시각, 없으면 제안 시각). 가장 이른 방문에서 출발한다. */
+    static List<String> nearestFirst(List<MyPlanSlot> places, List<String> times) {
+        List<Integer> byTime = new ArrayList<>();
+        for (int i = 0; i < places.size(); i++) {
+            byTime.add(i);
+        }
+        byTime.sort(Comparator.comparing(times::get));
+        List<MyPlanSlot> remaining = byTime.stream().map(places::get).toList();
         List<MyPlanSlot> located = new ArrayList<>(remaining.stream().filter(MyPlanOrderService::located).toList());
         List<MyPlanSlot> unknown = remaining.stream().filter(slot -> !located(slot)).toList();
         List<MyPlanSlot> route = new ArrayList<>();

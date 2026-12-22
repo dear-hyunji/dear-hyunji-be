@@ -234,6 +234,20 @@ class MyPlanFlowTest {
     }
 
     @Test
+    void AI를_못_쓸_때는_여행자가_바꾼_시각이_가장_이른_곳에서_출발한다() {
+        Fixture f = fixture("myplan-order-start");
+        unlockService.unlockAll(f.guest.accountId, IdempotencyKey.from("myplan-start-all"), f.proposal);
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.empty());
+        List<String> ids = List.of(id(f.secretCafe), id(f.lunch), id(f.secretStay));
+
+        assertThat(orderService.order(f.guest.accountId, f.trip, new MyPlanOrderRequest(1, ids)).order())
+                .containsExactly(id(f.secretCafe), id(f.secretStay), id(f.lunch));
+        assertThat(orderService.order(f.guest.accountId, f.trip,
+                new MyPlanOrderRequest(1, ids, Map.of(id(f.lunch), "08:00"))).order())
+                .containsExactly(id(f.lunch), id(f.secretStay), id(f.secretCafe));
+    }
+
+    @Test
     void 안_연_칸이_섞이면_LLM을_부르기_전에_403() {
         Fixture f = fixture("myplan-order-locked");
 
