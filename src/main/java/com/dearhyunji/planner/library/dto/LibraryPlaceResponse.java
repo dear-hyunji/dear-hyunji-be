@@ -26,6 +26,9 @@ public record LibraryPlaceResponse(
         @ArraySchema(arraySchema = @Schema(description = "정기 휴무 요일(월→일 순)"),
                 schema = @Schema(implementation = ClosedDay.class))
         List<ClosedDay> closedDays,
+        @ArraySchema(arraySchema = @Schema(description = "요일별 영업 시간(월→일 순). 없는 요일은 모름"),
+                schema = @Schema(implementation = OpeningHoursValue.class))
+        List<OpeningHoursValue> openingHours,
         @Schema(description = "영업 상태") LibraryPlaceStatus status,
         @Schema(description = "공공데이터 검증 상태") PlaceVerificationStatus verificationStatus,
         @Schema(description = "정기 휴무 정보 출처. UNCONFIRMED이면 운영 정보 미확인") ClosedDaysSource closedDaysSource,
@@ -43,6 +46,7 @@ public record LibraryPlaceResponse(
         return new LibraryPlaceResponse(
                 String.valueOf(place.id()), place.kakaoPlaceId(), place.name(), PlaceArea.from(place.addressName()),
                 PlaceCategoryValue.from(place.category()), place.memo(), ClosedDayValues.sorted(place.closedDays()),
+                OpeningHoursValue.sorted(place.openingHours()),
                 place.status(), place.verificationStatus(), place.closedDaysSource(),
                 offset(place.publicDataCheckedAt()), offset(place.closedDaysCheckedAt()), place.placeUrl(),
                 place.version());

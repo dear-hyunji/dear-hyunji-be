@@ -34,6 +34,13 @@ public record LibraryPlaceRequest(
         @NotNull
         @Schema(description = "카카오맵 장소 페이지 또는 매장 공식 채널에서 최신 운영 정보를 확인했는지 여부",
                 example = "true", requiredMode = Schema.RequiredMode.REQUIRED)
-        Boolean operatingInfoConfirmed
+        Boolean operatingInfoConfirmed,
+
+        @ArraySchema(arraySchema = @Schema(description = "선택. 요일별 영업 시간(요일마다 한 번). 비우거나 빼면 모름. operatingInfoConfirmed=false이면 빈 배열이어야 하고, 정기 휴무 요일의 시간은 저장하지 않습니다."),
+                schema = @Schema(implementation = OpeningHoursValue.class))
+        List<OpeningHoursValue> openingHours
 ) {
+    public LibraryPlaceRequest(String placeToken, String memo, List<String> closedDays, Boolean operatingInfoConfirmed) {
+        this(placeToken, memo, closedDays, operatingInfoConfirmed, null);
+    }
 }

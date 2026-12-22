@@ -2,11 +2,13 @@ package com.dearhyunji.planner.library.service;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.Set;
 
 import com.dearhyunji.planner.library.domain.ClosedDay;
 import com.dearhyunji.planner.library.domain.ClosedDaysSource;
 import com.dearhyunji.planner.library.domain.LibraryPlaceStatus;
+import com.dearhyunji.planner.library.domain.OpeningHours;
 import com.dearhyunji.planner.library.domain.PlaceCategory;
 import com.dearhyunji.planner.library.domain.PlaceLibraryItem;
 import com.dearhyunji.planner.library.domain.PlaceVerificationStatus;
@@ -25,6 +27,7 @@ public record PlaceLibrarySnapshot(
         String placeUrl,
         String memo,
         Set<ClosedDay> closedDays,
+        Map<ClosedDay, OpeningHours> openingHours,
         ClosedDaysSource closedDaysSource,
         LocalDateTime closedDaysCheckedAt,
         LibraryPlaceStatus status,
@@ -48,6 +51,7 @@ public record PlaceLibrarySnapshot(
                 item.getPlaceUrl(),
                 item.getMemo(),
                 item.getClosedDays(),
+                item.getOpeningHours(),
                 item.getClosedDaysSource(),
                 item.getClosedDaysCheckedAt(),
                 item.getStatus(),

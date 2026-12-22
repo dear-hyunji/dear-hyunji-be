@@ -38,9 +38,12 @@ import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
 import com.dearhyunji.planner.library.client.KakaoPlaceSnapshot;
 import com.dearhyunji.planner.library.domain.ClosedDay;
+import com.dearhyunji.planner.library.domain.OpeningHours;
 import com.dearhyunji.planner.library.domain.PlaceCategory;
 import com.dearhyunji.planner.library.service.PlaceLibraryCommandService;
+import com.dearhyunji.planner.library.service.PlaceLibrarySnapshot;
 import com.dearhyunji.planner.library.service.PlaceRegistrationCommand;
+import com.dearhyunji.planner.library.service.PlaceUpdateCommand;
 import com.dearhyunji.planner.library.token.PlaceTokenCodec;
 import com.dearhyunji.planner.profile.service.PlannerProfileService;
 import com.dearhyunji.planner.proposal.domain.ProposalRead;
@@ -633,6 +636,36 @@ class ProposalServiceIntegrationTest {
         assertThat(clean.canSubmit()).isTrue();
         assertThat(clean.problems()).isEmpty();
         assertThat(clean.steps()).extracting(ValidationResultResponse.Step::kind).containsExactly("PASS", "PASS", "CHECK");
+    }
+
+    @Test
+    void 장소함에_적은_영업_시간_밖에_잡은_칸은_검증과_제출에서_막는다() {
+        long plannerId = planner();
+        long requestId = request();
+        ClosedDay day1 = ClosedDay.valueOf(base.getDayOfWeek().name());
+        long placeId = libraryPlace(plannerId, "v-hours", Set.of(), true);
+        PlaceLibrarySnapshot place = placeLibraryCommandService.update(plannerId, placeId, version(placeId),
+                new PlaceUpdateCommand("", Set.of(), Map.of(day1, OpeningHours.of("11:00", "20:00")), true));
+        assertThat(place.openingHours()).containsOnlyKeys(day1);
+
+        // 둘째·셋째 날은 영업 시간을 적지 않은 요일이라 따지지 않는다.
+        ProposalDraftDto early = draft(requestId, 0, List.of(library("early", placeId, false, 0)),
+                List.of(library("b", placeId, false, 0)), List.of(library("c", placeId, false, 0)));
+        ValidationResultResponse result = commandService.validate(plannerId, early);
+        assertThat(result.items()).extracting(ItemValidation::itemId, ItemValidation::message).containsExactly(
+                tuple("early", "위반 · 영업 시간 밖(" + weekdayLabel(day1) + " 11:00~20:00)"),
+                tuple("b", "통과 · 운영 정보 확인"),
+                tuple("c", "통과 · 운영 정보 확인"));
+        assertThat(result.canSubmit()).isFalse();
+        expectCode(() -> commandService.submit(plannerId, early), "VALIDATION_FAILED");
+
+        ProposalDraftDto inHours = draft(requestId, 0, List.of(at(library("noon", placeId, false, 0), "12:00")),
+                List.of(library("b", placeId, false, 0)), List.of(library("c", placeId, false, 0)));
+        assertThat(commandService.validate(plannerId, inHours).canSubmit()).isTrue();
+    }
+
+    private long version(long placeId) {
+        return count("select version from place_library_items where id = ?", placeId);
     }
 
     private static String weekdayLabel(ClosedDay day) {

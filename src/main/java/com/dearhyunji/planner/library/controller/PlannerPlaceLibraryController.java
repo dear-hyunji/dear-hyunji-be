@@ -1,6 +1,7 @@
 package com.dearhyunji.planner.library.controller;
 
 import java.util.List;
+import java.util.Map;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -26,7 +27,9 @@ import org.springframework.web.bind.annotation.RestController;
 import com.dearhyunji.auth.security.LoginUser;
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.CommonErrorCode;
+import com.dearhyunji.planner.library.domain.ClosedDay;
 import com.dearhyunji.planner.library.domain.LibraryPlaceStatus;
+import com.dearhyunji.planner.library.domain.OpeningHours;
 import com.dearhyunji.planner.library.domain.PlaceCategory;
 import com.dearhyunji.planner.library.domain.PlaceLibraryErrorCode;
 import com.dearhyunji.planner.library.dto.ClosedDayValues;
@@ -34,6 +37,7 @@ import com.dearhyunji.planner.library.dto.LibraryPlaceListResponse;
 import com.dearhyunji.planner.library.dto.LibraryPlaceRequest;
 import com.dearhyunji.planner.library.dto.LibraryPlaceResponse;
 import com.dearhyunji.planner.library.dto.LibraryPlaceUpdateRequest;
+import com.dearhyunji.planner.library.dto.OpeningHoursValue;
 import com.dearhyunji.planner.library.dto.PlaceCategoryValue;
 import com.dearhyunji.planner.library.service.PlaceLibraryCommandService;
 import com.dearhyunji.planner.library.service.PlaceLibraryQueryService;
@@ -99,7 +103,8 @@ public class PlannerPlaceLibraryController {
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "등록 또는 복원 성공"),
             @ApiResponse(responseCode = "400", description = "필수값 누락 (BAD_REQUEST), 토큰 오류 (INVALID_PLACE_TOKEN), "
-                    + "토큰 만료 (PLACE_TOKEN_EXPIRED), 휴무 요일 오류 (INVALID_CLOSED_DAYS), 메모 1000자 초과 (MEMO_TOO_LONG)"),
+                    + "토큰 만료 (PLACE_TOKEN_EXPIRED), 휴무 요일 오류 (INVALID_CLOSED_DAYS), "
+                    + "영업 시간 오류 (INVALID_OPENING_HOURS), 메모 1000자 초과 (MEMO_TOO_LONG)"),
             @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
             @ApiResponse(responseCode = "403", description = "Planner 온보딩 필요 또는 CSRF 토큰 누락 (FORBIDDEN)"),
             @ApiResponse(responseCode = "409", description = "이미 활성 장소로 저장됨 (DUPLICATE_PLACE), "
@@ -112,16 +117,17 @@ public class PlannerPlaceLibraryController {
             @Valid @RequestBody LibraryPlaceRequest request) {
         return LibraryPlaceResponse.from(commandService.register(
                 plannerId(loginUser.accountId()), request.placeToken(), request.memo(),
-                ClosedDayValues.parse(request.closedDays()), request.operatingInfoConfirmed()));
+                ClosedDayValues.parse(request.closedDays()), openingHoursOrEmpty(request.openingHours()),
+                request.operatingInfoConfirmed()));
     }
 
     @PatchMapping("/{id}")
-    @Operation(summary = "장소함 장소 수정", description = "내부 메모와 정기 휴무 정보를 수정합니다. 운영 정보 확인 완료 시 확인 시각도 갱신합니다. "
+    @Operation(summary = "장소함 장소 수정", description = "내부 메모와 정기 휴무·영업 시간을 수정합니다. 운영 정보 확인 완료 시 확인 시각도 갱신합니다. "
                     + "마지막으로 조회한 version을 함께 보내야 하며, 그 사이 다른 탭·기기에서 바뀌었으면 409로 거절합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "수정 성공"),
             @ApiResponse(responseCode = "400", description = "필수값 누락 (BAD_REQUEST), 휴무 요일 오류 (INVALID_CLOSED_DAYS), "
-                    + "메모 1000자 초과 (MEMO_TOO_LONG)"),
+                    + "영업 시간 오류 (INVALID_OPENING_HOURS), 메모 1000자 초과 (MEMO_TOO_LONG)"),
             @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
             @ApiResponse(responseCode = "403", description = "Planner 온보딩 필요 또는 CSRF 토큰 누락 (FORBIDDEN)"),
             @ApiResponse(responseCode = "404", description = "활성 장소 없음 (LIBRARY_PLACE_NOT_FOUND)"),
@@ -135,7 +141,7 @@ public class PlannerPlaceLibraryController {
         return LibraryPlaceResponse.from(commandService.update(
                 plannerId(loginUser.accountId()), parseId(id), request.version(),
                 new PlaceUpdateCommand(request.memo(), ClosedDayValues.parse(request.closedDays()),
-                        request.operatingInfoConfirmed())));
+                        OpeningHoursValue.parse(request.openingHours()), request.operatingInfoConfirmed())));
     }
 
     @DeleteMapping("/{id}")
@@ -156,6 +162,11 @@ public class PlannerPlaceLibraryController {
             @Parameter(description = "마지막으로 조회한 장소의 version", required = true, example = "3")
             @RequestParam long version) {
         commandService.archive(plannerId(loginUser.accountId()), parseId(id), version);
+    }
+
+    private static Map<ClosedDay, OpeningHours> openingHoursOrEmpty(List<OpeningHoursValue> values) {
+        Map<ClosedDay, OpeningHours> parsed = OpeningHoursValue.parse(values);
+        return parsed == null ? Map.of() : parsed;
     }
 
     private long plannerId(long accountId) {

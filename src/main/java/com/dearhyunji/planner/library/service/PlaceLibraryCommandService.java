@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -15,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.planner.library.client.KakaoPlaceSnapshot;
 import com.dearhyunji.planner.library.domain.ClosedDay;
+import com.dearhyunji.planner.library.domain.OpeningHours;
 import com.dearhyunji.planner.library.domain.PlaceLibraryErrorCode;
 import com.dearhyunji.planner.library.domain.PlaceLibraryItem;
 import com.dearhyunji.planner.library.repository.PlaceLibraryItemRepository;
@@ -54,11 +56,16 @@ public class PlaceLibraryCommandService {
     /** 토큰 검증은 외부 호출 없이 서명만 확인하므로 DB 트랜잭션·용량 잠금 전에 끝난다. */
     public PlaceLibrarySnapshot register(long plannerId, String placeToken, String memo,
             Set<ClosedDay> closedDays, boolean operatingInfoConfirmed) {
+        return register(plannerId, placeToken, memo, closedDays, Map.of(), operatingInfoConfirmed);
+    }
+
+    public PlaceLibrarySnapshot register(long plannerId, String placeToken, String memo,
+            Set<ClosedDay> closedDays, Map<ClosedDay, OpeningHours> openingHours, boolean operatingInfoConfirmed) {
         KakaoPlaceSnapshot place = placeSelectionVerifier.verify(placeToken);
         return register(plannerId, new PlaceRegistrationCommand(
                 place.kakaoPlaceId(), place.name(), place.category(), place.kakaoCategoryName(), place.phone(),
                 place.addressName(), place.roadAddressName(), place.longitude(), place.latitude(), place.placeUrl(),
-                memo, closedDays, operatingInfoConfirmed));
+                memo, closedDays, openingHours, operatingInfoConfirmed));
     }
 
     /**
@@ -66,7 +73,7 @@ public class PlaceLibraryCommandService {
      * 강한 일치가 모두 폐업이면 신규 등록과 보관 해제 복원을 422로 거절한다 (ADR-0005 3절, ADR-0006 4절).
      */
     public PlaceLibrarySnapshot register(long plannerId, PlaceRegistrationCommand command) {
-        validate(command.memo(), command.closedDays(), command.operatingInfoConfirmed());
+        validate(command.memo(), command.closedDays(), command.openingHours(), command.operatingInfoConfirmed());
         BusinessVerification verification = businessStatusVerifier.verify(new KakaoPlaceSnapshot(
                 command.kakaoPlaceId(), command.name(), command.category(), command.kakaoCategoryName(),
                 command.phone(), command.addressName(), command.roadAddressName(), command.longitude(),
@@ -89,12 +96,12 @@ public class PlaceLibraryCommandService {
      * 확인 직후 다른 트랜잭션이 끼어들면 JPA @Version flush가 같은 409로 막는다.
      */
     public PlaceLibrarySnapshot update(long plannerId, long placeId, long expectedVersion, PlaceUpdateCommand command) {
-        validate(command.memo(), command.closedDays(), command.operatingInfoConfirmed());
+        validate(command.memo(), command.closedDays(), command.openingHours(), command.operatingInfoConfirmed());
         try {
             return writeTransaction.execute(status -> {
                 PlaceLibraryItem item = activeOwned(placeId, plannerId, expectedVersion);
-                item.updateMemoAndClosedDays(
-                        command.memo(), command.closedDays(), command.operatingInfoConfirmed(), now());
+                item.updateOperatingInfo(command.memo(), command.closedDays(), command.openingHours(),
+                        command.operatingInfoConfirmed(), now());
                 return PlaceLibrarySnapshot.from(repository.saveAndFlush(item));
             });
         } catch (ObjectOptimisticLockingFailureException conflict) {
@@ -131,8 +138,8 @@ public class PlaceLibraryCommandService {
                     command.name(), command.category(), command.kakaoCategoryName(), command.phone(),
                     command.addressName(), command.roadAddressName(), command.longitude(), command.latitude(),
                     command.placeUrl(), now);
-            existing.updateMemoAndClosedDays(
-                    command.memo(), command.closedDays(), command.operatingInfoConfirmed(), now);
+            existing.updateOperatingInfo(command.memo(), command.closedDays(), command.openingHours(),
+                    command.operatingInfoConfirmed(), now);
             existing.restore(now);
             existing.applyPublicDataCheck(checked, verification.publicDataSource(), verification.publicDataId(), now);
             return PlaceLibrarySnapshot.from(repository.saveAndFlush(existing));
@@ -151,6 +158,7 @@ public class PlaceLibraryCommandService {
                 command.placeUrl(),
                 command.memo(),
                 command.closedDays(),
+                command.openingHours(),
                 command.operatingInfoConfirmed(),
                 now);
         created.applyPublicDataCheck(checked, verification.publicDataSource(), verification.publicDataId(), now);
@@ -184,12 +192,17 @@ public class PlaceLibraryCommandService {
         return false;
     }
 
-    private static void validate(String memo, Set<?> closedDays, boolean confirmed) {
+    /** 영업 시간은 운영 정보를 확인했을 때만 받는다. 정기 휴무 요일에 적은 시간은 저장할 때 버린다. */
+    private static void validate(String memo, Set<?> closedDays, Map<ClosedDay, OpeningHours> openingHours,
+            boolean confirmed) {
         if (memo == null || memo.length() > PlaceLibraryItem.MAX_MEMO_LENGTH) {
             throw new ApiException(PlaceLibraryErrorCode.MEMO_TOO_LONG);
         }
         if (!confirmed && closedDays != null && !closedDays.isEmpty()) {
             throw new ApiException(PlaceLibraryErrorCode.INVALID_CLOSED_DAYS);
+        }
+        if (!confirmed && openingHours != null && !openingHours.isEmpty()) {
+            throw new ApiException(PlaceLibraryErrorCode.INVALID_OPENING_HOURS);
         }
     }
 
