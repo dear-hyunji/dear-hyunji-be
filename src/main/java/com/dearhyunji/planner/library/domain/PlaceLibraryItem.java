@@ -26,6 +26,8 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
 
+import org.hibernate.annotations.BatchSize;
+
 @Entity
 @Table(
         name = "place_library_items",
@@ -101,6 +103,8 @@ public class PlaceLibraryItem {
     @Column(name = "closed_days_checked_at")
     private LocalDateTime closedDaysCheckedAt;
 
+    // 목록에서 장소마다 따로 읽지 않도록 100곳씩 묶어 읽는다(영업 시간도 같음).
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "place_library_closed_days",
@@ -110,6 +114,7 @@ public class PlaceLibraryItem {
     private Set<ClosedDay> closedDays = new HashSet<>();
 
     /** 요일별 영업 시간. 들어 있지 않은 요일은 모름이고, 정기 휴무 요일은 넣지 않는다. */
+    @BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
             name = "place_library_opening_hours",
