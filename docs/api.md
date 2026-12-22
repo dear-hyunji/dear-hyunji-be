@@ -33,7 +33,7 @@
 | GET | `/api/regions` | `regions` | `RegionGroup[]` | 인증 불필요. 여행권역마다 포함된 시·군·구(`districts`) |
 | GET | `/api/trip-requests?regionId={regionId?}&sort={views,latest}&cursor={cursor?}&limit={1..100}` | `feed` | `CursorPage<TripRequestCard>` | 인증 불필요. 모집 중 먼저, 그다음 마감. 여행 완료·종료는 제외. sort 기본 `views`, regionId 없으면 전체. regionId가 상위 지역(`RegionGroup.id`)이면 그 아래 활성 여행권역 중 하나라도 들어간 의뢰서, 여행권역이면 그 권역. 없는 id·비활성은 400 `REGION_INVALID` |
 | POST | `/api/trip-requests/clarify` | `clarify` | `ClarifyQuestion[]` | 최초 설정 필요. 계정당 1시간 10번(넘으면 429), 같은 요청사항은 10분 동안 지난 결과(횟수 안 셈). AI 실패 시 `[]` |
-| POST | `/api/trip-requests` | `createRequest` | `201 { id: string }` | 전체 기간 6박 7일까지(넘으면 400 `TRIP_TOO_LONG`, 수정·새로 쓰기도 같음). 인당 경비는 0~10,000,000원 정수 |
+| POST | `/api/trip-requests` | `createRequest` | `201 { id: string }` | 전체 기간 6박 7일까지(넘으면 400 `TRIP_TOO_LONG`, 수정·새로 쓰기도 같음). 인당 경비는 0~10,000,000원 정수. 제외 이동수단이 8개 전부면 400 `ALL_TRANSPORTS_EXCLUDED` |
 | GET | `/api/me/trip-requests` | `myRequests` | `MyTripRequest[]` |  |
 | GET | `/api/trip-requests/{id}` | `request` | `TripRequestDetail` |  |
 | POST | `/api/trip-requests/{id}/close` | `closeRequest` | `TripRequestDetail` | 주인만. `OPEN`이 아니면 409 `INVALID_TRANSITION`, 남의 의뢰서는 403 `FORBIDDEN` |

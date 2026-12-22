@@ -6,6 +6,7 @@ import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -142,6 +143,7 @@ public class TripRequest {
         requirePeople(women, men);
         requirePurposes(purposes);
         requireBudget(budgetPerPersonWon);
+        requireTransport(excludedTransports);
         String cleanNotes = cleanNotes(notes);
         List<TripClarification> cleanClarifications = cleanClarifications(clarifications, cleanNotes);
 
@@ -260,6 +262,12 @@ public class TripRequest {
     private static void requireBudget(Integer budgetPerPersonWon) {
         if (budgetPerPersonWon == null || budgetPerPersonWon < 0 || budgetPerPersonWon > MAX_BUDGET_PER_PERSON_WON) {
             throw new ApiException(TripRequestErrorCode.INVALID_BUDGET);
+        }
+    }
+
+    private static void requireTransport(Set<Transport> excludedTransports) {
+        if (excludedTransports.containsAll(EnumSet.allOf(Transport.class))) {
+            throw new ApiException(TripRequestErrorCode.ALL_TRANSPORTS_EXCLUDED);
         }
     }
 
