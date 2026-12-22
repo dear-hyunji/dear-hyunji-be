@@ -85,7 +85,8 @@ class MyPlanFlowTest {
 
         assertThat(plan.days()).extracting(day -> day.date()).containsExactly(start, start.plusDays(1));
         assertThat(plan.candidates()).extracting(MyPlanCandidateResponse::slotId)
-                .containsExactly(id(f.secretCafe), id(f.lunch), id(f.secretStay), id(f.secretSpot));
+                .containsExactly(id(f.secretCafe), id(f.lunch), id(f.secretStay), id(f.otherProposalSlot),
+                        id(f.secretSpot));
         MyPlanCandidateResponse cafe = candidate(plan, f.secretCafe);
         assertThat(cafe.selectable()).isTrue();
         assertThat(cafe.name()).isEqualTo("비밀카페");
@@ -96,11 +97,15 @@ class MyPlanFlowTest {
         assertThat(spot.name()).isNull();
         assertThat(spot.hint()).isEqualTo("숨은 명소");
         assertThat(spot.day()).isEqualTo(2);
+        // 아무 칸도 열지 않은 다른 제안서의 공개 칸도 결제 없이 고를 수 있다.
+        MyPlanCandidateResponse other = candidate(plan, f.otherProposalSlot);
+        assertThat(other.selectable()).isTrue();
+        assertThat(other.name()).isEqualTo("다른카페");
         assertThat(plan.selected()).containsOnlyKeys(1, 2).allSatisfy((day, ids) -> assertThat(ids).isEmpty());
     }
 
     @Test
-    void 저장하면_통째로_바뀌고_안_연_칸이나_다른_제안서_칸은_403() {
+    void 저장하면_통째로_바뀌고_안_연_칸은_403() {
         Fixture f = fixture("myplan-save");
 
         MyPlanResponse saved = myPlanService.save(f.guest.accountId, f.trip,
@@ -114,8 +119,6 @@ class MyPlanFlowTest {
 
         assertError(() -> myPlanService.save(f.guest.accountId, f.trip,
                 new MyPlanSaveRequest(Map.of(1, List.of(id(f.secretSpot))))), MyPlanErrorCode.NOT_UNLOCKED);
-        assertError(() -> myPlanService.save(f.guest.accountId, f.trip,
-                new MyPlanSaveRequest(Map.of(1, List.of(id(f.otherProposalSlot))))), MyPlanErrorCode.NOT_UNLOCKED);
         assertError(() -> myPlanService.save(f.guest.accountId, f.trip,
                 new MyPlanSaveRequest(Map.of(3, List.of(id(f.lunch))))), MyPlanErrorCode.INVALID_MY_PLAN);
         assertError(() -> myPlanService.save(f.guest.accountId, f.trip,
