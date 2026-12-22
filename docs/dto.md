@@ -287,6 +287,8 @@ export interface LedgerItem {
   title: string
   detail: string
   amount: number
+  proposalId: string | null
+  tripRequestId: string | null
 }
 
 export interface ChargePackage {
