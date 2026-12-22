@@ -38,6 +38,12 @@ public record DraftContent(int fullPrice, List<Day> days) {
         return allItems().stream().filter(Item::blind).mapToInt(Item::price).sum();
     }
 
+    /** 전체 열기 가격을 가린 칸 가격 합계 이하로 맞춘 작업본. 이미 이하면 그대로다. */
+    public DraftContent withFullPriceCapped() {
+        int cap = blindPriceSum();
+        return fullPrice > cap ? new DraftContent(cap, days) : this;
+    }
+
     public record Day(int day, LocalDate date, List<Item> items) {
 
         public Day {
