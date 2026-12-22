@@ -35,6 +35,7 @@ import com.dearhyunji.guest.myplan.dto.MyPlanOrderRequest;
 import com.dearhyunji.guest.myplan.dto.MyPlanOrderResponse;
 import com.dearhyunji.guest.myplan.dto.MyPlanResponse;
 import com.dearhyunji.guest.myplan.dto.MyPlanSaveRequest;
+import com.dearhyunji.guest.myplan.dto.MyPlanVisit;
 import com.dearhyunji.guest.myplan.service.MyPlanOrderService;
 import com.dearhyunji.guest.myplan.service.MyPlanService;
 import com.dearhyunji.guest.proposal.service.UnlockService;
@@ -157,6 +158,32 @@ class MyPlanFlowTest {
     }
 
     @Test
+    void 같은_칸을_하루_3번까지_따로_시각을_두고_담고_연달아_담거나_4번이면_400() {
+        Fixture f = fixture("myplan-repeat");
+        String lunch = id(f.lunch);
+        String cafe = id(f.secretCafe);
+
+        MyPlanResponse saved = myPlanService.save(f.guest.accountId, f.trip, MyPlanSaveRequest.ofVisits(Map.of(1,
+                List.of(new MyPlanVisit(lunch, "12:00"), new MyPlanVisit(cafe, null),
+                        new MyPlanVisit(lunch, "19:30")))));
+
+        assertThat(saved.selected().get(1)).containsExactly(lunch, cafe, lunch);
+        assertThat(myPlanService.myPlan(f.guest.accountId, f.trip).visits().get(1)).containsExactly(
+                new MyPlanVisit(lunch, "12:00"), new MyPlanVisit(cafe, null), new MyPlanVisit(lunch, "19:30"));
+
+        assertError(() -> myPlanService.save(f.guest.accountId, f.trip, MyPlanSaveRequest.ofVisits(Map.of(1,
+                List.of(new MyPlanVisit(lunch, null), new MyPlanVisit(lunch, null))))),
+                MyPlanErrorCode.INVALID_MY_PLAN);
+        assertError(() -> myPlanService.save(f.guest.accountId, f.trip, MyPlanSaveRequest.ofVisits(Map.of(1,
+                List.of(new MyPlanVisit(lunch, null), new MyPlanVisit(cafe, null), new MyPlanVisit(lunch, null),
+                        new MyPlanVisit(cafe, null), new MyPlanVisit(lunch, null), new MyPlanVisit(cafe, null),
+                        new MyPlanVisit(lunch, null))))), MyPlanErrorCode.INVALID_MY_PLAN);
+        assertError(() -> myPlanService.save(f.guest.accountId, f.trip, MyPlanSaveRequest.ofVisits(Map.of(1,
+                List.of(new MyPlanVisit(lunch, "25:00"))))), MyPlanErrorCode.INVALID_MY_PLAN);
+        assertThat(myPlanService.myPlan(f.guest.accountId, f.trip).selected().get(1)).containsExactly(lunch, cafe, lunch);
+    }
+
+    @Test
     void 남의_의뢰서는_403() {
         Fixture f = fixture("myplan-owner");
         Guest other = guest("myplan-owner-other");
@@ -182,6 +209,28 @@ class MyPlanFlowTest {
                         "\"slotTimes\":[\"10:00\",\"13:10\"]")
                 .doesNotContain("비밀명소", "숨은 명소", "비밀숙소", "오션뷰 숙소", "12:00",
                         "\"id\":\"" + f.secretSpot + "\"", "\"id\":\"" + f.secretStay + "\"");
+    }
+
+    @Test
+    void 여러_번_담은_칸은_횟수를_알려_주고_LLM이_연달아_두면_떨어뜨린_가까운_곳_순서로() {
+        Fixture f = fixture("myplan-order-repeat");
+        String lunch = id(f.lunch);
+        String cafe = id(f.secretCafe);
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
+                "{\"order\":[\"" + cafe + "\",\"" + lunch + "\",\"" + lunch + "\"],\"reason\":\"붙여 둠\"}"));
+
+        MyPlanOrderResponse result = orderService.order(f.guest.accountId, f.trip, MyPlanOrderRequest.ofVisits(1,
+                List.of(new MyPlanVisit(lunch, "12:00"), new MyPlanVisit(cafe, "15:00"),
+                        new MyPlanVisit(lunch, "19:00"))));
+
+        assertThat(result.order()).containsExactly(lunch, cafe, lunch);
+        assertThat(result.reason()).isEqualTo(MyPlanOrderService.FALLBACK_REASON);
+        ArgumentCaptor<String> userData = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).completeJson(anyString(), userData.capture());
+        assertThat(userData.getValue()).contains("\"visits\":2", "\"slotTimes\":[\"12:00\",\"15:00\",\"19:00\"]");
+
+        assertError(() -> orderService.order(f.guest.accountId, f.trip, MyPlanOrderRequest.ofVisits(1,
+                List.of(new MyPlanVisit(lunch, null), new MyPlanVisit(lunch, null)))), MyPlanErrorCode.INVALID_MY_PLAN);
     }
 
     @Test
