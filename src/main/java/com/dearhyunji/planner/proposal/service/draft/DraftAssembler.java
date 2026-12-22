@@ -20,7 +20,9 @@ import com.dearhyunji.planner.library.client.KakaoPlaceSnapshot;
 import com.dearhyunji.planner.library.domain.ClosedDay;
 import com.dearhyunji.planner.library.domain.ClosedDaysSource;
 import com.dearhyunji.planner.library.domain.PlaceLibraryErrorCode;
+import com.dearhyunji.planner.library.domain.OpeningHours;
 import com.dearhyunji.planner.library.dto.ClosedDayValues;
+import com.dearhyunji.planner.library.dto.OpeningHoursValue;
 import com.dearhyunji.planner.library.dto.PlaceCategoryValue;
 import com.dearhyunji.planner.library.service.port.OwnedPlaceReader;
 import com.dearhyunji.planner.library.service.port.OwnedPlaceSnapshot;
@@ -133,7 +135,8 @@ public class DraftAssembler {
                 item.hint(),
                 item.response(),
                 ClosedDayValues.sorted(item.closedDays()).stream().map(Enum::name).toList(),
-                item.operatingInfoConfirmed());
+                item.operatingInfoConfirmed(),
+                OpeningHoursValue.sorted(item.hours()));
     }
 
     private DraftContent.Item item(String id, DraftItemDto request, Map<Long, OwnedPlaceSnapshot> ownedPlaces,
@@ -168,7 +171,8 @@ public class DraftAssembler {
                     owned.placeUrl());
             return new DraftContent.Item(id, source, owned.libraryPlaceId(), place, owned.closedDays(),
                     owned.closedDaysSource() == ClosedDaysSource.PLANNER_CONFIRMED, owned.closedDaysCheckedAt(),
-                    time, meal, memo, blind, ownerRecommended, price, hint, response);
+                    time, meal, memo, blind, ownerRecommended, price, hint, response,
+                    DraftContent.Hours.from(owned.openingHours()));
         }
 
         DraftContent.Place place = kakaoDirectPlace(request, previous);
@@ -180,17 +184,41 @@ public class DraftAssembler {
         if (!confirmed && !closedDays.isEmpty()) {
             throw new ApiException(PlaceLibraryErrorCode.INVALID_CLOSED_DAYS);
         }
+        Map<ClosedDay, DraftContent.Hours> openingHours = directHours(request, previous, place, closedDays, confirmed);
         LocalDateTime checkedAt = null;
         if (confirmed) {
             // 같은 장소의 같은 확인 내용을 다시 저장하면 확인 시각을 유지한다. 내용이 바뀌면 지금 다시 확인한 것이다.
             boolean unchanged = previous != null && previous.source() == SlotSource.KAKAO_DIRECT
                     && previous.operatingInfoConfirmed()
                     && previous.place().kakaoPlaceId().equals(place.kakaoPlaceId())
-                    && previous.closedDays().equals(closedDays);
+                    && previous.closedDays().equals(closedDays)
+                    && previous.openingHours().equals(openingHours);
             checkedAt = unchanged ? previous.closedDaysCheckedAt() : now;
         }
         return new DraftContent.Item(id, source, null, place, closedDays, confirmed, checkedAt,
-                time, meal, memo, blind, ownerRecommended, price, hint, response);
+                time, meal, memo, blind, ownerRecommended, price, hint, response, openingHours);
+    }
+
+    /**
+     * 장소함과 같은 규칙: 운영 정보를 확인했을 때만 받고, 정기 휴무 요일의 시간은 버린다.
+     * 빼면(null) 같은 칸·같은 장소로 저장한 값을 이어 쓴다(영업 시간을 모르는 화면이 지우지 않게).
+     */
+    private static Map<ClosedDay, DraftContent.Hours> directHours(DraftItemDto request, DraftContent.Item previous,
+            DraftContent.Place place, Set<ClosedDay> closedDays, boolean confirmed) {
+        Map<ClosedDay, OpeningHours> parsed = OpeningHoursValue.parse(request.openingHours());
+        if (parsed == null) {
+            boolean samePlace = previous != null && previous.source() == SlotSource.KAKAO_DIRECT
+                    && previous.place().kakaoPlaceId().equals(place.kakaoPlaceId());
+            parsed = samePlace ? previous.hours() : Map.of();
+        } else if (!confirmed && !parsed.isEmpty()) {
+            throw new ApiException(PlaceLibraryErrorCode.INVALID_OPENING_HOURS);
+        }
+        if (!confirmed) {
+            return Map.of();
+        }
+        Map<ClosedDay, OpeningHours> kept = new HashMap<>(parsed);
+        kept.keySet().removeAll(closedDays);
+        return DraftContent.Hours.from(kept);
     }
 
     private DraftContent.Place kakaoDirectPlace(DraftItemDto request, DraftContent.Item previous) {

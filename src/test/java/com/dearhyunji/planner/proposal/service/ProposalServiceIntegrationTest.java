@@ -38,6 +38,7 @@ import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
 import com.dearhyunji.planner.library.client.KakaoPlaceSnapshot;
 import com.dearhyunji.planner.library.domain.ClosedDay;
+import com.dearhyunji.planner.library.dto.OpeningHoursValue;
 import com.dearhyunji.planner.library.domain.OpeningHours;
 import com.dearhyunji.planner.library.domain.PlaceCategory;
 import com.dearhyunji.planner.library.service.PlaceLibraryCommandService;
@@ -184,6 +185,52 @@ class ProposalServiceIntegrationTest {
 
         assertThat(commandService.getDraft(plannerId, requestId).days().get(1).items()).hasSize(1);
         assertThat(queryService.myProposals(plannerId)).isEmpty();
+    }
+
+    @Test
+    void 지도에서_바로_넣은_칸도_영업_시간을_적고_빼고_다시_저장하면_유지하며_시간_밖이면_검증에서_막는다() {
+        long plannerId = planner();
+        long requestId = request();
+        long libraryPlaceId = libraryPlace(plannerId, "hours-lib", Set.of(), true);
+        ClosedDay day2 = ClosedDay.valueOf(base.plusDays(1).getDayOfWeek().name());
+        ClosedDay closed = ClosedDay.valueOf(base.plusDays(5).getDayOfWeek().name());
+        String token = placeTokenCodec.issue(kakaoPlace("direct-hours"));
+        List<OpeningHoursValue> hours = List.of(new OpeningHoursValue(day2.name(), "10:00", "17:00"),
+                new OpeningHoursValue(closed.name(), "10:00", "17:00"));
+
+        // 쉬는 요일의 시간은 버린다. 칸 시각 18:30은 그날 영업 시간(10:00~17:00) 밖이다.
+        ProposalDraftDto saved = commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
+                List.of(library("a", libraryPlaceId, false, 0)),
+                List.of(withHours(direct("b", token, null, true, List.of(closed.name())), hours)),
+                List.of(library("c", libraryPlaceId, false, 0))));
+        assertThat(saved.days().get(1).items().getFirst().openingHours())
+                .containsExactly(new OpeningHoursValue(day2.name(), "10:00", "17:00"));
+
+        // 영업 시간을 모르는 화면처럼 빼고(null) 다시 저장해도 지우지 않는다.
+        ProposalDraftDto kept = draft(requestId, 0,
+                List.of(library("a", libraryPlaceId, false, 0)),
+                List.of(direct("b", null, "direct-hours", true, List.of(closed.name()))),
+                List.of(library("c", libraryPlaceId, false, 0)));
+        assertThat(commandService.saveDraft(plannerId, requestId, kept).days().get(1).items().getFirst()
+                .openingHours()).hasSize(1);
+
+        ValidationResultResponse result = commandService.validate(plannerId, kept);
+        assertThat(result.items()).filteredOn(item -> item.itemId().equals("b"))
+                .extracting(ItemValidation::message)
+                .containsExactly("위반 · 영업 시간 밖(" + weekdayLabel(day2) + " 10:00~17:00)");
+
+        // 운영 정보를 확인하지 않았으면 영업 시간을 받지 않는다.
+        expectCode(() -> commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
+                List.of(library("a", libraryPlaceId, false, 0)),
+                List.of(withHours(direct("b", null, "direct-hours", false, List.of()), hours.subList(0, 1))),
+                List.of())), "INVALID_OPENING_HOURS");
+    }
+
+    static DraftItemDto withHours(DraftItemDto item, List<OpeningHoursValue> hours) {
+        return new DraftItemDto(item.id(), item.source(), item.placeId(), item.placeToken(), item.kakaoId(),
+                item.name(), item.category(), item.time(), item.meal(), item.memo(), item.blind(),
+                item.ownerRecommended(), item.price(), item.hint(), item.response(), item.closedDays(),
+                item.operatingInfoConfirmed(), hours);
     }
 
     @Test
@@ -575,7 +622,7 @@ class ProposalServiceIntegrationTest {
     static DraftItemDto at(DraftItemDto item, String time) {
         return new DraftItemDto(item.id(), item.source(), item.placeId(), item.placeToken(), item.kakaoId(),
                 item.name(), item.category(), time, item.meal(), item.memo(), item.blind(), item.ownerRecommended(),
-                item.price(), item.hint(), item.response(), item.closedDays(), item.operatingInfoConfirmed());
+                item.price(), item.hint(), item.response(), item.closedDays(), item.operatingInfoConfirmed(), item.openingHours());
     }
 
     @Test
@@ -1111,7 +1158,7 @@ class ProposalServiceIntegrationTest {
             result.add(new DraftItemDto(item.id(), item.source(), item.placeId(), item.placeToken(), item.kakaoId(),
                     item.name(), item.category(), time.toString(), item.meal(), item.memo(), item.blind(),
                     item.ownerRecommended(), item.price(), item.hint(), item.response(), item.closedDays(),
-                    item.operatingInfoConfirmed()));
+                    item.operatingInfoConfirmed(), item.openingHours()));
         }
         return result;
     }
