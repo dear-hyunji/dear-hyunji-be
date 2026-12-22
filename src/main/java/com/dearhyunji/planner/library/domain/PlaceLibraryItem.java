@@ -2,7 +2,10 @@ package com.dearhyunji.planner.library.domain;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -17,6 +20,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.MapKeyColumn;
+import jakarta.persistence.MapKeyEnumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
@@ -104,6 +109,15 @@ public class PlaceLibraryItem {
     @Column(name = "day_of_week", nullable = false, length = 10)
     private Set<ClosedDay> closedDays = new HashSet<>();
 
+    /** 요일별 영업 시간. 들어 있지 않은 요일은 모름이고, 정기 휴무 요일은 넣지 않는다. */
+    @ElementCollection(fetch = FetchType.LAZY)
+    @CollectionTable(
+            name = "place_library_opening_hours",
+            joinColumns = @JoinColumn(name = "place_library_item_id"))
+    @MapKeyEnumerated(EnumType.STRING)
+    @MapKeyColumn(name = "day_of_week", length = 10)
+    private Map<ClosedDay, OpeningHours> openingHours = new HashMap<>();
+
     @Column(name = "kakao_refreshed_at", nullable = false)
     private LocalDateTime kakaoRefreshedAt;
 
@@ -138,6 +152,26 @@ public class PlaceLibraryItem {
             Set<ClosedDay> closedDays,
             boolean operatingInfoConfirmed,
             LocalDateTime now) {
+        return register(plannerId, kakaoPlaceId, name, category, kakaoCategoryName, phone, addressName,
+                roadAddressName, longitude, latitude, placeUrl, memo, closedDays, Map.of(), operatingInfoConfirmed, now);
+    }
+
+    public static PlaceLibraryItem register(long plannerId,
+            String kakaoPlaceId,
+            String name,
+            PlaceCategory category,
+            String kakaoCategoryName,
+            String phone,
+            String addressName,
+            String roadAddressName,
+            BigDecimal longitude,
+            BigDecimal latitude,
+            String placeUrl,
+            String memo,
+            Set<ClosedDay> closedDays,
+            Map<ClosedDay, OpeningHours> openingHours,
+            boolean operatingInfoConfirmed,
+            LocalDateTime now) {
         if (plannerId <= 0) {
             throw new IllegalArgumentException("plannerId must be positive");
         }
@@ -160,6 +194,7 @@ public class PlaceLibraryItem {
         item.status = LibraryPlaceStatus.OPEN;
         item.verificationStatus = PlaceVerificationStatus.KAKAO_ONLY;
         item.applyClosedDays(closedDays, operatingInfoConfirmed, registeredAt);
+        item.applyOpeningHours(openingHours == null ? Map.of() : openingHours, operatingInfoConfirmed);
         item.kakaoRefreshedAt = registeredAt;
         item.createdAt = registeredAt;
         item.updatedAt = registeredAt;
@@ -170,9 +205,23 @@ public class PlaceLibraryItem {
             Set<ClosedDay> closedDays,
             boolean operatingInfoConfirmed,
             LocalDateTime now) {
+        updateOperatingInfo(memo, closedDays, null, operatingInfoConfirmed, now);
+    }
+
+    /**
+     * @param openingHours null이면 지금 영업 시간을 그대로 둔다(영업 시간을 모르는 이전 화면의 수정 요청).
+     *                     정기 휴무로 바뀐 요일의 영업 시간은 지운다.
+     */
+    public void updateOperatingInfo(String memo,
+            Set<ClosedDay> closedDays,
+            Map<ClosedDay, OpeningHours> openingHours,
+            boolean operatingInfoConfirmed,
+            LocalDateTime now) {
         this.memo = requireMemo(memo);
         LocalDateTime updated = Objects.requireNonNull(now, "now");
         applyClosedDays(closedDays, operatingInfoConfirmed, updated);
+        applyOpeningHours(openingHours == null ? Map.copyOf(this.openingHours) : openingHours,
+                operatingInfoConfirmed);
         this.updatedAt = updated;
     }
 
@@ -245,6 +294,20 @@ public class PlaceLibraryItem {
                 ? ClosedDaysSource.PLANNER_CONFIRMED
                 : ClosedDaysSource.UNCONFIRMED;
         this.closedDaysCheckedAt = confirmed ? checkedAt : null;
+    }
+
+    /** 운영 정보를 확인하지 않았으면 영업 시간을 두지 않는다. 정기 휴무 요일의 영업 시간은 버린다. */
+    private void applyOpeningHours(Map<ClosedDay, OpeningHours> hours, boolean confirmed) {
+        Map<ClosedDay, OpeningHours> kept = new EnumMap<>(ClosedDay.class);
+        if (confirmed) {
+            hours.forEach((day, value) -> {
+                if (!closedDays.contains(Objects.requireNonNull(day, "day"))) {
+                    kept.put(day, Objects.requireNonNull(value, "openingHours"));
+                }
+            });
+        }
+        this.openingHours.keySet().retainAll(kept.keySet());
+        this.openingHours.putAll(kept);
     }
 
     private static String requireMemo(String memo) {
@@ -364,6 +427,11 @@ public class PlaceLibraryItem {
 
     public Set<ClosedDay> getClosedDays() {
         return Set.copyOf(closedDays);
+    }
+
+    /** 월~일 순서의 읽기 전용 사본. */
+    public Map<ClosedDay, OpeningHours> getOpeningHours() {
+        return openingHours.isEmpty() ? Map.of() : java.util.Collections.unmodifiableMap(new EnumMap<>(openingHours));
     }
 
     public LocalDateTime getKakaoRefreshedAt() {

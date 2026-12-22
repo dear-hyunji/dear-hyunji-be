@@ -104,6 +104,7 @@ public class PlaceLibraryQueryService implements OwnedPlaceReader, Recommendable
                 item.getClosedDaysCheckedAt(),
                 item.getStatus(),
                 item.getVerificationStatus(),
-                item.getPublicDataCheckedAt());
+                item.getPublicDataCheckedAt(),
+                item.getOpeningHours());
     }
 }
