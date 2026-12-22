@@ -3,7 +3,7 @@ package com.dearhyunji.planner.proposal.service.assist;
 import java.util.Map;
 
 /**
- * AI 의미 검증 결과. 칸 ID별로 의뢰서 요청사항과 겹칠 수 있다고 본 칸만 담는다.
+ * AI 의미 검증 결과. 칸 ID별로 의뢰서 요청사항과 어긋날 수 있다고 본 칸만 담는다.
  * AI는 '확인 필요'까지만 낼 수 있고 규칙 위반을 뒤집거나 제출을 막지 못한다.
  */
 public record SemanticCheck(Status status, Map<String, Flag> flags) {
@@ -31,7 +31,7 @@ public record SemanticCheck(Status status, Map<String, Flag> flags) {
 
     /**
      * @param condition 요청사항에서 그대로 옮긴 조건(서버가 원문에 있는지 확인함)
-     * @param reason    겹칠 수 있는 이유 한 문장
+     * @param reason    어긋날 수 있는 이유 한 문장
      */
     public record Flag(String condition, String reason) {
     }

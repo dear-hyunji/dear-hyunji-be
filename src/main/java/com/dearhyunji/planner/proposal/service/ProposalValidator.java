@@ -107,7 +107,7 @@ public class ProposalValidator {
                 } else if (item.response() == null || item.response().isBlank()) {
                     aiChecks++;
                     items.add(new ItemValidation(item.id(), CHECK, "AI",
-                            "확인 필요 · ‘" + flag.condition() + "’와 겹칠 수 있어요. " + flag.reason(), true));
+                            "확인 필요 · ‘" + flag.condition() + "’와 어긋날 수 있어요. " + flag.reason(), true));
                 } else {
                     items.add(new ItemValidation(item.id(), PASS, "AI", "통과 · AI 판단 (대응 방법 확인)", true));
                 }

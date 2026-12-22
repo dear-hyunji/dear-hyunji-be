@@ -24,13 +24,13 @@ class FitScorerTest {
     void 코드_점수는_목적_30_대응_20_빈_Day_없음_10이다() {
         List<TripPurpose> food = List.of(TripPurpose.FOOD);
 
-        // 모든 칸이 목적과 맞고, 겹칠 수 있는 칸이 없고, Day가 다 찼다.
+        // 모든 칸이 목적과 맞고, 어긋날 수 있는 칸이 없고, Day가 다 찼다.
         assertThat(FitScorer.codeScore(food, 2, List.of(
                 slot(1, PlaceCategory.RESTAURANT), slot(2, PlaceCategory.CAFE)))).isEqualTo(60);
         // 칸 절반만 목적과 맞다: 15 + 20 + 10.
         assertThat(FitScorer.codeScore(food, 2, List.of(
                 slot(1, PlaceCategory.RESTAURANT), slot(2, PlaceCategory.SHOPPING)))).isEqualTo(45);
-        // AI가 겹칠 수 있다고 본 칸 두 개 중 하나만 대응을 적었다: 30 + 10 + 10.
+        // AI가 어긋날 수 있다고 본 칸 두 개 중 하나만 대응을 적었다: 30 + 10 + 10.
         assertThat(FitScorer.codeScore(food, 2, List.of(
                 new SlotFact(1, PlaceCategory.RESTAURANT, true, true),
                 new SlotFact(2, PlaceCategory.RESTAURANT, true, false)))).isEqualTo(50);

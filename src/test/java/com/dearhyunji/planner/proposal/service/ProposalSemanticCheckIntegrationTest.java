@@ -113,7 +113,7 @@ class ProposalSemanticCheckIntegrationTest {
                 .containsExactly(tuple("spicy", "CHECK", "AI", true), tuple("sea", "PASS", "RULE", false),
                         tuple("c2", "PASS", "RULE", false), tuple("c3", "PASS", "RULE", false));
         assertThat(result.items().getFirst().message())
-                .isEqualTo("확인 필요 · ‘매운 거 잘 못 먹어요.’와 겹칠 수 있어요. 얼큰한 짬뽕이 대표 메뉴예요.");
+                .isEqualTo("확인 필요 · ‘매운 거 잘 못 먹어요.’와 어긋날 수 있어요. 얼큰한 짬뽕이 대표 메뉴예요.");
         assertThat(result.steps().get(2)).isEqualTo(new Step("3 AI 의미 검증", "확인 필요 1", "CHECK"));
         assertThat(result.canSubmit()).isTrue();
 
@@ -122,9 +122,51 @@ class ProposalSemanticCheckIntegrationTest {
         verify(llmClient).completeJson(eq(SemanticChecker.SYSTEM_PROMPT), data.capture());
         assertThat(data.getValue())
                 .contains("\"conditions\":[\"매운 거 잘 못 먹어요. 연락은 [연락처]로 주세요.\"]",
-                        "\"id\":\"spicy\"", "\"name\":\"얼큰 짬뽕집\"", "\"category\":\"식당\"",
-                        "\"memo\":\"얼큰한 국물이 일품\"")
+                        "\"id\":\"spicy\",\"day\":1,\"date\":\"" + base + "\",\"time\":\"12:00\"",
+                        "\"name\":\"얼큰 짬뽕집\"", "\"category\":\"식당\"", "\"memo\":\"얼큰한 국물이 일품\"",
+                        "\"id\":\"c2\",\"day\":2,\"date\":\"" + base.plusDays(1) + "\"")
                 .doesNotContain("010-1234-5678");
+        // 시간대 조건("오후에")을 만족하는 칸은 고르지 않도록 지시한다.
+        assertThat(SemanticChecker.SYSTEM_PROMPT).contains("어긋날 수 있는 장소만", "조건을 만족하는 장소는 고르지 않는다");
+    }
+
+    @Test
+    void 가린_칸은_여행자에게_보이는_힌트도_보내고_가리지_않은_칸의_힌트는_보내지_않는다() {
+        long plannerId = planner();
+        long requestId = request("전혀 맵지 않게 부탁드려요.");
+        long secret = place(plannerId, "골목 국밥집", PlaceCategory.RESTAURANT);
+        long cafe = place(plannerId, "바다 카페", PlaceCategory.CAFE);
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of("""
+                {"checks":[{"id":"secret","condition":"전혀 맵지 않게","reason":"힌트에 매운 양념이라고 적혀 있어요."}]}
+                """));
+        DraftItemDto blind = new DraftItemDto("secret", "LIBRARY", String.valueOf(secret), null, null, null, null,
+                "12:00", "점심", "", true, false, 1, "매운 양념이 듬뿍 들어간 얼큰한 한 끼 010-1111-2222", "",
+                List.of(), null);
+        DraftItemDto open = new DraftItemDto("open", "LIBRARY", String.valueOf(cafe), null, null, null, null,
+                "15:00", "", "", false, false, 0, "남은 힌트", "", List.of(), null);
+
+        ValidationResultResponse result = commandService.validate(plannerId, draft(requestId, blind, open));
+
+        assertThat(result.items().getFirst().kind()).isEqualTo("CHECK");
+        ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).completeJson(eq(SemanticChecker.SYSTEM_PROMPT), data.capture());
+        assertThat(data.getValue())
+                .contains("\"hint\":\"매운 양념이 듬뿍 들어간 얼큰한 한 끼 [연락처]\"",
+                        "\"id\":\"open\",\"day\":1,\"date\":\"" + base + "\",\"time\":\"15:00\"")
+                .doesNotContain("010-1111-2222", "남은 힌트");
+    }
+
+    @Test
+    void 방문_시각을_바꾸면_다시_묻는다() {
+        long plannerId = planner();
+        long requestId = request("오후에 성수 카페 가고 싶어요.");
+        long cafe = place(plannerId, "어니언 성수", PlaceCategory.CAFE);
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of("{\"checks\":[]}"));
+
+        commandService.validate(plannerId, draft(requestId, item("cafe", cafe, "", "")));
+        commandService.validate(plannerId, draft(requestId, at(item("cafe", cafe, "", ""), "15:00")));
+
+        verify(llmClient, times(2)).completeJson(anyString(), anyString());
     }
 
     @Test
@@ -143,7 +185,7 @@ class ProposalSemanticCheckIntegrationTest {
         assertThat(answered.items().getFirst()).isEqualTo(new ItemValidation("spicy", "PASS", "AI",
                 "통과 · AI 판단 (대응 방법 확인)", true));
         assertThat(answered.steps().get(2)).isEqualTo(new Step("3 AI 의미 검증", "통과", "PASS"));
-        // 대응 문구·시간·가격은 LLM 입력이 아니라서 캐시를 쓴다.
+        // 대응 문구·가격은 LLM 입력이 아니라서 캐시를 쓴다(방문 시각은 입력이라 바꾸면 다시 묻는다).
         verify(llmClient, times(1)).completeJson(anyString(), anyString());
     }
 
@@ -280,6 +322,12 @@ class ProposalSemanticCheckIntegrationTest {
         days.add(new DraftDayDto(2, base.plusDays(1).toString(), List.of(item("c2", Long.parseLong(placeId), "", ""))));
         days.add(new DraftDayDto(3, base.plusDays(2).toString(), List.of(item("c3", Long.parseLong(placeId), "", ""))));
         return new ProposalDraftDto(null, String.valueOf(requestId), days, 0, null);
+    }
+
+    static DraftItemDto at(DraftItemDto item, String time) {
+        return new DraftItemDto(item.id(), item.source(), item.placeId(), item.placeToken(), item.kakaoId(),
+                item.name(), item.category(), time, item.meal(), item.memo(), item.blind(), item.ownerRecommended(),
+                item.price(), item.hint(), item.response(), item.closedDays(), item.operatingInfoConfirmed());
     }
 
     static DraftItemDto item(String id, long placeId, String memo, String response) {
