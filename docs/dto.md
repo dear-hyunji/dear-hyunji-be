@@ -250,7 +250,7 @@ export interface ProposalDay {
   day: number
   date: string
   slots: ProposalSlot[]
-  // legs[i]는 i번째 칸에서 다음 칸으로 가는 이동. 잠긴 칸이 끼면 "열면 보여요"
+  // legs[i]는 i번째 칸에서 다음 칸으로 가는 이동. 잠긴 칸이 끼면 "이동 약 10분"(5분 단위, 거리·수단 없음), 시간을 모르면 "열면 보여요"
   legs: string[]
 }
 
@@ -287,6 +287,8 @@ export interface LedgerItem {
   title: string
   detail: string
   amount: number
+  proposalId: string | null
+  tripRequestId: string | null
 }
 
 export interface ChargePackage {

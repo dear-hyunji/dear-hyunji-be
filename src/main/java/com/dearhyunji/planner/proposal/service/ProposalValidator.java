@@ -6,10 +6,12 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.Set;
 
 import org.springframework.stereotype.Component;
 
+import com.dearhyunji.guest.triprequest.domain.Transport;
 import com.dearhyunji.planner.library.domain.ClosedDay;
 import com.dearhyunji.planner.library.domain.LibraryPlaceStatus;
 import com.dearhyunji.planner.library.domain.PlaceVerificationStatus;
@@ -20,13 +22,15 @@ import com.dearhyunji.planner.proposal.domain.SlotSource;
 import com.dearhyunji.planner.proposal.dto.ValidationResultResponse;
 import com.dearhyunji.planner.proposal.dto.ValidationResultResponse.ItemValidation;
 import com.dearhyunji.planner.proposal.dto.ValidationResultResponse.Step;
+import com.dearhyunji.planner.proposal.service.assist.RouteEstimator;
 import com.dearhyunji.planner.proposal.service.assist.SemanticCheck;
 
 /**
  * 제출 전 규칙 검증(F-VER-01). 판정은 코드로만 하고, 검증 화면과 제출이 같은 결과를 쓴다.
- * VIOLATION이 하나라도 있으면 제출할 수 없다(ADR-0005: 휴무 중복·운영 정보 미확인·확인 후 30일 초과·폐업 의심).
+ * VIOLATION이 하나라도 있으면 제출할 수 없다(ADR-0005: 휴무 중복·운영 정보 미확인·확인 후 30일 초과·폐업 의심,
+ * QA 1222: 앞 칸에서 오는 이동 시간 부족·같은 날 같은 장소 중복).
  * AI 의미 검증(F-VER-04)은 위반이 아닌 칸에만 CHECK(대응 방법을 적으면 PASS)로 붙이며 제출을 막지 않는다.
- * 식약처 재료 대조는 아직 없다. 이동수단·예산은 칸에 정보가 없어 경로 검증에서 다룬다.
+ * 식약처 재료 대조는 아직 없다. 예산은 칸에 정보가 없어 검증하지 않는다.
  */
 @Component
 public class ProposalValidator {
@@ -45,9 +49,12 @@ public class ProposalValidator {
         this.ownedPlaceReader = ownedPlaceReader;
     }
 
-    /** @param content DraftAssembler가 방금 만든 작업본. 장소함 칸의 휴무·확인 시각은 이미 최신 장소함 값이다. */
+    /**
+     * @param content  DraftAssembler가 방금 만든 작업본. 장소함 칸의 휴무·확인 시각은 이미 최신 장소함 값이다.
+     * @param excluded 의뢰서에서 뺀 이동수단. 이동 시간은 동선 계산(RouteEstimator)과 같은 값으로 잰다.
+     */
     public ValidationResultResponse validate(long plannerId, DraftContent content, SemanticCheck semantic,
-            LocalDateTime now) {
+            Set<Transport> excluded, LocalDateTime now) {
         Map<Long, OwnedPlaceSnapshot> places = libraryPlaces(plannerId, content);
         List<ItemValidation> items = new ArrayList<>();
         List<String> problems = new ArrayList<>();
@@ -62,6 +69,7 @@ public class ProposalValidator {
                 problems.add("Day " + day.day() + "이 비어 있어요. 모든 날을 채워야 제출돼요.");
             }
             ClosedDay weekday = ClosedDay.valueOf(day.date().getDayOfWeek().name());
+            Map<String, List<String>> dayReasons = dayReasons(day, excluded);
             for (DraftContent.Item item : day.items()) {
                 OwnedPlaceSnapshot place = item.source() == SlotSource.LIBRARY
                         ? places.get(item.libraryPlaceId())
@@ -73,6 +81,7 @@ public class ProposalValidator {
                     statusViolations++;
                 }
                 List<String> ruleReasons = ruleReasons(item, weekday, now);
+                ruleReasons.addAll(dayReasons.getOrDefault(item.id(), List.of()));
                 if (!ruleReasons.isEmpty()) {
                     reasons.addAll(ruleReasons);
                     ruleViolations++;
@@ -98,7 +107,8 @@ public class ProposalValidator {
         }
 
         int blindSum = content.blindPriceSum();
-        if (content.fullPrice() > blindSum) {
+        // 작업본은 가린 칸이 있으면 이미 합계로 맞춰 있고, 가린 칸이 없으면 제출 때 0으로 맞추므로 여기서 막을 일은 거의 없다.
+        if (blindSum > 0 && content.fullPrice() > blindSum) {
             problems.add("전체 열기 가격은 칸별 합계(" + blindSum + "도장) 이하여야 해요.");
         }
         long violatingItems = items.stream().filter(item -> VIOLATION.equals(item.kind())).count();
@@ -108,7 +118,7 @@ public class ProposalValidator {
         }
 
         List<Step> steps = List.of(
-                step("1 규칙 (일수·휴무·운영 정보)", emptyDays + ruleViolations),
+                step("1 규칙 (일수·휴무·운영 정보·이동 시간·중복)", emptyDays + ruleViolations),
                 step("2 영업 상태", statusViolations),
                 semanticStep(semantic, aiChecks));
         return new ValidationResultResponse(items, steps, problems.isEmpty(), problems);
@@ -141,6 +151,71 @@ public class ProposalValidator {
             reasons.add("정기 휴무(" + DAY_LABELS.get(weekday) + ")");
         }
         return reasons;
+    }
+
+    /**
+     * 같은 날 안에서 앞 칸과 견주어 정하는 위반. 칸 ID별 이유다.
+     * <ul>
+     *   <li>이동 시간 부족: 앞 칸 시작부터 이 칸 시작까지가 추정 이동 시간보다 짧다. 같은 시각·앞 칸보다 이른 시각도 여기에 걸린다.
+     *       머무는 시간은 보지 않는다(여유 시간은 여행자가 보고 판단). 좌표나 이동수단을 못 정하면 따지지 않는다.</li>
+     *   <li>같은 장소 중복: 같은 날 앞에 같은 카카오 장소가 있다. 두 번째 칸부터 위반이다.</li>
+     * </ul>
+     */
+    private static Map<String, List<String>> dayReasons(DraftContent.Day day, Set<Transport> excluded) {
+        Map<String, List<String>> reasons = new HashMap<>();
+        Map<String, Integer> firstOrder = new HashMap<>();
+        List<DraftContent.Item> items = day.items();
+        for (int i = 0; i < items.size(); i++) {
+            DraftContent.Item item = items.get(i);
+            if (item.place() != null && item.place().kakaoPlaceId() != null) {
+                Integer first = firstOrder.putIfAbsent(item.place().kakaoPlaceId(), i + 1);
+                if (first != null) {
+                    reasons.computeIfAbsent(item.id(), id -> new ArrayList<>())
+                            .add("같은 날 " + first + "번 칸과 같은 장소");
+                }
+            }
+            if (i == 0) {
+                continue;
+            }
+            String shortage = travelShortage(items.get(i - 1), item, excluded);
+            if (shortage != null) {
+                reasons.computeIfAbsent(item.id(), id -> new ArrayList<>()).add(shortage);
+            }
+        }
+        return reasons;
+    }
+
+    private static String travelShortage(DraftContent.Item previous, DraftContent.Item item, Set<Transport> excluded) {
+        Integer from = clockMinutes(previous.time());
+        Integer to = clockMinutes(item.time());
+        if (from == null || to == null) {
+            return null;
+        }
+        int gap = to - from;
+        if (gap <= 0) {
+            return gap == 0 ? "앞 칸과 같은 시각" : "앞 칸보다 이른 시각";
+        }
+        if (previous.place() == null || item.place() == null) {
+            return null;
+        }
+        OptionalInt need = RouteEstimator.minutes(stop(previous.place()), stop(item.place()), excluded);
+        if (need.isEmpty() || gap >= need.getAsInt()) {
+            return null;
+        }
+        return "이동 시간 부족(앞 칸에서 약 " + need.getAsInt() + "분, " + gap + "분 뒤 시작)";
+    }
+
+    private static RouteEstimator.Stop stop(DraftContent.Place place) {
+        return new RouteEstimator.Stop(place.latitude(), place.longitude());
+    }
+
+    /** "09:30" → 570. 형식이 다르면 null. */
+    static Integer clockMinutes(String time) {
+        if (time == null || !time.matches("\\d{1,2}:\\d{2}")) {
+            return null;
+        }
+        String[] parts = time.split(":");
+        return Integer.parseInt(parts[0]) * 60 + Integer.parseInt(parts[1]);
     }
 
     /** 운영 정보를 확인했고 확인한 지 30일이 지나지 않았으면 이 규칙에 걸리지 않는다. AI 장소 추천도 같은 기준을 쓴다. */

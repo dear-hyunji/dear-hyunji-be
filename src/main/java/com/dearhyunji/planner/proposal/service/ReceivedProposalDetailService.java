@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -58,6 +59,7 @@ public class ReceivedProposalDetailService {
     static final int LOCKED_MAP_STEP = 10;
     /** 잠긴 칸이 끼는 이동. 앞뒤 열린 칸 좌표와 거리로 잠긴 칸 위치를 좁힐 수 있어 숨긴다. */
     static final String LOCKED_LEG = "열면 보여요";
+    static final int LOCKED_LEG_STEP_MINUTES = 5;
 
     private final ProposalRepository proposalRepository;
     private final ProposalSlotRepository slotRepository;
@@ -144,12 +146,13 @@ public class ReceivedProposalDetailService {
                 }
                 responses.add(slot(slot, open, fullPriceNow, frame));
             }
-            List<String> legs = new ArrayList<>(RouteEstimator.legs(daySlots.stream()
+            List<RouteEstimator.Stop> stops = daySlots.stream()
                     .map(slot -> new RouteEstimator.Stop(slot.getLatitude(), slot.getLongitude()))
-                    .toList(), excluded));
+                    .toList();
+            List<String> legs = new ArrayList<>(RouteEstimator.legs(stops, excluded));
             for (int i = 0; i < legs.size(); i++) {
                 if (!openIds.contains(daySlots.get(i).getId()) || !openIds.contains(daySlots.get(i + 1).getId())) {
-                    legs.set(i, LOCKED_LEG);
+                    legs.set(i, lockedLeg(RouteEstimator.minutes(stops.get(i), stops.get(i + 1), excluded)));
                 }
             }
             ProposalSlot first = daySlots.getFirst();
@@ -194,6 +197,19 @@ public class ReceivedProposalDetailService {
                 open,
                 place,
                 position);
+    }
+
+    /**
+     * 잠긴 칸이 끼는 이동은 거리·수단을 빼고 5분 단위로 반올림한 시간만 보인다(QA 1222). 여행자가 앞뒤 칸 시각과 견주어
+     * 여유를 판단할 수 있게 하되, 정확한 거리로 잠긴 칸 위치를 좁히지 못하게 한다. 시간을 못 정하면 "열면 보여요".
+     */
+    static String lockedLeg(OptionalInt minutes) {
+        if (minutes.isEmpty()) {
+            return LOCKED_LEG;
+        }
+        int rounded = Math.max(LOCKED_LEG_STEP_MINUTES,
+                Math.round(minutes.getAsInt() / (float) LOCKED_LEG_STEP_MINUTES) * LOCKED_LEG_STEP_MINUTES);
+        return "이동 약 " + RouteEstimator.duration(rounded);
     }
 
     static int roundToStep(int value) {

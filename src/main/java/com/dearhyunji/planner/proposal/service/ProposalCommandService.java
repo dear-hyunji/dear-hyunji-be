@@ -147,7 +147,8 @@ public class ProposalCommandService {
         CheckTarget target = readTransaction.execute(status -> checkTarget(plannerId, request, now));
         // AI 의미 검증은 DB 트랜잭션(연결)을 잡지 않은 채로 부른다.
         SemanticCheck semantic = semanticChecker.check(plannerId, target.view(), target.content());
-        return readTransaction.execute(status -> validator.validate(plannerId, target.content(), semantic, now));
+        return readTransaction.execute(status -> validator.validate(plannerId, target.content(), semantic,
+                target.view().excludedTransports(), now));
     }
 
     /**
@@ -236,11 +237,13 @@ public class ProposalCommandService {
         }
 
         DraftContent previous = proposal == null ? null : draftContentCodec.read(proposal.getDraftContent());
+        // 가린 칸이 하나도 없으면 전체 열기로 팔 칸이 없으니 가격도 0으로 맞춘다(QA 1222).
         DraftContent content = draftAssembler.assemble(plannerId, request,
-                dates(target.startDate(), target.endDate()), previous, now);
+                dates(target.startDate(), target.endDate()), previous, now).withFullPriceCapped();
         // 잠금 안에서는 LLM을 부르지 않고 prepareSubmit·검증 화면이 같은 내용으로 받아 둔 결과만 쓴다.
         SemanticCheck semantic = semanticChecker.cachedOnly(plannerId, requestView, content);
-        ValidationResultResponse validation = validator.validate(plannerId, content, semantic, now);
+        ValidationResultResponse validation = validator.validate(plannerId, content, semantic,
+                requestView.excludedTransports(), now);
         if (!validation.canSubmit()) {
             throw new ApiException(ProposalErrorCode.VALIDATION_FAILED.withMessage(validation.problems().getFirst()));
         }

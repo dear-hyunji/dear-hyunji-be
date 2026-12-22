@@ -1,6 +1,7 @@
 package com.dearhyunji.guest.wallet.service;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
@@ -34,6 +35,7 @@ public class WalletQueryService {
     public static final int DEFAULT_LIMIT = 20;
     public static final int MAX_LIMIT = 100;
     private static final String LEDGER_SCOPE = "guest-ledger";
+    private static final DateTimeFormatter TRIP_DATE = DateTimeFormatter.ofPattern("M/d");
 
     private final GuestProfileReader guestProfileReader;
     private final WalletRepository walletRepository;
@@ -99,19 +101,40 @@ public class WalletQueryService {
                 row.kind(),
                 title(row.kind()),
                 detail(row, paymentAmounts),
-                row.paidDelta() + row.bonusDelta());
+                row.paidDelta() + row.bonusDelta(),
+                row.proposalId() == null ? null : String.valueOf(row.proposalId()),
+                row.tripRequestId() == null ? null : String.valueOf(row.tripRequestId()));
     }
 
     private static String detail(LedgerRow row, Map<Long, Long> paymentAmounts) {
         return switch (row.kind()) {
             case CHARGE -> {
-                Long won = paymentAmounts.get(row.paymentId());
+                Long won = row.paymentId() == null ? null : paymentAmounts.get(row.paymentId());
                 yield won == null ? "" : "결제 " + String.format("%,d", won) + "원";
             }
             case BONUS -> "충전 보너스";
-            case REVERSAL -> row.originalKind() == null ? "" : title(row.originalKind()) + " 취소";
-            case UNLOCK_ALL, UNLOCK_SLOT -> "";
+            case REVERSAL -> joined(row.originalKind() == null ? "" : title(row.originalKind()) + " 취소",
+                    trip(row));
+            case UNLOCK_ALL, UNLOCK_SLOT -> trip(row);
         };
+    }
+
+    private static String trip(LedgerRow row) {
+        if (row.tripStartDate() == null || row.tripEndDate() == null) {
+            return "";
+        }
+        String start = TRIP_DATE.format(row.tripStartDate());
+        if (row.tripStartDate().equals(row.tripEndDate())) {
+            return start + " 여행";
+        }
+        return start + "~" + TRIP_DATE.format(row.tripEndDate()) + " 여행";
+    }
+
+    private static String joined(String first, String second) {
+        if (first.isEmpty()) {
+            return second;
+        }
+        return second.isEmpty() ? first : first + " · " + second;
     }
 
     private static String title(LedgerKind kind) {

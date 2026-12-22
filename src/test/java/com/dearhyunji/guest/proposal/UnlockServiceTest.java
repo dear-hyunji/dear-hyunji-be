@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -44,6 +45,8 @@ import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
 import com.dearhyunji.guest.wallet.domain.LedgerKind;
 import com.dearhyunji.guest.wallet.domain.WalletErrorCode;
+import com.dearhyunji.guest.wallet.dto.LedgerItemResponse;
+import com.dearhyunji.guest.wallet.service.WalletQueryService;
 import com.dearhyunji.guest.wallet.service.WalletLedgerService;
 import com.dearhyunji.support.GuestFixture;
 
@@ -62,6 +65,9 @@ class UnlockServiceTest {
 
     @Autowired
     WalletLedgerService walletLedgerService;
+
+    @Autowired
+    WalletQueryService walletQueryService;
 
     @Autowired
     TripRequestCommandService tripRequestCommandService;
@@ -443,6 +449,31 @@ class UnlockServiceTest {
         assertThat(ok).hasValue(1);
         assertThat(walletLedgerService.balance(guest.profileId).total()).isEqualTo(40);
         assertThat(ledgerCount(guest.profileId, LedgerKind.UNLOCK_SLOT)).isEqualTo(1);
+    }
+
+    @Test
+    void 도장_내역의_열람과_되돌림에_어느_의뢰서_제안서인지_준다() {
+        Guest guest = guest("ledger-link", 50);
+        Proposal proposal = proposal(guest, 25, 10);
+        unlockService.unlockSlot(guest.accountId, key("l-slot"), proposal.id(), proposal.slotIds().get(0));
+        long slotEntry = jdbcTemplate.queryForObject("select ledger_entry_id from unlocks where id = ("
+                        + "select max(id) from unlocks where guest_profile_id = ?)", Long.class, guest.profileId);
+        walletLedgerService.reverse(guest.profileId, slotEntry);
+
+        List<LedgerItemResponse> items = walletQueryService.ledger(guest.accountId, null, null).items();
+
+        String trip = base.format(DateTimeFormatter.ofPattern("M/d")) + "~"
+                + base.plusDays(1).format(DateTimeFormatter.ofPattern("M/d")) + " 여행";
+        assertThat(items).extracting(LedgerItemResponse::kind)
+                .containsExactly(LedgerKind.REVERSAL, LedgerKind.UNLOCK_SLOT, LedgerKind.CHARGE);
+        assertThat(items.get(0).detail()).isEqualTo("칸 열기 취소 · " + trip);
+        assertThat(items.get(1).detail()).isEqualTo(trip);
+        assertThat(items.subList(0, 2)).allSatisfy(item -> {
+            assertThat(item.proposalId()).isEqualTo(String.valueOf(proposal.id()));
+            assertThat(item.tripRequestId()).isEqualTo(String.valueOf(guest.tripRequestId));
+        });
+        assertThat(items.get(2).proposalId()).isNull();
+        assertThat(items.get(2).tripRequestId()).isNull();
     }
 
     record Guest(long accountId, long profileId, long tripRequestId) {

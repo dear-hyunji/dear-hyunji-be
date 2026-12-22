@@ -10,5 +10,7 @@ public record LedgerItemResponse(
         LedgerKind kind,
         String title,
         String detail,
-        long amount) {
+        long amount,
+        String proposalId,
+        String tripRequestId) {
 }

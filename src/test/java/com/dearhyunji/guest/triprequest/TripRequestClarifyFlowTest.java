@@ -171,6 +171,12 @@ class TripRequestClarifyFlowTest {
                 .andExpect(jsonPath("$.clarifications[0].quote").value("조용한 곳이면"));
 
         mockMvc.perform(withCsrf(put("/api/trip-requests/" + id).session(session))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body("바다 보이는 곳", "[" + answer("조용한 곳이면", "얼마나요?", "대화가 편하면 돼요") + "]")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.clarifications.length()").value(0));
+
+        mockMvc.perform(withCsrf(put("/api/trip-requests/" + id).session(session))
                         .contentType(MediaType.APPLICATION_JSON).content(body("바다 보이는 곳", "[]")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.clarifications.length()").value(0));
