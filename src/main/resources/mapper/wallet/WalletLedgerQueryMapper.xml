@@ -11,15 +11,23 @@
             <arg column="bonus_delta" javaType="_long"/>
             <arg column="payment_id" javaType="java.lang.Long"/>
             <arg column="original_kind" javaType="com.dearhyunji.guest.wallet.domain.LedgerKind"/>
+            <arg column="proposal_id" javaType="java.lang.Long"/>
+            <arg column="trip_request_id" javaType="java.lang.Long"/>
+            <arg column="trip_start_date" javaType="java.time.LocalDate"/>
+            <arg column="trip_end_date" javaType="java.time.LocalDate"/>
         </constructor>
     </resultMap>
 
     <!-- idx_wallet_ledger_entries_wallet_created (wallet_id, created_at, id)를 타는 keyset 페이지. -->
     <select id="findPage" resultMap="ledgerRow">
         SELECT e.id, e.created_at, e.kind, e.paid_delta, e.bonus_delta, e.payment_id,
-               o.kind AS original_kind
+               o.kind AS original_kind,
+               u.proposal_id, u.trip_request_id,
+               t.start_date AS trip_start_date, t.end_date AS trip_end_date
         FROM wallet_ledger_entries e
         LEFT JOIN wallet_ledger_entries o ON o.id = e.reversal_of_id
+        LEFT JOIN unlocks u ON u.id = COALESCE(e.unlock_id, o.unlock_id)
+        LEFT JOIN trip_requests t ON t.id = u.trip_request_id
         WHERE e.wallet_id = #{walletId}
         <if test="cursorId != null">
             AND (e.created_at &lt; #{cursorCreatedAt}
