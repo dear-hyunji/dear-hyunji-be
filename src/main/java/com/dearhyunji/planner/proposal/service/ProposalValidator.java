@@ -1,6 +1,7 @@
 package com.dearhyunji.planner.proposal.service;
 
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component;
 import com.dearhyunji.guest.triprequest.domain.Transport;
 import com.dearhyunji.planner.library.domain.ClosedDay;
 import com.dearhyunji.planner.library.domain.LibraryPlaceStatus;
+import com.dearhyunji.planner.library.domain.OpeningHours;
 import com.dearhyunji.planner.library.domain.PlaceVerificationStatus;
 import com.dearhyunji.planner.library.service.port.OwnedPlaceReader;
 import com.dearhyunji.planner.library.service.port.OwnedPlaceSnapshot;
@@ -28,7 +30,7 @@ import com.dearhyunji.planner.proposal.service.assist.SemanticCheck;
 /**
  * 제출 전 규칙 검증(F-VER-01). 판정은 코드로만 하고, 검증 화면과 제출이 같은 결과를 쓴다.
  * VIOLATION이 하나라도 있으면 제출할 수 없다(ADR-0005: 휴무 중복·운영 정보 미확인·확인 후 30일 초과·폐업 의심,
- * QA 1222: 앞 칸에서 오는 이동 시간 부족·같은 날 같은 장소 중복).
+ * QA 1222: 앞 칸에서 오는 이동 시간 부족·같은 날 같은 장소 중복·장소함에 적은 영업 시간 밖 방문).
  * AI 의미 검증(F-VER-04)은 위반이 아닌 칸에만 CHECK(대응 방법을 적으면 PASS)로 붙이며 제출을 막지 않는다.
  * 식약처 재료 대조는 아직 없다. 예산은 칸에 정보가 없어 검증하지 않는다.
  */
@@ -82,6 +84,10 @@ public class ProposalValidator {
                 }
                 List<String> ruleReasons = ruleReasons(item, weekday, now);
                 ruleReasons.addAll(dayReasons.getOrDefault(item.id(), List.of()));
+                String hoursReason = hoursReason(place, weekday, item.time());
+                if (hoursReason != null) {
+                    ruleReasons.add(hoursReason);
+                }
                 if (!ruleReasons.isEmpty()) {
                     reasons.addAll(ruleReasons);
                     ruleViolations++;
@@ -118,7 +124,7 @@ public class ProposalValidator {
         }
 
         List<Step> steps = List.of(
-                step("1 규칙 (일수·휴무·운영 정보·이동 시간·중복)", emptyDays + ruleViolations),
+                step("1 규칙 (일수·휴무·영업 시간·운영 정보·이동 시간·중복)", emptyDays + ruleViolations),
                 step("2 영업 상태", statusViolations),
                 semanticStep(semantic, aiChecks));
         return new ValidationResultResponse(items, steps, problems.isEmpty(), problems);
@@ -151,6 +157,33 @@ public class ProposalValidator {
             reasons.add("정기 휴무(" + DAY_LABELS.get(weekday) + ")");
         }
         return reasons;
+    }
+
+    /**
+     * 칸 시작 시각이 장소함에 적은 그 요일 영업 시간 밖이면 위반이다. 전날 자정을 넘겨 여는 시간(예: 18:00~02:00)의
+     * 새벽 구간도 영업으로 본다. 그 요일 시간을 적지 않았으면(모름) 따지지 않는다. 장소함이 아닌 칸은 영업 시간이 없다.
+     * 머무는 시간은 보지 않는다(마감 직전 시작은 여행자가 보고 판단).
+     */
+    static String hoursReason(OwnedPlaceSnapshot place, ClosedDay weekday, String time) {
+        Integer minutes = clockMinutes(time);
+        if (place == null || minutes == null || minutes >= 24 * 60) {
+            return null;
+        }
+        OpeningHours today = place.openingHours().get(weekday);
+        if (today == null) {
+            return null;
+        }
+        LocalTime start = LocalTime.of(minutes / 60, minutes % 60);
+        OpeningHours yesterday = place.openingHours().get(previous(weekday));
+        if (today.coversSameDay(start) || (yesterday != null && yesterday.coversNextDayEarly(start))) {
+            return null;
+        }
+        return "영업 시간 밖(" + DAY_LABELS.get(weekday) + " " + today.label() + ")";
+    }
+
+    private static ClosedDay previous(ClosedDay day) {
+        ClosedDay[] days = ClosedDay.values();
+        return days[(day.ordinal() + days.length - 1) % days.length];
     }
 
     /**

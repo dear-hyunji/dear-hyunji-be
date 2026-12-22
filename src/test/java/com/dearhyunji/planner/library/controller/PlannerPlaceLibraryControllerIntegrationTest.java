@@ -192,6 +192,92 @@ class PlannerPlaceLibraryControllerIntegrationTest {
     }
 
     @Test
+    void savesOpeningHoursPerDayAndKeepsThemWhenUpdateLeavesThemOut() throws Exception {
+        long accountId = onboardedAccount();
+
+        // 월·화·수 같은 시간, 금요일은 자정 넘김. 정기 휴무인 일요일 시간은 저장하지 않는다.
+        String createdBody = mockMvc.perform(post("/api/planner/me/library-places")
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"placeToken":"%s","memo":"","closedDays":["SUNDAY"],"operatingInfoConfirmed":true,
+                                 "openingHours":[{"day":"FRIDAY","open":"18:00","close":"02:00"},
+                                   {"day":"MONDAY","open":"10:00","close":"21:00"},
+                                   {"day":"TUESDAY","open":"10:00","close":"21:00"},
+                                   {"day":"WEDNESDAY","open":"10:00","close":"21:00"},
+                                   {"day":"SUNDAY","open":"11:00","close":"20:00"}]}
+                                """.formatted(searchToken(accountId, "kakao-hours"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.openingHours.length()").value(4))
+                .andExpect(jsonPath("$.openingHours[0].day").value("MONDAY"))
+                .andExpect(jsonPath("$.openingHours[0].open").value("10:00"))
+                .andExpect(jsonPath("$.openingHours[0].close").value("21:00"))
+                .andExpect(jsonPath("$.openingHours[3].day").value("FRIDAY"))
+                .andExpect(jsonPath("$.openingHours[3].close").value("02:00"))
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(createdBody, "$.id");
+        long version = ((Number) JsonPath.read(createdBody, "$.version")).longValue();
+
+        // 영업 시간을 모르는 화면(작성 화면의 휴무 수정)이 보낸 수정은 시간을 지우지 않는다. 휴무가 된 월요일 시간만 빠진다.
+        String keptBody = mockMvc.perform(patch("/api/planner/me/library-places/{id}", id)
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"memo":"","closedDays":["MONDAY"],"operatingInfoConfirmed":true,"version":%d}
+                                """.formatted(version)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.openingHours.length()").value(3))
+                .andExpect(jsonPath("$.openingHours[0].day").value("TUESDAY"))
+                .andReturn().getResponse().getContentAsString();
+        version = ((Number) JsonPath.read(keptBody, "$.version")).longValue();
+
+        mockMvc.perform(patch("/api/planner/me/library-places/{id}", id)
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"memo":"","closedDays":[],"operatingInfoConfirmed":true,"version":%d,
+                                 "openingHours":[]}
+                                """.formatted(version)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.openingHours").isEmpty());
+    }
+
+    @Test
+    void rejectsInvalidOpeningHours() throws Exception {
+        long accountId = onboardedAccount();
+        String token = searchToken(accountId, "kakao-bad-hours");
+        for (String hours : List.of(
+                "[{\"day\":\"MONDAY\",\"open\":\"10:00\",\"close\":\"10:00\"}]",
+                "[{\"day\":\"MONDAY\",\"open\":\"24:00\",\"close\":\"10:00\"}]",
+                "[{\"day\":\"MONDAY\",\"open\":\"9:00\",\"close\":\"18:00\"}]",
+                "[{\"day\":\"HOLIDAY\",\"open\":\"09:00\",\"close\":\"18:00\"}]",
+                "[{\"day\":\"MONDAY\",\"open\":\"09:00\"}]",
+                "[{\"day\":\"MONDAY\",\"open\":\"09:00\",\"close\":\"18:00\"},"
+                        + "{\"day\":\"MONDAY\",\"open\":\"10:00\",\"close\":\"19:00\"}]")) {
+            mockMvc.perform(post("/api/planner/me/library-places")
+                            .with(login(accountId)).with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"placeToken":"%s","memo":"","closedDays":[],"operatingInfoConfirmed":true,
+                                     "openingHours":%s}
+                                    """.formatted(token, hours)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_OPENING_HOURS"));
+        }
+
+        // 운영 정보를 확인하지 않았으면 영업 시간을 받지 않는다.
+        mockMvc.perform(post("/api/planner/me/library-places")
+                        .with(login(accountId)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"placeToken":"%s","memo":"","closedDays":[],"operatingInfoConfirmed":false,
+                                 "openingHours":[{"day":"MONDAY","open":"09:00","close":"18:00"}]}
+                                """.formatted(token)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_OPENING_HOURS"));
+    }
+
+    @Test
     void mapsClosedDayAndMemoErrorsToContractCodes() throws Exception {
         long accountId = onboardedAccount();
         String token = searchToken(accountId, "kakao-301");

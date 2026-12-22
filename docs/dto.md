@@ -60,8 +60,8 @@ export interface RegionGroup extends RegionOption {
 |---|---|
 | `POST /api/planner/me/onboarding` | `{ regionId: string, startTrial: boolean }` |
 | `PATCH /api/planner/me/region` | `{ regionId: string }` |
-| `POST /api/planner/me/library-places` | `{ placeToken: string, memo: string, closedDays: ClosedDay[], operatingInfoConfirmed: boolean }` |
-| `PATCH /api/planner/me/library-places/{id}` | `{ memo: string, closedDays: ClosedDay[], operatingInfoConfirmed: boolean, version: number }` |
+| `POST /api/planner/me/library-places` | `{ placeToken: string, memo: string, closedDays: ClosedDay[], operatingInfoConfirmed: boolean, openingHours?: OpeningHours[] }` |
+| `PATCH /api/planner/me/library-places/{id}` | `{ memo: string, closedDays: ClosedDay[], operatingInfoConfirmed: boolean, version: number, openingHours?: OpeningHours[] }` (빼면 그대로 둠) |
 | `DELETE /api/planner/me/library-places/{id}?version={version}` | 본문 없음 |
 | `PUT /api/planner/me/proposals/draft?requestId=` | `ProposalDraft` |
 | `POST /api/planner/me/proposals/validate` | `ProposalDraft` |
@@ -417,6 +417,13 @@ export type ClosedDay =
   | 'SATURDAY'
   | 'SUNDAY'
 
+// 한 요일의 영업 시간. HH:mm(00:00~23:59), open≠close. close가 open보다 이르면 자정을 넘겨 닫음(18:00~02:00)
+export interface OpeningHours {
+  day: ClosedDay
+  open: string
+  close: string
+}
+
 export interface LibraryPlace {
   id: string
   kakaoId: string
@@ -426,6 +433,8 @@ export interface LibraryPlace {
   category: PlaceCategory
   memo: string
   closedDays: ClosedDay[]
+  // 요일별 영업 시간(월→일 순). 없는 요일은 모름
+  openingHours: OpeningHours[]
   status: 'OPEN' | 'SUSPECT_CLOSED' | 'CLOSED'
   verificationStatus: 'KAKAO_ONLY' | 'PUBLIC_DATA_VERIFIED'
   closedDaysSource: 'UNCONFIRMED' | 'PLANNER_CONFIRMED'
