@@ -336,7 +336,16 @@ export interface MyPlan {
   title: string
   days: { day: number; date: string }[]
   candidates: MyPlanCandidate[]
+  // 배열 순서 = 방문 순서
   selected: Record<number, string[]>
+  // 여행자가 바꾼 방문 시각 HH:mm. 바꾼 칸만 오고, 없으면 후보의 time
+  times: Record<string, string>
+}
+
+export interface MyPlanSave {
+  selected: Record<number, string[]>
+  // 키는 selected에 있는 칸 id만, 값은 00:00~23:59. 빠진 칸은 제안서 시각으로 돌아감
+  times?: Record<string, string>
 }
 ```
 

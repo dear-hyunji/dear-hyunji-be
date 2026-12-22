@@ -125,6 +125,34 @@ class MyPlanFlowTest {
     }
 
     @Test
+    void 바꾼_방문_시각은_그_칸만_저장하고_빠진_칸은_제안서_시각으로_돌아간다() {
+        Fixture f = fixture("myplan-time");
+        Map<Integer, List<String>> selected = Map.of(1, List.of(id(f.lunch), id(f.secretCafe)));
+
+        MyPlanResponse saved = myPlanService.save(f.guest.accountId, f.trip,
+                new MyPlanSaveRequest(selected, Map.of(id(f.lunch), "09:05")));
+        assertThat(saved.selected().get(1)).containsExactly(id(f.lunch), id(f.secretCafe));
+        assertThat(saved.times()).containsExactly(Map.entry(id(f.lunch), "09:05"));
+        assertThat(myPlanService.myPlan(f.guest.accountId, f.trip).times())
+                .containsExactly(Map.entry(id(f.lunch), "09:05"));
+
+        myPlanService.save(f.guest.accountId, f.trip,
+                new MyPlanSaveRequest(selected, Map.of(id(f.secretCafe), "23:59")));
+        assertThat(myPlanService.myPlan(f.guest.accountId, f.trip).times())
+                .containsExactly(Map.entry(id(f.secretCafe), "23:59"));
+
+        for (String bad : List.of("24:00", "9:05", "09:60", "0905", "")) {
+            assertError(() -> myPlanService.save(f.guest.accountId, f.trip,
+                    new MyPlanSaveRequest(selected, Map.of(id(f.lunch), bad))), MyPlanErrorCode.INVALID_MY_PLAN);
+        }
+        assertError(() -> myPlanService.save(f.guest.accountId, f.trip,
+                new MyPlanSaveRequest(Map.of(1, List.of(id(f.lunch))), Map.of(id(f.secretCafe), "10:00"))),
+                MyPlanErrorCode.INVALID_MY_PLAN);
+        assertThat(myPlanService.myPlan(f.guest.accountId, f.trip).times())
+                .containsExactly(Map.entry(id(f.secretCafe), "23:59"));
+    }
+
+    @Test
     void 남의_의뢰서는_403() {
         Fixture f = fixture("myplan-owner");
         Guest other = guest("myplan-owner-other");
