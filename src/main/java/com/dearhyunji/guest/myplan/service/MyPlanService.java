@@ -2,6 +2,8 @@ package com.dearhyunji.guest.myplan.service;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -9,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -41,6 +44,8 @@ import com.dearhyunji.region.service.port.RegionReader;
 public class MyPlanService {
 
     static final int MAX_SLOTS_PER_DAY = 20;
+    private static final Pattern VISIT_TIME = Pattern.compile("([01]\\d|2[0-3]):[0-5]\\d");
+    private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
 
     private final MyPlanRepository myPlanRepository;
     private final TripRequestRepository tripRequestRepository;
@@ -116,10 +121,30 @@ public class MyPlanService {
             }
             candidates.requireSelectable(ids);
             for (int i = 0; i < ids.size(); i++) {
-                items.add(new MyPlanItem(day, i + 1, ids.get(i)));
+                items.add(new MyPlanItem(day, i + 1, ids.get(i), null));
             }
         }
-        return items;
+        Map<Long, LocalTime> times = times(body.times(), seen);
+        return items.stream()
+                .map(item -> new MyPlanItem(item.getDayNo(), item.getSortOrder(), item.getSlotId(),
+                        times.get(item.getSlotId())))
+                .toList();
+    }
+
+    private static Map<Long, LocalTime> times(Map<String, String> raw, Set<Long> selected) {
+        if (raw == null) {
+            return Map.of();
+        }
+        Map<Long, LocalTime> times = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : raw.entrySet()) {
+            long slotId = parseSlotId(entry.getKey());
+            String value = entry.getValue();
+            if (!selected.contains(slotId) || value == null || !VISIT_TIME.matcher(value).matches()) {
+                throw new ApiException(MyPlanErrorCode.INVALID_MY_PLAN);
+            }
+            times.put(slotId, LocalTime.parse(value));
+        }
+        return times;
     }
 
     static long parseSlotId(String raw) {
@@ -141,13 +166,20 @@ public class MyPlanService {
             dayRows.add(new MyPlanDayResponse(day, request.getStartDate().plusDays(day - 1L)));
             selected.put(day, new ArrayList<>());
         }
+        Map<String, String> times = new LinkedHashMap<>();
         items.stream()
                 .filter(item -> candidates.isSelectable(item.getSlotId()) && selected.containsKey(item.getDayNo()))
-                .forEach(item -> selected.get(item.getDayNo()).add(String.valueOf(item.getSlotId())));
+                .forEach(item -> {
+                    String slotId = String.valueOf(item.getSlotId());
+                    selected.get(item.getDayNo()).add(slotId);
+                    if (item.getVisitTime() != null) {
+                        times.put(slotId, HH_MM.format(item.getVisitTime()));
+                    }
+                });
         List<MyPlanCandidateResponse> rows = candidates.all().stream()
                 .map(MyPlanService::candidate)
                 .toList();
-        return new MyPlanResponse(String.valueOf(request.getId()), title(request), dayRows, rows, selected);
+        return new MyPlanResponse(String.valueOf(request.getId()), title(request), dayRows, rows, selected, times);
     }
 
     private static MyPlanCandidateResponse candidate(MyPlanCandidates.Candidate candidate) {
