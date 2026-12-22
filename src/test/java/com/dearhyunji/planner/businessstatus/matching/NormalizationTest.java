@@ -12,6 +12,23 @@ class NormalizationTest {
         assertThat(BusinessNames.normalize("주식회사 Cafe-Mellow & Co.")).isEqualTo("cafemellowco");
         assertThat(BusinessNames.normalize("1988평화숯불구이 청주강서점")).isEqualTo("1988평화숯불구이청주강서점");
         assertThat(BusinessNames.normalize(null)).isEmpty();
+        assertThat(BusinessNames.normalize("주)비사벌")).isEqualTo("비사벌");
+        assertThat(BusinessNames.normalize("(유)한성식품 옥이네")).isEqualTo("한성식품옥이네");
+    }
+
+    @Test
+    void 괄호를_남긴_정규화는_괄호_안_지점명과_한글_상호를_지우지_않는다() {
+        assertThat(BusinessNames.normalizeKeepingBrackets("아마스빈버블티(선덕고점)")).isEqualTo("아마스빈버블티선덕고점");
+        assertThat(BusinessNames.normalizeKeepingBrackets("(주)REK(렉)")).isEqualTo("rek렉");
+    }
+
+    @Test
+    void 이름_유사도는_겹치는_두_글자_조각_비율이고_첫_두_글자가_어느_쪽에도_없으면_0() {
+        assertThat(BusinessNames.similarity("메가mgc커피상왕십리역점", "메가엠지씨커피상왕십리역점")).isGreaterThanOrEqualTo(0.6);
+        assertThat(BusinessNames.similarity("스타벅스강남점", "스타벅스역삼점")).isEqualTo(0.5);
+        // 지점명만 겹침
+        assertThat(BusinessNames.similarity("메가mgc커피청량리롯데캐슬점", "스타벅스청량리역롯데캐슬스카이")).isZero();
+        assertThat(BusinessNames.similarity("카페", "카페a")).isZero();
     }
 
     @Test

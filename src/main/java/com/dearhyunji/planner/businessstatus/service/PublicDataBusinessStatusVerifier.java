@@ -67,14 +67,17 @@ public class PublicDataBusinessStatusVerifier implements BusinessStatusVerifier 
             return BusinessVerification.of(Result.UNAVAILABLE);
         }
 
+        // 상호는 저장된 normalized_name 대신 원래 상호에서 다시 정규화한다. 정규화 규칙이 바뀌어도 다시 적재할 필요가 없다.
         List<Candidate> candidates = rows.stream()
                 .map(row -> new Candidate(row.getSource(), row.getManagementNo(), row.getStatus(),
-                        row.getNormalizedName(), row.getNormalizedRoadAddress(),
+                        BusinessNames.normalize(row.getBusinessName()),
+                        BusinessNames.normalizeKeepingBrackets(row.getBusinessName()),
+                        row.getNormalizedRoadAddress(),
                         row.getLatitude() == null ? null : row.getLatitude().doubleValue(),
                         row.getLongitude() == null ? null : row.getLongitude().doubleValue()))
                 .toList();
-        return matcher.decide(new BusinessStatusMatcher.Place(BusinessNames.normalize(place.name()), road,
-                latitude, longitude), candidates);
+        return matcher.decide(new BusinessStatusMatcher.Place(BusinessNames.normalize(place.name()),
+                BusinessNames.normalizeKeepingBrackets(place.name()), road, latitude, longitude), candidates);
     }
 
     private static BigDecimal decimal(double value) {
