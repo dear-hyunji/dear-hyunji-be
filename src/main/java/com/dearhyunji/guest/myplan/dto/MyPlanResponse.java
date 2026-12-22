@@ -11,7 +11,9 @@ public record MyPlanResponse(
         List<MyPlanDayResponse> days,
         List<MyPlanCandidateResponse> candidates,
         Map<Integer, List<String>> selected,
-        @Schema(description = "여행자가 바꾼 방문 시각(HH:mm). 바꾼 칸만 오고, 없으면 후보의 time을 쓴다")
-        Map<String, String> times
+        @Schema(description = "예전 모양. 칸별 첫 방문의 바꾼 시각(HH:mm). 같은 칸 여러 번은 visits를 본다")
+        Map<String, String> times,
+        @Schema(description = "날짜별 방문 목록(순서 = 방문 순서). 같은 칸이 하루 3번까지 올 수 있다")
+        Map<Integer, List<MyPlanVisit>> visits
 ) {
 }

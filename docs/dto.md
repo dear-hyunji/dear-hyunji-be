@@ -335,6 +335,13 @@ export interface MyPlanCandidate {
   selectable: boolean
 }
 
+// 동선 최적화 결과. 시각은 그대로, 순서만 바뀐다.
+export interface MyPlanOrder {
+  order: string[]
+  // 왜 이 순서인지 AI가 쓴 두세 문장(최대 300자). AI를 못 쓰면 대신 정렬했다는 안내
+  reason: string
+}
+
 export interface MyPlan {
   requestId: string
   title: string
@@ -342,13 +349,22 @@ export interface MyPlan {
   candidates: MyPlanCandidate[]
   // 배열 순서 = 방문 순서
   selected: Record<number, string[]>
-  // 여행자가 바꾼 방문 시각 HH:mm. 바꾼 칸만 오고, 없으면 후보의 time
+  // 예전 모양: 칸별 첫 방문의 바꾼 시각 HH:mm
   times: Record<string, string>
+  // 날짜별 방문(순서 = 방문 순서). 같은 칸이 하루 3번까지, 연달아는 안 옴
+  visits: Record<number, MyPlanVisit[]>
 }
 
+export interface MyPlanVisit {
+  slotId: string
+  // 여행자가 정한 시각 HH:mm. null이면 후보의 time
+  time: string | null
+}
+
+// visits를 보내면 그것만 쓴다. 예전 모양(selected + times)은 같은 칸 한 번만.
 export interface MyPlanSave {
-  selected: Record<number, string[]>
-  // 키는 selected에 있는 칸 id만, 값은 00:00~23:59. 빠진 칸은 제안서 시각으로 돌아감
+  visits?: Record<number, { slotId: string; time?: string | null }[]>
+  selected?: Record<number, string[]>
   times?: Record<string, string>
 }
 ```

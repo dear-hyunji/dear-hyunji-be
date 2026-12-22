@@ -564,7 +564,7 @@ class ProposalServiceIntegrationTest {
     }
 
     @Test
-    void 검증은_앞_칸에서_오는_이동_시간이_모자라거나_같은_시각이거나_같은_날_같은_장소면_위반이다() {
+    void 검증은_앞_칸에서_오는_이동_시간이_모자라거나_같은_시각이거나_바로_앞_칸과_같은_장소면_위반이다() {
         long plannerId = planner();
         long requestId = request();
         long here = libraryPlace(plannerId, "move-here", Set.of(), true);
@@ -579,7 +579,7 @@ class ProposalServiceIntegrationTest {
                 List.of(library("a", here, false, 0), at(library("short", there, false, 0), "10:30")),
                 List.of(at(library("b", here, false, 0), "09:00"), at(library("same-time", there, false, 0), "09:00")),
                 List.of(library("c", here, false, 0), at(library("ok", there, false, 0), "11:00"),
-                        at(library("dup", here, false, 0), "15:00"))));
+                        at(library("dup", there, false, 0), "15:00"))));
 
         assertThat(result.canSubmit()).isFalse();
         assertThat(result.items()).extracting(ItemValidation::itemId, ItemValidation::kind, ItemValidation::message)
@@ -590,10 +590,40 @@ class ProposalServiceIntegrationTest {
                         tuple("same-time", "VIOLATION", "위반 · 앞 칸과 같은 시각"),
                         tuple("c", "PASS", "통과 · 운영 정보 확인"),
                         tuple("ok", "PASS", "통과 · 운영 정보 확인"),
-                        tuple("dup", "VIOLATION", "위반 · 같은 날 1번 칸과 같은 장소"));
+                        tuple("dup", "VIOLATION", "위반 · 바로 앞 칸과 같은 장소"));
         expectCode(() -> commandService.submit(plannerId, draft(requestId, 0,
                 List.of(library("a", here, false, 0), at(library("short", there, false, 0), "10:30")),
                 List.of(library("b", here, false, 0)), List.of(library("c", here, false, 0)))), "VALIDATION_FAILED");
+    }
+
+    @Test
+    void 같은_장소는_하루_3번까지_떨어뜨려_두면_통과하고_4번째부터_위반이다() {
+        long plannerId = planner();
+        long requestId = request();
+        long beach = libraryPlace(plannerId, "repeat-beach", Set.of(), true);
+        long cafe = libraryPlace(plannerId, "repeat-cafe", Set.of(), true);
+
+        // 장소함 카페 두 곳은 좌표가 같아 이동 시간이 0분이다.
+        ValidationResultResponse result = commandService.validate(plannerId, draft(requestId, 0,
+                List.of(at(library("b1", beach, false, 0), "09:00"), at(library("c1", cafe, false, 0), "11:00"),
+                        at(library("b2", beach, false, 0), "13:00"), at(library("c2", cafe, false, 0), "15:00"),
+                        at(library("b3", beach, false, 0), "17:00"), at(library("c3", cafe, false, 0), "19:00"),
+                        at(library("b4", beach, false, 0), "21:00")),
+                List.of(library("d2", beach, false, 0)),
+                List.of(library("d3", beach, false, 0))));
+
+        assertThat(result.items()).filteredOn(item -> item.kind().equals("VIOLATION"))
+                .extracting(ItemValidation::itemId, ItemValidation::message)
+                .containsExactly(tuple("b4", "위반 · 같은 장소는 하루 3번까지"));
+
+        long proposalId = commandService.submit(plannerId, draft(requestId, 0,
+                List.of(at(library("b1", beach, false, 0), "09:00"), at(library("c1", cafe, false, 0), "11:00"),
+                        at(library("b2", beach, false, 0), "13:00"), at(library("c2", cafe, false, 0), "15:00"),
+                        at(library("b3", beach, false, 0), "17:00")),
+                List.of(library("d2", beach, false, 0)),
+                List.of(library("d3", beach, false, 0))));
+        assertThat(count("select count(*) from proposal_slots where proposal_id = ? and day_no = 1", proposalId))
+                .isEqualTo(5);
     }
 
     @Test
