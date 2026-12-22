@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -93,6 +94,19 @@ public final class RouteEstimator {
         return legs;
     }
 
+    /**
+     * 두 칸 사이 추정 이동 시간(분). 좌표가 없거나 고를 이동수단이 없으면(탈것을 모두 뺐는데 도보 거리 밖) 빈 값이다.
+     * 제출 검증(이동 시간 부족)과 여행자 상세의 잠긴 칸 이동이 legs와 같은 값을 쓴다.
+     */
+    public static OptionalInt minutes(Stop from, Stop to, Set<Transport> excluded) {
+        Double meters = roadMeters(from, to);
+        if (meters == null) {
+            return OptionalInt.empty();
+        }
+        Mode mode = choose(meters, excluded);
+        return mode == null ? OptionalInt.empty() : OptionalInt.of(minutes(meters, mode));
+    }
+
     /** 칸 하나의 좌표. 장소 정보가 없으면 둘 다 null이고 그 앞뒤 이동은 "위치 확인 필요"다. */
     public record Stop(BigDecimal latitude, BigDecimal longitude) {
     }
@@ -146,7 +160,7 @@ public final class RouteEstimator {
         return tenths % 10 == 0 ? (tenths / 10) + "km" : (tenths / 10) + "." + (tenths % 10) + "km";
     }
 
-    static String duration(int minutes) {
+    public static String duration(int minutes) {
         if (minutes < 60) {
             return minutes + "분";
         }

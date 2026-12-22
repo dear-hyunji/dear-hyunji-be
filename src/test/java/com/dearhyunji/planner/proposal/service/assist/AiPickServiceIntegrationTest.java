@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.EnumSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -257,6 +258,29 @@ class AiPickServiceIntegrationTest {
                 .containsExactly(String.valueOf(cafe));
         assertThat(aiPickService.aiPicks(plannerId, requestId)).extracting(AiPickResponse::placeId)
                 .containsExactly(String.valueOf(cafe));
+    }
+
+    @Test
+    void 추천_수는_여행_일수에_따라_5곳보다_많을_수_있고_같은_문장을_되풀이한_추천은_버린다() {
+        long plannerId = planner();
+        long requestId = request(); // 3일 → 최대 9곳
+        List<Long> cafes = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            cafes.add(place(plannerId, "카페 " + i, PlaceCategory.CAFE, "메모 " + i, Set.of()));
+        }
+        StringBuilder answer = new StringBuilder("{\"picks\":[");
+        for (int i = 0; i < 8; i++) {
+            String reason = i == 7 ? "메모 0에 바다가 보인다고 적혀 있어요." : "메모 " + i + "에 바다가 보인다고 적혀 있어요.";
+            answer.append(i == 0 ? "" : ",").append("{\"id\":\"").append(cafes.get(i))
+                    .append("\",\"reason\":\"").append(reason).append("\"}");
+        }
+        answer.append("]}");
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(answer.toString()));
+
+        List<AiPickResponse> picks = aiPickService.aiPicks(plannerId, requestId);
+
+        assertThat(picks).hasSize(7);
+        assertThat(picks).extracting(AiPickResponse::placeId).doesNotContain(String.valueOf(cafes.get(7)));
     }
 
     @Test

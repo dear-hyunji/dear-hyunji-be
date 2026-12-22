@@ -99,7 +99,10 @@ public class DraftAssembler {
         if (fullPrice < 0 || fullPrice > MAX_FULL_PRICE) {
             throw invalid("전체 열기 가격이 올바르지 않아요.");
         }
-        return new DraftContent(fullPrice, assembled);
+        DraftContent content = new DraftContent(fullPrice, assembled);
+        // 칸 가격을 줄여 전체 열기 가격이 칸별 합계보다 커지면 합계로 맞춘다(QA 1222). 가린 칸이 아직 없을 때는 맞추지 않는다.
+        // 가린 칸을 고르기 전에 정한 가격이 임시저장마다 0으로 지워지지 않게 하려는 것이고, 제출 때는 0으로도 맞춘다.
+        return content.blindPriceSum() > 0 ? content.withFullPriceCapped() : content;
     }
 
     public ProposalDraftDto toDto(Long proposalId, long tripRequestId, DraftContent content, boolean locked) {

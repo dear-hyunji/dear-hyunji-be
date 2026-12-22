@@ -96,7 +96,9 @@ public class UnlockedProposalQueryService {
             if (trip == null || card == null) {
                 continue;
             }
-            String unlockedLabel = unlockedLabel(unlocks);
+            String unlockedLabel = unlockedLabel(
+                    unlocks.stream().anyMatch(unlock -> unlock.getScope() == UnlockScope.ALL),
+                    unlocks.size(), card.blindCount());
             String plannerLabel = regionName(regionNames, card.regionId()) + " 현지";
             LocalDateTime unlockedAt = unlocks.getFirst().getCreatedAt();
             boolean isReviewed = reviewed.contains(proposalId);
@@ -115,11 +117,18 @@ public class UnlockedProposalQueryService {
         return rows;
     }
 
-    private static String unlockedLabel(List<Unlock> unlocks) {
-        if (unlocks.stream().anyMatch(unlock -> unlock.getScope() == UnlockScope.ALL)) {
+    /**
+     * 칸 하나씩 열어 가린 칸을 모두 열었으면 상세의 "모든 칸을 열었어요"와 맞게 모두 열람으로 보인다(QA 1222).
+     * "칸 1개 열기"만 보이면 아직 열 칸이 남은 것처럼 읽힌다.
+     */
+    static String unlockedLabel(boolean allScope, int unlockCount, int blindCount) {
+        if (allScope) {
             return "전체 열기";
         }
-        return "칸 " + unlocks.size() + "개 열기";
+        if (blindCount > 0 && unlockCount >= blindCount) {
+            return "칸 " + unlockCount + "개 열어 모두 열람";
+        }
+        return "칸 " + unlockCount + "개 열기";
     }
 
     private String regionName(Map<Long, String> regionNames, long regionId) {

@@ -382,7 +382,8 @@ class ProposalServiceIntegrationTest {
         ProposalDetailResponse.Day day1 = before.days().getFirst();
         assertThat(day1.date()).isEqualTo(base.toString());
         // 잠긴 칸이 끼는 이동은 거리로 위치를 좁힐 수 있어 숨긴다.
-        assertThat(day1.legs()).containsExactly(ReceivedProposalDetailService.LOCKED_LEG);
+        // 잠긴 칸이 끼는 이동은 거리·수단 없이 5분 단위 시간만 보인다.
+        assertThat(day1.legs()).containsExactly("이동 약 40분");
         ProposalDetailResponse.Slot locked = day1.slots().get(0);
         assertThat(locked.order()).isEqualTo(1);
         assertThat(locked.unlocked()).isFalse();
@@ -484,9 +485,6 @@ class ProposalServiceIntegrationTest {
 
         expectCode(() -> commandService.submit(plannerId, draft(requestId, 0,
                 List.of(library("a", placeId, false, 0)), List.of(), List.of())), "VALIDATION_FAILED");
-        expectCode(() -> commandService.submit(plannerId, draft(requestId, 6,
-                List.of(library("a", placeId, true, 5)), List.of(library("b", placeId, false, 0)),
-                List.of(library("c", placeId, false, 0)))), "VALIDATION_FAILED");
         expectCode(() -> commandService.submit(plannerId, fullDraft(requestId, placeId, 11)),
                 "INVALID_PROPOSAL_DRAFT");
 
@@ -512,6 +510,69 @@ class ProposalServiceIntegrationTest {
         assertThat(resubmitted).isEqualTo(proposalId);
         assertThat(count("select count(*) from proposal_slots where proposal_id = ? and blind = true", proposalId))
                 .isZero();
+    }
+
+    @Test
+    void 검증은_앞_칸에서_오는_이동_시간이_모자라거나_같은_시각이거나_같은_날_같은_장소면_위반이다() {
+        long plannerId = planner();
+        long requestId = request();
+        long here = libraryPlace(plannerId, "move-here", Set.of(), true);
+        // 직선 약 14km(우회 계수 1.3 → 약 18km), 자차 약 40분
+        long there = placeLibraryCommandService.register(plannerId, new PlaceRegistrationCommand(
+                "move-there-" + UUID.randomUUID(), "먼 식당", PlaceCategory.RESTAURANT, "음식점 > 한식",
+                null, "강원특별자치도 강릉시 경포로 1", null,
+                new BigDecimal("128.22345678"), new BigDecimal("37.22345678"),
+                "https://place.map.kakao.com/456", "", Set.of(), true)).id();
+
+        ValidationResultResponse result = commandService.validate(plannerId, draft(requestId, 0,
+                List.of(library("a", here, false, 0), at(library("short", there, false, 0), "10:30")),
+                List.of(at(library("b", here, false, 0), "09:00"), at(library("same-time", there, false, 0), "09:00")),
+                List.of(library("c", here, false, 0), at(library("ok", there, false, 0), "11:00"),
+                        at(library("dup", here, false, 0), "15:00"))));
+
+        assertThat(result.canSubmit()).isFalse();
+        assertThat(result.items()).extracting(ItemValidation::itemId, ItemValidation::kind, ItemValidation::message)
+                .containsExactly(
+                        tuple("a", "PASS", "통과 · 운영 정보 확인"),
+                        tuple("short", "VIOLATION", "위반 · 이동 시간 부족(앞 칸에서 약 40분, 30분 뒤 시작)"),
+                        tuple("b", "PASS", "통과 · 운영 정보 확인"),
+                        tuple("same-time", "VIOLATION", "위반 · 앞 칸과 같은 시각"),
+                        tuple("c", "PASS", "통과 · 운영 정보 확인"),
+                        tuple("ok", "PASS", "통과 · 운영 정보 확인"),
+                        tuple("dup", "VIOLATION", "위반 · 같은 날 1번 칸과 같은 장소"));
+        expectCode(() -> commandService.submit(plannerId, draft(requestId, 0,
+                List.of(library("a", here, false, 0), at(library("short", there, false, 0), "10:30")),
+                List.of(library("b", here, false, 0)), List.of(library("c", here, false, 0)))), "VALIDATION_FAILED");
+    }
+
+    @Test
+    void 전체_열기_가격이_가린_칸_합계보다_크면_합계로_맞추고_가린_칸이_없으면_제출할_때_0으로_맞춘다() {
+        long plannerId = planner();
+        long requestId = request();
+        long placeId = libraryPlace(plannerId, "cap-place", Set.of(), true);
+
+        ProposalDraftDto saved = commandService.saveDraft(plannerId, requestId, draft(requestId, 9,
+                List.of(library("a", placeId, true, 5)), List.of(library("b", placeId, false, 0)),
+                List.of(library("c", placeId, true, 2))));
+        assertThat(saved.fullPrice()).isEqualTo(7);
+
+        // 가린 칸을 고르기 전에 정한 가격은 임시저장으로 지우지 않는다.
+        ProposalDraftDto noBlind = commandService.saveDraft(plannerId, requestId, fullDraftWithPrice(requestId, placeId, 3));
+        assertThat(noBlind.fullPrice()).isEqualTo(3);
+
+        long proposalId = commandService.submit(plannerId, fullDraftWithPrice(requestId, placeId, 3));
+        assertThat(count("select full_price from proposals where id = ?", proposalId)).isZero();
+    }
+
+    ProposalDraftDto fullDraftWithPrice(long requestId, long placeId, int fullPrice) {
+        return draft(requestId, fullPrice, List.of(library("a", placeId, false, 0)),
+                List.of(library("b", placeId, false, 0)), List.of(library("c", placeId, false, 0)));
+    }
+
+    static DraftItemDto at(DraftItemDto item, String time) {
+        return new DraftItemDto(item.id(), item.source(), item.placeId(), item.placeToken(), item.kakaoId(),
+                item.name(), item.category(), time, item.meal(), item.memo(), item.blind(), item.ownerRecommended(),
+                item.price(), item.hint(), item.response(), item.closedDays(), item.operatingInfoConfirmed());
     }
 
     @Test
@@ -726,10 +787,11 @@ class ProposalServiceIntegrationTest {
     void 열어_본_제안서_카드는_권역과_제출본_칸_수를_요청한_ID마다_주고_임시저장이나_없는_ID가_섞이면_404() {
         long plannerId = planner();
         long placeId = libraryPlace(plannerId, "card-place", Set.of(), true);
+        long otherPlaceId = libraryPlace(plannerId, "card-place-2", Set.of(), true);
         long first = request();
         long second = request();
         long firstProposal = commandService.submit(plannerId, draft(first, 4,
-                List.of(library("a", placeId, true, 2), library("a2", placeId, false, 0)),
+                List.of(library("a", placeId, true, 2), library("a2", otherPlaceId, false, 0)),
                 List.of(library("b", placeId, false, 0)),
                 List.of(library("c", placeId, true, 3))));
         long secondProposal = commandService.submit(plannerId, draft(second, 0,
@@ -744,7 +806,7 @@ class ProposalServiceIntegrationTest {
         // 요청 순서대로, null은 빼고 중복은 하나로.
         assertThat(cards).containsExactly(
                 Map.entry(secondProposal, new ProposalCard(regionId, 3)),
-                Map.entry(firstProposal, new ProposalCard(regionId, 4)));
+                Map.entry(firstProposal, new ProposalCard(regionId, 4, 2)));
         assertThat(proposalCards.getProposalCards(List.of())).isEmpty();
 
         long draftOnlyRequest = request();
@@ -759,10 +821,11 @@ class ProposalServiceIntegrationTest {
     void 내_일정_후보_칸은_요청한_제안서_순서와_Day_순서로_주고_가린_칸은_힌트와_이름을_함께_준다() {
         long plannerId = planner();
         long placeId = libraryPlace(plannerId, "my-plan-place", Set.of(), true);
+        long otherPlaceId = libraryPlace(plannerId, "my-plan-place-2", Set.of(), true);
         long first = request();
         long second = request();
         long firstProposal = commandService.submit(plannerId, draft(first, 4,
-                List.of(library("a", placeId, true, 2), library("a2", placeId, false, 0)),
+                List.of(library("a", placeId, true, 2), library("a2", otherPlaceId, false, 0)),
                 List.of(library("b", placeId, false, 0)),
                 List.of(library("c", placeId, true, 3))));
         long secondProposal = commandService.submit(plannerId, draft(second, 0,
@@ -786,7 +849,7 @@ class ProposalServiceIntegrationTest {
                         tuple(firstProposal, base.plusDays(2), true, "바다 보이는 곳"));
         assertThat(slots).allSatisfy(slot -> {
             assertThat(slot.name()).isEqualTo("장소함 카페");
-            assertThat(slot.time()).isEqualTo("10:00");
+            assertThat(slot.time()).isIn("10:00", "13:00");
             assertThat(slot.latitude()).isNotNull();
             assertThat(slot.longitude()).isNotNull();
         });
@@ -990,9 +1053,34 @@ class ProposalServiceIntegrationTest {
         List<List<DraftItemDto>> items = List.of(day1, day2, day3);
         List<DraftDayDto> days = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
-            days.add(new DraftDayDto(i + 1, base.plusDays(i).toString(), items.get(i)));
+            days.add(new DraftDayDto(i + 1, base.plusDays(i).toString(), spaced(items.get(i))));
         }
         return new ProposalDraftDto(null, String.valueOf(requestId), days, fullPrice, null);
+    }
+
+    /**
+     * library()의 기본 시각(10:00) 칸이 같은 날 앞 칸보다 늦지 않으면 3시간 뒤로 민다. 제출 검증의 이동 시간 규칙에 걸리지 않게 한다.
+     * at()으로 시각을 정한 칸은 그대로 둔다(이동 시간 규칙을 시험할 때).
+     */
+    static List<DraftItemDto> spaced(List<DraftItemDto> items) {
+        return spaced(items, "10:00");
+    }
+
+    static List<DraftItemDto> spaced(List<DraftItemDto> items, String defaultTime) {
+        List<DraftItemDto> result = new ArrayList<>();
+        java.time.LocalTime previous = null;
+        for (DraftItemDto item : items) {
+            java.time.LocalTime time = java.time.LocalTime.parse(item.time());
+            if (previous != null && !time.isAfter(previous) && defaultTime.equals(item.time())) {
+                time = previous.plusHours(3);
+            }
+            previous = time;
+            result.add(new DraftItemDto(item.id(), item.source(), item.placeId(), item.placeToken(), item.kakaoId(),
+                    item.name(), item.category(), time.toString(), item.meal(), item.memo(), item.blind(),
+                    item.ownerRecommended(), item.price(), item.hint(), item.response(), item.closedDays(),
+                    item.operatingInfoConfirmed()));
+        }
+        return result;
     }
 
     static DraftItemDto library(String id, long placeId, boolean blind, int price) {

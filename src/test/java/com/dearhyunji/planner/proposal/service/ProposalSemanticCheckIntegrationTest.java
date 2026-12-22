@@ -276,7 +276,7 @@ class ProposalSemanticCheckIntegrationTest {
     ProposalDraftDto draft(long requestId, DraftItemDto... day1) {
         String placeId = day1[0].placeId();
         List<DraftDayDto> days = new ArrayList<>();
-        days.add(new DraftDayDto(1, base.toString(), List.of(day1)));
+        days.add(new DraftDayDto(1, base.toString(), ProposalServiceIntegrationTest.spaced(List.of(day1), "12:00")));
         days.add(new DraftDayDto(2, base.plusDays(1).toString(), List.of(item("c2", Long.parseLong(placeId), "", ""))));
         days.add(new DraftDayDto(3, base.plusDays(2).toString(), List.of(item("c3", Long.parseLong(placeId), "", ""))));
         return new ProposalDraftDto(null, String.valueOf(requestId), days, 0, null);
