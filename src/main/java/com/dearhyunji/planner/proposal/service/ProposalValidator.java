@@ -30,7 +30,7 @@ import com.dearhyunji.planner.proposal.service.assist.SemanticCheck;
 /**
  * 제출 전 규칙 검증(F-VER-01). 판정은 코드로만 하고, 검증 화면과 제출이 같은 결과를 쓴다.
  * VIOLATION이 하나라도 있으면 제출할 수 없다(ADR-0005: 휴무 중복·운영 정보 미확인·확인 후 30일 초과·폐업 의심,
- * QA 1222: 앞 칸에서 오는 이동 시간 부족·같은 날 같은 장소 중복·장소함에 적은 영업 시간 밖 방문).
+ * QA 1222: 앞 칸에서 오는 이동 시간 부족·바로 앞 칸과 같은 장소·같은 장소 하루 3번 초과·장소함에 적은 영업 시간 밖 방문).
  * AI 의미 검증(F-VER-04)은 위반이 아닌 칸에만 CHECK(대응 방법을 적으면 PASS)로 붙이며 제출을 막지 않는다.
  * 식약처 재료 대조는 아직 없다. 예산은 칸에 정보가 없어 검증하지 않는다.
  */
@@ -38,6 +38,8 @@ import com.dearhyunji.planner.proposal.service.assist.SemanticCheck;
 public class ProposalValidator {
 
     static final int CONFIRMATION_VALID_DAYS = 30;
+    /** 같은 장소를 하루에 둘 수 있는 횟수. 내 일정(MyPlanService.MAX_VISITS_PER_PLACE)과 같다. */
+    static final int MAX_SAME_PLACE_PER_DAY = 3;
     private static final String PASS = "PASS";
     private static final String VIOLATION = "VIOLATION";
     private static final String CHECK = "CHECK";
@@ -192,20 +194,24 @@ public class ProposalValidator {
      * <ul>
      *   <li>이동 시간 부족: 앞 칸 시작부터 이 칸 시작까지가 추정 이동 시간보다 짧다. 같은 시각·앞 칸보다 이른 시각도 여기에 걸린다.
      *       머무는 시간은 보지 않는다(여유 시간은 여행자가 보고 판단). 좌표나 이동수단을 못 정하면 따지지 않는다.</li>
-     *   <li>같은 장소 중복: 같은 날 앞에 같은 카카오 장소가 있다. 두 번째 칸부터 위반이다.</li>
+     *   <li>같은 장소 반복: 같은 카카오 장소는 하루 {@value #MAX_SAME_PLACE_PER_DAY}번까지 둘 수 있다(해변 낮·밤, 숙소 짐 풀기·돌아와 쉬기).
+ *       바로 앞 칸과 같은 장소이거나, 그날 {@value #MAX_SAME_PLACE_PER_DAY}번을 넘는 칸은 위반이다. 내 일정과 같은 기준이다.</li>
      * </ul>
      */
     private static Map<String, List<String>> dayReasons(DraftContent.Day day, Set<Transport> excluded) {
         Map<String, List<String>> reasons = new HashMap<>();
-        Map<String, Integer> firstOrder = new HashMap<>();
+        Map<String, Integer> visits = new HashMap<>();
         List<DraftContent.Item> items = day.items();
         for (int i = 0; i < items.size(); i++) {
             DraftContent.Item item = items.get(i);
-            if (item.place() != null && item.place().kakaoPlaceId() != null) {
-                Integer first = firstOrder.putIfAbsent(item.place().kakaoPlaceId(), i + 1);
-                if (first != null) {
+            String placeId = kakaoPlaceId(item);
+            if (placeId != null) {
+                int count = visits.merge(placeId, 1, Integer::sum);
+                if (i > 0 && placeId.equals(kakaoPlaceId(items.get(i - 1)))) {
+                    reasons.computeIfAbsent(item.id(), id -> new ArrayList<>()).add("바로 앞 칸과 같은 장소");
+                } else if (count > MAX_SAME_PLACE_PER_DAY) {
                     reasons.computeIfAbsent(item.id(), id -> new ArrayList<>())
-                            .add("같은 날 " + first + "번 칸과 같은 장소");
+                            .add("같은 장소는 하루 " + MAX_SAME_PLACE_PER_DAY + "번까지");
                 }
             }
             if (i == 0) {
@@ -217,6 +223,10 @@ public class ProposalValidator {
             }
         }
         return reasons;
+    }
+
+    private static String kakaoPlaceId(DraftContent.Item item) {
+        return item.place() == null ? null : item.place().kakaoPlaceId();
     }
 
     private static String travelShortage(DraftContent.Item previous, DraftContent.Item item, Set<Transport> excluded) {
