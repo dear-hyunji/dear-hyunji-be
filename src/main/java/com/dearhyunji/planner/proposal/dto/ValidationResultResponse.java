@@ -17,7 +17,7 @@ public record ValidationResultResponse(
             @Schema(description = "PASS, CHECK, VIOLATION") String kind,
             @Schema(description = "PUBLIC_DATA, AI, RULE") String source,
             String message,
-            @Schema(description = "AI 의미 검증이 요청사항과 겹칠 수 있다고 본 칸이면 true. 대응 방법(response)을 적으면 PASS·AI가 된다") boolean needsResponse
+            @Schema(description = "AI 의미 검증이 요청사항과 어긋날 수 있다고 본 칸이면 true. 대응 방법(response)을 적으면 PASS·AI가 된다") boolean needsResponse
     ) {
     }
 
