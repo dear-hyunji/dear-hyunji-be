@@ -64,6 +64,7 @@
 | 400 | `NO_PURPOSE` | 여행 목적 0개 |
 | 400 | `INVALID_PURPOSE` | 목록에 없는 목적이거나 같은 목적 두 번 [BE 추가] |
 | 400 | `INVALID_TRANSPORT` | 목록에 없는 이동수단 [BE 추가] |
+| 400 | `ALL_TRANSPORTS_EXCLUDED` | 제외 이동수단이 8개 전부. 최소 1개는 남겨야 함. 작성·수정·새로 쓰기 같은 기준 [BE 추가] |
 | 400 | `INVALID_BUDGET` | 인당 경비 없음, 0 미만, 10,000,000원 초과. 소수·int 범위 밖 값은 JSON 단계에서 400 `BAD_REQUEST` [BE 추가] |
 | 400 | `NOTES_TOO_LONG` | 요청사항 1000자 초과 [BE 추가] |
 | 400 | `INVALID_CLARIFICATION` | AI 되묻기 답이 비었거나 너무 김, 4개 이상 [BE 추가] |

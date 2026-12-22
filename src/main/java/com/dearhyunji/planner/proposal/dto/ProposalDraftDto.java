@@ -4,6 +4,8 @@ import java.util.List;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import com.dearhyunji.planner.library.dto.OpeningHoursValue;
+
 /**
  * 프론트 ProposalDraft와 같은 모양. 요청과 응답에 함께 쓴다.
  * 요청에서 id·locked와 칸의 kakaoId·name·category는 무시하고 서버가 장소함·placeToken으로 다시 채운다.
@@ -41,7 +43,16 @@ public record ProposalDraftDto(
             @Schema(description = "가린 칸에 보이는 힌트(100자 이하)") String hint,
             @Schema(description = "AI 확인 필요 항목에 대한 플래너 대응(500자 이하)") String response,
             @Schema(description = "정기 휴무 요일. LIBRARY는 장소함 값으로 채운다") List<String> closedDays,
-            @Schema(description = "운영 정보 확인 여부. LIBRARY는 장소함 값으로 채운다") Boolean operatingInfoConfirmed
+            @Schema(description = "운영 정보 확인 여부. LIBRARY는 장소함 값으로 채운다") Boolean operatingInfoConfirmed,
+            @Schema(description = "요일별 영업 시간. LIBRARY는 장소함 값으로 채운다. KAKAO_DIRECT는 선택이며 빼면(null) "
+                    + "같은 장소로 저장한 값을 그대로 두고, 운영 정보를 확인했을 때만 받는다", nullable = true)
+            List<OpeningHoursValue> openingHours
     ) {
+        public DraftItemDto(String id, String source, String placeId, String placeToken, String kakaoId, String name,
+                String category, String time, String meal, String memo, Boolean blind, Boolean ownerRecommended,
+                Integer price, String hint, String response, List<String> closedDays, Boolean operatingInfoConfirmed) {
+            this(id, source, placeId, placeToken, kakaoId, name, category, time, meal, memo, blind, ownerRecommended,
+                    price, hint, response, closedDays, operatingInfoConfirmed, null);
+        }
     }
 }

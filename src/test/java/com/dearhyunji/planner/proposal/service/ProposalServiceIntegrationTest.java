@@ -38,6 +38,7 @@ import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
 import com.dearhyunji.planner.library.client.KakaoPlaceSnapshot;
 import com.dearhyunji.planner.library.domain.ClosedDay;
+import com.dearhyunji.planner.library.dto.OpeningHoursValue;
 import com.dearhyunji.planner.library.domain.OpeningHours;
 import com.dearhyunji.planner.library.domain.PlaceCategory;
 import com.dearhyunji.planner.library.service.PlaceLibraryCommandService;
@@ -187,6 +188,52 @@ class ProposalServiceIntegrationTest {
     }
 
     @Test
+    void 지도에서_바로_넣은_칸도_영업_시간을_적고_빼고_다시_저장하면_유지하며_시간_밖이면_검증에서_막는다() {
+        long plannerId = planner();
+        long requestId = request();
+        long libraryPlaceId = libraryPlace(plannerId, "hours-lib", Set.of(), true);
+        ClosedDay day2 = ClosedDay.valueOf(base.plusDays(1).getDayOfWeek().name());
+        ClosedDay closed = ClosedDay.valueOf(base.plusDays(5).getDayOfWeek().name());
+        String token = placeTokenCodec.issue(kakaoPlace("direct-hours"));
+        List<OpeningHoursValue> hours = List.of(new OpeningHoursValue(day2.name(), "10:00", "17:00"),
+                new OpeningHoursValue(closed.name(), "10:00", "17:00"));
+
+        // 쉬는 요일의 시간은 버린다. 칸 시각 18:30은 그날 영업 시간(10:00~17:00) 밖이다.
+        ProposalDraftDto saved = commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
+                List.of(library("a", libraryPlaceId, false, 0)),
+                List.of(withHours(direct("b", token, null, true, List.of(closed.name())), hours)),
+                List.of(library("c", libraryPlaceId, false, 0))));
+        assertThat(saved.days().get(1).items().getFirst().openingHours())
+                .containsExactly(new OpeningHoursValue(day2.name(), "10:00", "17:00"));
+
+        // 영업 시간을 모르는 화면처럼 빼고(null) 다시 저장해도 지우지 않는다.
+        ProposalDraftDto kept = draft(requestId, 0,
+                List.of(library("a", libraryPlaceId, false, 0)),
+                List.of(direct("b", null, "direct-hours", true, List.of(closed.name()))),
+                List.of(library("c", libraryPlaceId, false, 0)));
+        assertThat(commandService.saveDraft(plannerId, requestId, kept).days().get(1).items().getFirst()
+                .openingHours()).hasSize(1);
+
+        ValidationResultResponse result = commandService.validate(plannerId, kept);
+        assertThat(result.items()).filteredOn(item -> item.itemId().equals("b"))
+                .extracting(ItemValidation::message)
+                .containsExactly("위반 · 영업 시간 밖(" + weekdayLabel(day2) + " 10:00~17:00)");
+
+        // 운영 정보를 확인하지 않았으면 영업 시간을 받지 않는다.
+        expectCode(() -> commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
+                List.of(library("a", libraryPlaceId, false, 0)),
+                List.of(withHours(direct("b", null, "direct-hours", false, List.of()), hours.subList(0, 1))),
+                List.of())), "INVALID_OPENING_HOURS");
+    }
+
+    static DraftItemDto withHours(DraftItemDto item, List<OpeningHoursValue> hours) {
+        return new DraftItemDto(item.id(), item.source(), item.placeId(), item.placeToken(), item.kakaoId(),
+                item.name(), item.category(), item.time(), item.meal(), item.memo(), item.blind(),
+                item.ownerRecommended(), item.price(), item.hint(), item.response(), item.closedDays(),
+                item.operatingInfoConfirmed(), hours);
+    }
+
+    @Test
     void KAKAO_DIRECT는_토큰도_이전_snapshot도_없으면_MAP_PLACE_REQUIRED() {
         long plannerId = planner();
         long requestId = request();
@@ -308,13 +355,13 @@ class ProposalServiceIntegrationTest {
     }
 
     @Test
-    void 맞춤순은_10점_구간_다음에_현지력_프리미엄_순이고_점수_없는_옛_제안서는_처음_볼_때_채운다() {
+    void 맞춤순은_요청_반영도_다음에_현지력_프리미엄_순이고_점수_없는_옛_제안서는_처음_볼_때_채운다() {
         String guestProviderId = "fit-guest-" + UUID.randomUUID();
         long guestAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, guestProviderId);
         long guestProfileId = guestFixture.guestProfile(guestProviderId);
         long requestId = tripRequestCommandService.create(guestAccountId, input());
 
-        // 목적은 힐링·먹거리. 카페만 둔 제안서는 코드 점수 60 + AI 없음 20 → 80점(8구간), 쇼핑만 둔 제안서는 30 + 20 → 50점(5구간).
+        // 목적은 힐링·먹거리. 카페는 두 목적에 다 맞아 코드 점수 60 + AI 없음 20 → 80점, 쇼핑만 둔 제안서는 30 + 20 → 50점.
         long reviewed = planner();
         long premium = trialPlanner();
         long plain = planner();
@@ -340,10 +387,11 @@ class ProposalServiceIntegrationTest {
         List<ProposalSummaryResponse> byFit = receivedProposals.list(guestAccountId, requestId,
                 ProposalListSort.from(null));
 
-        // 같은 10구간이면 현지력 높은 순, 현지력도 같으면 프리미엄이 먼저. 구간이 낮으면 프리미엄이어도 뒤다.
+        // 요청 반영도가 같으면 현지력 높은 순, 현지력도 같으면 프리미엄이 먼저. 반영도가 낮으면 프리미엄이어도 뒤다.
         assertThat(byFit).extracting(ProposalSummaryResponse::id).containsExactly(
                 String.valueOf(reviewedProposal), String.valueOf(premiumProposal), String.valueOf(plainProposal),
                 String.valueOf(offTopicProposal));
+        assertThat(byFit).extracting(ProposalSummaryResponse::fitScore).containsExactly(80, 80, 80, 50);
         assertThat(byFit).extracting(ProposalSummaryResponse::fitGrade).containsExactly(8, 8, 8, 5);
         assertThat(jdbcTemplate.queryForObject("select fit_score from proposals where id = ?", Integer.class,
                 plainProposal)).isEqualTo(80);
@@ -575,7 +623,7 @@ class ProposalServiceIntegrationTest {
     static DraftItemDto at(DraftItemDto item, String time) {
         return new DraftItemDto(item.id(), item.source(), item.placeId(), item.placeToken(), item.kakaoId(),
                 item.name(), item.category(), time, item.meal(), item.memo(), item.blind(), item.ownerRecommended(),
-                item.price(), item.hint(), item.response(), item.closedDays(), item.operatingInfoConfirmed());
+                item.price(), item.hint(), item.response(), item.closedDays(), item.operatingInfoConfirmed(), item.openingHours());
     }
 
     @Test
@@ -851,6 +899,31 @@ class ProposalServiceIntegrationTest {
     }
 
     @Test
+    void 의뢰서의_내_일정_후보_칸은_제출된_제안서_전부를_처음_제출한_순서로_주고_임시저장은_뺀다() {
+        long requestId = request();
+        long freePlanner = planner();
+        long mixedPlanner = planner();
+        long drafter = planner();
+        long freePlace = libraryPlace(freePlanner, "trip-free", Set.of(), true);
+        long mixedPlace = libraryPlace(mixedPlanner, "trip-mixed", Set.of(), true);
+        long draftPlace = libraryPlace(drafter, "trip-draft", Set.of(), true);
+        // 공개 칸만 있는 무료 제안서와 가린 칸이 섞인 제안서. 둘 다 아무도 열지 않았다.
+        long free = commandService.submit(freePlanner, fullDraft(requestId, freePlace, 0));
+        long mixed = commandService.submit(mixedPlanner, fullDraft(requestId, mixedPlace, 3));
+        commandService.saveDraft(drafter, requestId, fullDraft(requestId, draftPlace, 0));
+
+        List<MyPlanSlot> slots = myPlanSlots.getSubmittedSlotsOfTripRequest(requestId);
+
+        assertThat(slots).extracting(MyPlanSlot::proposalId, MyPlanSlot::visitDate, MyPlanSlot::blind)
+                .containsExactly(
+                        tuple(free, base, false), tuple(free, base.plusDays(1), false),
+                        tuple(free, base.plusDays(2), false),
+                        tuple(mixed, base, true), tuple(mixed, base.plusDays(1), false),
+                        tuple(mixed, base.plusDays(2), false));
+        assertThat(myPlanSlots.getSubmittedSlotsOfTripRequest(request())).isEmpty();
+    }
+
+    @Test
     void 내_일정_후보_칸은_요청한_제안서_순서와_Day_순서로_주고_가린_칸은_힌트와_이름을_함께_준다() {
         long plannerId = planner();
         long placeId = libraryPlace(plannerId, "my-plan-place", Set.of(), true);
@@ -1111,7 +1184,7 @@ class ProposalServiceIntegrationTest {
             result.add(new DraftItemDto(item.id(), item.source(), item.placeId(), item.placeToken(), item.kakaoId(),
                     item.name(), item.category(), time.toString(), item.meal(), item.memo(), item.blind(),
                     item.ownerRecommended(), item.price(), item.hint(), item.response(), item.closedDays(),
-                    item.operatingInfoConfirmed()));
+                    item.operatingInfoConfirmed(), item.openingHours()));
         }
         return result;
     }

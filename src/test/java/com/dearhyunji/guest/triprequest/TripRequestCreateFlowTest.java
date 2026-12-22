@@ -192,6 +192,20 @@ class TripRequestCreateFlowTest {
     }
 
     @Test
+    void 이동수단은_하나는_남겨야_하고_8개_전부_빼면_400() throws Exception {
+        MockHttpSession session = loginWithSetup("req-transport");
+        String z = zone(zoneIds.get(0), base, base.plusDays(1));
+        int before = countRequests();
+
+        expectError(session, body(z, 1, 0, "[\"관광\"]", 0, "[\"대중교통\",\"비행기\",\"배\",\"자차\",\"렌터카\","
+                + "\"택시\",\"도보\",\"자전거\"]", ""), "ALL_TRANSPORTS_EXCLUDED");
+        assertThat(countRequests()).isEqualTo(before);
+
+        create(session, body(z, 1, 0, "[\"관광\"]", 0, "[\"대중교통\",\"비행기\",\"배\",\"자차\",\"렌터카\","
+                + "\"택시\",\"자전거\"]", ""));
+    }
+
+    @Test
     void 첫_정보_설정_전이면_409() throws Exception {
         MockHttpSession session = login("req-no-setup");
 

@@ -203,7 +203,9 @@ export interface ProposalSummary {
   checkCount: number
   fullPriceNow: number
   unread: boolean
-  // 맞춤 점수(0~100)의 10점 구간 0~10. 맞춤순(sort=fit, 기본) 정렬 기준 [BE 추가]
+  // 요청 반영도 0~100(1점 단위). 맞춤순(sort=fit, 기본) 정렬 기준 [BE 추가]
+  fitScore: number
+  // fitScore의 10점 구간 0~10. 화면이 fitScore로 바뀌면 뺀다
   fitGrade: number
 }
 
@@ -496,6 +498,9 @@ export interface DraftItem {
   response: string
   closedDays: ClosedDay[]
   operatingInfoConfirmed: boolean
+  // 요일별 영업 시간. LIBRARY는 장소함 값으로 채움. KAKAO_DIRECT는 선택이고 빼면(null) 같은 장소로 저장한 값 유지,
+  // 운영 정보를 확인했을 때만 받고 정기 휴무 요일 시간은 버림 [BE 추가]
+  openingHours?: OpeningHours[]
 }
 
 export interface DraftDay {
