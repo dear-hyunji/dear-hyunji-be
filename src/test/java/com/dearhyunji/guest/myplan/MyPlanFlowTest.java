@@ -32,6 +32,7 @@ import com.dearhyunji.common.time.TimeConfig;
 import com.dearhyunji.guest.myplan.domain.MyPlanErrorCode;
 import com.dearhyunji.guest.myplan.dto.MyPlanCandidateResponse;
 import com.dearhyunji.guest.myplan.dto.MyPlanOrderRequest;
+import com.dearhyunji.guest.myplan.dto.MyPlanOrderResponse;
 import com.dearhyunji.guest.myplan.dto.MyPlanResponse;
 import com.dearhyunji.guest.myplan.dto.MyPlanSaveRequest;
 import com.dearhyunji.guest.myplan.service.MyPlanOrderService;
@@ -164,19 +165,22 @@ class MyPlanFlowTest {
     }
 
     @Test
-    void 순서_맞추기는_연_칸만_LLM에_보내고_LLM이_준_순서를_쓴다() {
+    void 동선_최적화는_목적과_고른_칸과_그날_시각만_LLM에_보내고_순서와_이유를_돌려준다() {
         Fixture f = fixture("myplan-order");
         when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
-                "{\"order\":[\"" + f.lunch + "\",\"" + f.secretCafe + "\"]}"));
+                "{\"order\":[\"" + f.lunch + "\",\"" + f.secretCafe + "\"],"
+                        + "\"reason\":\"  점심식당에서 먹고 가까운 비밀카페로 가요.  \"}"));
 
-        List<String> order = orderService.order(f.guest.accountId, f.trip,
-                new MyPlanOrderRequest(1, List.of(id(f.secretCafe), id(f.lunch))));
+        MyPlanOrderResponse result = orderService.order(f.guest.accountId, f.trip,
+                new MyPlanOrderRequest(1, List.of(id(f.secretCafe), id(f.lunch)), Map.of(id(f.lunch), "13:10")));
 
-        assertThat(order).containsExactly(id(f.lunch), id(f.secretCafe));
+        assertThat(result.order()).containsExactly(id(f.lunch), id(f.secretCafe));
+        assertThat(result.reason()).isEqualTo("점심식당에서 먹고 가까운 비밀카페로 가요.");
         ArgumentCaptor<String> userData = ArgumentCaptor.forClass(String.class);
         verify(llmClient).completeJson(anyString(), userData.capture());
-        assertThat(userData.getValue()).contains("비밀카페", "점심식당")
-                .doesNotContain("비밀명소", "숨은 명소", "비밀숙소", "오션뷰 숙소",
+        assertThat(userData.getValue()).contains("비밀카페", "점심식당", "\"purposes\":[\"먹거리\"]",
+                        "\"slotTimes\":[\"10:00\",\"13:10\"]")
+                .doesNotContain("비밀명소", "숨은 명소", "비밀숙소", "오션뷰 숙소", "12:00",
                         "\"id\":\"" + f.secretSpot + "\"", "\"id\":\"" + f.secretStay + "\"");
     }
 
@@ -191,16 +195,17 @@ class MyPlanFlowTest {
     }
 
     @Test
-    void LLM이_빠뜨리거나_실패하면_가까운_곳부터_정렬하고_숙소는_마지막() {
+    void LLM이_빠뜨리거나_실패하면_가까운_곳부터_정렬하고_숙소도_자리를_강제하지_않는다() {
         Fixture f = fixture("myplan-order-fallback");
         unlockService.unlockAll(f.guest.accountId, IdempotencyKey.from("myplan-fallback-all"), f.proposal);
         when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
-                "{\"order\":[\"" + f.lunch + "\"]}"));
+                "{\"order\":[\"" + f.lunch + "\"],\"reason\":\"하나만\"}"));
 
-        List<String> order = orderService.order(f.guest.accountId, f.trip,
+        MyPlanOrderResponse result = orderService.order(f.guest.accountId, f.trip,
                 new MyPlanOrderRequest(1, List.of(id(f.secretStay), id(f.lunch), id(f.secretCafe))));
 
-        assertThat(order).containsExactly(id(f.secretCafe), id(f.lunch), id(f.secretStay));
+        assertThat(result.order()).containsExactly(id(f.secretCafe), id(f.secretStay), id(f.lunch));
+        assertThat(result.reason()).isEqualTo(MyPlanOrderService.FALLBACK_REASON);
     }
 
     record Guest(long accountId, long profileId) {
