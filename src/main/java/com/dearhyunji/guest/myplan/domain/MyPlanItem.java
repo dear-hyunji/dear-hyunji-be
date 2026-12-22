@@ -1,5 +1,7 @@
 package com.dearhyunji.guest.myplan.domain;
 
+import java.time.LocalTime;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 
@@ -15,13 +17,17 @@ public class MyPlanItem {
     @Column(name = "proposal_slot_id", nullable = false)
     private long slotId;
 
+    @Column(name = "visit_time")
+    private LocalTime visitTime;
+
     protected MyPlanItem() {
     }
 
-    public MyPlanItem(int dayNo, int sortOrder, long slotId) {
+    public MyPlanItem(int dayNo, int sortOrder, long slotId, LocalTime visitTime) {
         this.dayNo = dayNo;
         this.sortOrder = sortOrder;
         this.slotId = slotId;
+        this.visitTime = visitTime;
     }
 
     public int getDayNo() {
@@ -34,5 +40,9 @@ public class MyPlanItem {
 
     public long getSlotId() {
         return slotId;
+    }
+
+    public LocalTime getVisitTime() {
+        return visitTime;
     }
 }
