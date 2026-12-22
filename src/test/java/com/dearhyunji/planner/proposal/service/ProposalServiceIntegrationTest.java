@@ -899,6 +899,31 @@ class ProposalServiceIntegrationTest {
     }
 
     @Test
+    void 의뢰서의_내_일정_후보_칸은_제출된_제안서_전부를_처음_제출한_순서로_주고_임시저장은_뺀다() {
+        long requestId = request();
+        long freePlanner = planner();
+        long mixedPlanner = planner();
+        long drafter = planner();
+        long freePlace = libraryPlace(freePlanner, "trip-free", Set.of(), true);
+        long mixedPlace = libraryPlace(mixedPlanner, "trip-mixed", Set.of(), true);
+        long draftPlace = libraryPlace(drafter, "trip-draft", Set.of(), true);
+        // 공개 칸만 있는 무료 제안서와 가린 칸이 섞인 제안서. 둘 다 아무도 열지 않았다.
+        long free = commandService.submit(freePlanner, fullDraft(requestId, freePlace, 0));
+        long mixed = commandService.submit(mixedPlanner, fullDraft(requestId, mixedPlace, 3));
+        commandService.saveDraft(drafter, requestId, fullDraft(requestId, draftPlace, 0));
+
+        List<MyPlanSlot> slots = myPlanSlots.getSubmittedSlotsOfTripRequest(requestId);
+
+        assertThat(slots).extracting(MyPlanSlot::proposalId, MyPlanSlot::visitDate, MyPlanSlot::blind)
+                .containsExactly(
+                        tuple(free, base, false), tuple(free, base.plusDays(1), false),
+                        tuple(free, base.plusDays(2), false),
+                        tuple(mixed, base, true), tuple(mixed, base.plusDays(1), false),
+                        tuple(mixed, base.plusDays(2), false));
+        assertThat(myPlanSlots.getSubmittedSlotsOfTripRequest(request())).isEmpty();
+    }
+
+    @Test
     void 내_일정_후보_칸은_요청한_제안서_순서와_Day_순서로_주고_가린_칸은_힌트와_이름을_함께_준다() {
         long plannerId = planner();
         long placeId = libraryPlace(plannerId, "my-plan-place", Set.of(), true);

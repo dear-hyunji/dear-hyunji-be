@@ -2,6 +2,7 @@ package com.dearhyunji.planner.proposal.service;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -14,6 +15,7 @@ import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.CommonErrorCode;
 import com.dearhyunji.guest.myplan.service.port.MyPlanSlot;
 import com.dearhyunji.guest.myplan.service.port.MyPlanSlotReader;
+import com.dearhyunji.planner.proposal.domain.Proposal;
 import com.dearhyunji.planner.proposal.domain.ProposalSlot;
 import com.dearhyunji.planner.proposal.domain.ProposalStatus;
 import com.dearhyunji.planner.proposal.repository.ProposalRepository;
@@ -50,6 +52,25 @@ public class MyPlanSlotAdapter implements MyPlanSlotReader {
         if (submitted != ids.size()) {
             throw new ApiException(CommonErrorCode.NOT_FOUND);
         }
+        return slotsOf(ids);
+    }
+
+    /**
+     * 이 의뢰서에 제출된 적 있는 제안서(SUBMITTED·LOCKED·EXPIRED) 전부의 칸. 제안서는 처음 제출한 순서, 안에서는 Day·순서대로.
+     * 가린 칸도 그대로 넣는다(MyPlan이 열람 여부로 selectable을 정한다). 의뢰서 주인 확인은 MyPlan이 먼저 한다.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<MyPlanSlot> getSubmittedSlotsOfTripRequest(long tripRequestId) {
+        List<Long> ids = proposalRepository.findSubmittedByTripRequest(tripRequestId).stream()
+                .sorted(Comparator.comparing(Proposal::getFirstSubmittedAt,
+                        Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(Proposal::getId))
+                .map(Proposal::getId)
+                .toList();
+        return ids.isEmpty() ? List.of() : slotsOf(ids);
+    }
+
+    private List<MyPlanSlot> slotsOf(List<Long> ids) {
         Map<Long, List<ProposalSlot>> byProposal = slotRepository
                 .findByProposalIdInOrderByDayNoAscSortOrderAsc(ids).stream()
                 .collect(Collectors.groupingBy(ProposalSlot::getProposalId));
