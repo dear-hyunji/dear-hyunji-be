@@ -496,6 +496,9 @@ export interface DraftItem {
   response: string
   closedDays: ClosedDay[]
   operatingInfoConfirmed: boolean
+  // 요일별 영업 시간. LIBRARY는 장소함 값으로 채움. KAKAO_DIRECT는 선택이고 빼면(null) 같은 장소로 저장한 값 유지,
+  // 운영 정보를 확인했을 때만 받고 정기 휴무 요일 시간은 버림 [BE 추가]
+  openingHours?: OpeningHours[]
 }
 
 export interface DraftDay {

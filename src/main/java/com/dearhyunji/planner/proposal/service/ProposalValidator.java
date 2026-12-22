@@ -84,7 +84,7 @@ public class ProposalValidator {
                 }
                 List<String> ruleReasons = ruleReasons(item, weekday, now);
                 ruleReasons.addAll(dayReasons.getOrDefault(item.id(), List.of()));
-                String hoursReason = hoursReason(place, weekday, item.time());
+                String hoursReason = hoursReason(item.hours(), weekday, item.time());
                 if (hoursReason != null) {
                     ruleReasons.add(hoursReason);
                 }
@@ -161,20 +161,21 @@ public class ProposalValidator {
 
     /**
      * 칸 시작 시각이 장소함에 적은 그 요일 영업 시간 밖이면 위반이다. 전날 자정을 넘겨 여는 시간(예: 18:00~02:00)의
-     * 새벽 구간도 영업으로 본다. 그 요일 시간을 적지 않았으면(모름) 따지지 않는다. 장소함이 아닌 칸은 영업 시간이 없다.
+     * 새벽 구간도 영업으로 본다. 그 요일 시간을 적지 않았으면(모름) 따지지 않는다. 장소함 칸은 장소함 값,
+     * 지도에서 바로 넣은 칸은 칸에 적은 값을 쓴다(작업본을 만들 때 채움).
      * 머무는 시간은 보지 않는다(마감 직전 시작은 여행자가 보고 판단).
      */
-    static String hoursReason(OwnedPlaceSnapshot place, ClosedDay weekday, String time) {
+    static String hoursReason(Map<ClosedDay, OpeningHours> hours, ClosedDay weekday, String time) {
         Integer minutes = clockMinutes(time);
-        if (place == null || minutes == null || minutes >= 24 * 60) {
+        if (hours == null || minutes == null || minutes >= 24 * 60) {
             return null;
         }
-        OpeningHours today = place.openingHours().get(weekday);
+        OpeningHours today = hours.get(weekday);
         if (today == null) {
             return null;
         }
         LocalTime start = LocalTime.of(minutes / 60, minutes % 60);
-        OpeningHours yesterday = place.openingHours().get(previous(weekday));
+        OpeningHours yesterday = hours.get(previous(weekday));
         if (today.coversSameDay(start) || (yesterday != null && yesterday.coversNextDayEarly(start))) {
             return null;
         }
