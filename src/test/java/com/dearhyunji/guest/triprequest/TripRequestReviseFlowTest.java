@@ -155,6 +155,13 @@ class TripRequestReviseFlowTest {
                         .contentType(MediaType.APPLICATION_JSON).content(body(zoneIds.get(1), null, "[]", null)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("NO_PURPOSE"));
+        String allExcluded = body(zoneIds.get(1), null, "[\"먹거리\"]", null)
+                .replaceFirst("\\}$", ",\"excludedTransports\":[\"대중교통\",\"비행기\",\"배\",\"자차\","
+                        + "\"렌터카\",\"택시\",\"도보\",\"자전거\"]}");
+        mockMvc.perform(withCsrf(put("/api/trip-requests/" + id).session(owner))
+                        .contentType(MediaType.APPLICATION_JSON).content(allExcluded))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("ALL_TRANSPORTS_EXCLUDED"));
         mockMvc.perform(get("/api/trip-requests/" + id).session(owner))
                 .andExpect(jsonPath("$.regions[0].regionId").value(String.valueOf(zoneIds.get(0))))
                 .andExpect(jsonPath("$.purposes[0]").value("먹거리"));
