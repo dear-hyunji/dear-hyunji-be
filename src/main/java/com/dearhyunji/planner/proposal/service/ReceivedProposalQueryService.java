@@ -99,9 +99,9 @@ public class ReceivedProposalQueryService {
         ToIntFunction<Proposal> localScore = proposal -> scores.getOrDefault(proposal.getPlannerId(), NO_SCORE).score();
         Predicate<Proposal> premium = proposal ->
                 plans.getOrDefault(proposal.getPlannerId(), PlanType.BASIC) != PlanType.BASIC;
-        ToIntFunction<Proposal> fitGrade = proposal -> FitScorer.grade(fitScores.get(proposal.getId()));
+        ToIntFunction<Proposal> fitScore = proposal -> Math.clamp(fitScores.get(proposal.getId()), 0, 100);
         return proposals.stream()
-                .sorted(sort.comparator(localScore, premium, fitGrade))
+                .sorted(sort.comparator(localScore, premium, fitScore))
                 .map(proposal -> {
                     LocalScore score = scores.getOrDefault(proposal.getPlannerId(), NO_SCORE);
                     UnlockSummary unlock = unlocks.getOrDefault(proposal.getId(), UnlockSummary.NONE);
@@ -118,7 +118,8 @@ public class ReceivedProposalQueryService {
                             slot.checkCount(),
                             unlock.fullPriceNow(proposal.getFullPrice()),
                             !read.contains(proposal.getId()) && !unlock.anyUnlocked(),
-                            fitGrade.applyAsInt(proposal));
+                            FitScorer.grade(fitScore.applyAsInt(proposal)),
+                            fitScore.applyAsInt(proposal));
                 })
                 .toList();
     }
@@ -160,7 +161,7 @@ public class ReceivedProposalQueryService {
     }
 
     /**
-     * fit(기본): 맞춤 10점 구간 높은 순 → 현지력 높은 순 → 프리미엄 먼저 → 최신순.
+     * fit(기본): 요청 반영도(1점 단위) 높은 순 → 현지력 높은 순 → 프리미엄 먼저 → 최신순.
      * score: 현지력 높은 순(같으면 최신순). latest: 처음 제출한 시각 최신순. 다시 제출해도 순서가 바뀌지 않는다.
      */
     public enum ProposalListSort {
@@ -179,7 +180,7 @@ public class ReceivedProposalQueryService {
         }
 
         Comparator<Proposal> comparator(ToIntFunction<Proposal> localScore, Predicate<Proposal> premium,
-                ToIntFunction<Proposal> fitGrade) {
+                ToIntFunction<Proposal> fitScore) {
             Comparator<Proposal> latest = Comparator.comparing(Proposal::getFirstSubmittedAt)
                     .thenComparing(Proposal::getId)
                     .reversed();
@@ -187,7 +188,7 @@ public class ReceivedProposalQueryService {
             return switch (this) {
                 case LATEST -> latest;
                 case SCORE -> byLocalScore.thenComparing(latest);
-                case FIT -> Comparator.comparingInt(fitGrade).reversed()
+                case FIT -> Comparator.comparingInt(fitScore).reversed()
                         .thenComparing(byLocalScore)
                         .thenComparing(Comparator.comparing(premium::test).reversed())
                         .thenComparing(latest);
