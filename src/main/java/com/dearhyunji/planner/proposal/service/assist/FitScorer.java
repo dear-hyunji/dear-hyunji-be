@@ -30,7 +30,8 @@ import com.dearhyunji.planner.proposal.domain.DraftContent;
  * 받은 제안서 '맞춤순' 점수(fitScore 0~100). 제출할 때 한 번 매겨 proposals에 저장하고, 목록은 저장한 값만 쓴다.
  * 코드 점수 60(목적 반영 30, 요청사항 대응 20, 빈 Day 없음 10) + AI 점수 40.
  * AI는 정수 하나만 낼 수 있고 0~40을 벗어나거나 정수가 아니면 버린다. AI 점수가 없으면 중간값 20을 넣는다.
- * 점수와 이유는 여행자에게 보이지 않는다(가린 칸 내용이 새지 않게). 목록에는 10점 구간만 내려간다.
+ * 여행자 목록에는 점수(fitScore, 1점 단위)와 그 10점 구간(fitGrade)만 내려가고, AI가 매긴 이유는 가린 칸 내용이
+ * 샐 수 있어 내려가지 않는다.
  * 제출은 잠금 안에서 LLM을 기다리지 않도록 {@link #cachedAiScore}로 prepareSubmit이 미리 받은 값만 쓴다.
  */
 @Component
@@ -141,7 +142,7 @@ public class FitScorer {
         return Math.clamp(codeScore, 0, CODE_MAX) + aiScore.orElse(AI_FALLBACK);
     }
 
-    /** 10점 구간. 0~9점은 0, 100점은 10. */
+    /** 10점 구간(fitGrade, 화면이 fitScore로 바뀌면 뺀다). 0~9점은 0, 100점은 10. */
     public static int grade(int fitScore) {
         return Math.clamp(fitScore, 0, 100) / 10;
     }
