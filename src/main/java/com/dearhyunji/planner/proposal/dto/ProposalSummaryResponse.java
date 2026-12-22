@@ -15,6 +15,7 @@ public record ProposalSummaryResponse(
         @Schema(description = "제출 때 확인 필요였던 칸 수") long checkCount,
         @Schema(description = "지금 전체 열기를 누르면 낼 도장. 모두 열었으면 0") int fullPriceNow,
         @Schema(description = "상세를 연 적도, 도장으로 연 적도 없음") boolean unread,
-        @Schema(description = "의뢰서 맞춤 정도 10점 구간(0~10). 점수와 이유는 내려 주지 않음") int fitGrade
+        @Schema(description = "의뢰서 맞춤 정도 10점 구간(0~10). fitScore를 쓰는 화면으로 바뀌면 뺀다") int fitGrade,
+        @Schema(description = "요청 반영도 0~100(1점 단위). 이유는 가린 칸 내용이 샐 수 있어 내려 주지 않음") int fitScore
 ) {
 }

@@ -308,13 +308,13 @@ class ProposalServiceIntegrationTest {
     }
 
     @Test
-    void 맞춤순은_10점_구간_다음에_현지력_프리미엄_순이고_점수_없는_옛_제안서는_처음_볼_때_채운다() {
+    void 맞춤순은_요청_반영도_다음에_현지력_프리미엄_순이고_점수_없는_옛_제안서는_처음_볼_때_채운다() {
         String guestProviderId = "fit-guest-" + UUID.randomUUID();
         long guestAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, guestProviderId);
         long guestProfileId = guestFixture.guestProfile(guestProviderId);
         long requestId = tripRequestCommandService.create(guestAccountId, input());
 
-        // 목적은 힐링·먹거리. 카페만 둔 제안서는 코드 점수 60 + AI 없음 20 → 80점(8구간), 쇼핑만 둔 제안서는 30 + 20 → 50점(5구간).
+        // 목적은 힐링·먹거리. 카페는 두 목적에 다 맞아 코드 점수 60 + AI 없음 20 → 80점, 쇼핑만 둔 제안서는 30 + 20 → 50점.
         long reviewed = planner();
         long premium = trialPlanner();
         long plain = planner();
@@ -340,10 +340,11 @@ class ProposalServiceIntegrationTest {
         List<ProposalSummaryResponse> byFit = receivedProposals.list(guestAccountId, requestId,
                 ProposalListSort.from(null));
 
-        // 같은 10구간이면 현지력 높은 순, 현지력도 같으면 프리미엄이 먼저. 구간이 낮으면 프리미엄이어도 뒤다.
+        // 요청 반영도가 같으면 현지력 높은 순, 현지력도 같으면 프리미엄이 먼저. 반영도가 낮으면 프리미엄이어도 뒤다.
         assertThat(byFit).extracting(ProposalSummaryResponse::id).containsExactly(
                 String.valueOf(reviewedProposal), String.valueOf(premiumProposal), String.valueOf(plainProposal),
                 String.valueOf(offTopicProposal));
+        assertThat(byFit).extracting(ProposalSummaryResponse::fitScore).containsExactly(80, 80, 80, 50);
         assertThat(byFit).extracting(ProposalSummaryResponse::fitGrade).containsExactly(8, 8, 8, 5);
         assertThat(jdbcTemplate.queryForObject("select fit_score from proposals where id = ?", Integer.class,
                 plainProposal)).isEqualTo(80);

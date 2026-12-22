@@ -203,7 +203,9 @@ export interface ProposalSummary {
   checkCount: number
   fullPriceNow: number
   unread: boolean
-  // 맞춤 점수(0~100)의 10점 구간 0~10. 맞춤순(sort=fit, 기본) 정렬 기준 [BE 추가]
+  // 요청 반영도 0~100(1점 단위). 맞춤순(sort=fit, 기본) 정렬 기준 [BE 추가]
+  fitScore: number
+  // fitScore의 10점 구간 0~10. 화면이 fitScore로 바뀌면 뺀다
   fitGrade: number
 }
 

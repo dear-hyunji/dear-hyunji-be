@@ -41,6 +41,32 @@ class FitScorerTest {
     }
 
     @Test
+    void 목적_순위가_높을수록_비중이_커서_1순위를_빼면_다른_목적만으로는_목적_점수를_다_받지_못한다() {
+        // 쇼핑·먹거리·호캉스·액티비티 → 비중 0.4·0.3·0.2·0.1
+        List<TripPurpose> purposes = List.of(TripPurpose.SHOPPING, TripPurpose.FOOD, TripPurpose.HOCANCE,
+                TripPurpose.ACTIVITY);
+        List<SlotFact> foodOnly = List.of(slot(1, PlaceCategory.RESTAURANT), slot(1, PlaceCategory.RESTAURANT),
+                slot(1, PlaceCategory.CAFE), slot(2, PlaceCategory.RESTAURANT), slot(2, PlaceCategory.RESTAURANT),
+                slot(2, PlaceCategory.RESTAURANT));
+        List<SlotFact> foodAndMall = List.of(slot(1, PlaceCategory.SHOPPING), slot(1, PlaceCategory.RESTAURANT),
+                slot(1, PlaceCategory.RESTAURANT), slot(2, PlaceCategory.RESTAURANT), slot(2, PlaceCategory.RESTAURANT),
+                slot(2, PlaceCategory.RESTAURANT));
+        List<SlotFact> balanced = List.of(slot(1, PlaceCategory.SHOPPING), slot(1, PlaceCategory.SHOPPING),
+                slot(1, PlaceCategory.RESTAURANT), slot(2, PlaceCategory.SHOPPING), slot(2, PlaceCategory.RESTAURANT),
+                slot(2, PlaceCategory.ACCOMMODATION));
+        List<SlotFact> mallOnly = List.of(slot(1, PlaceCategory.SHOPPING), slot(2, PlaceCategory.SHOPPING));
+
+        // 먹거리만: 목적 0.3×30 = 9 → 9 + 20 + 10
+        assertThat(FitScorer.codeScore(purposes, 2, foodOnly)).isEqualTo(39);
+        // 쇼핑 1칸 추가: (1/6 + 0.3)×30 = 14 → 44
+        assertThat(FitScorer.codeScore(purposes, 2, foodAndMall)).isEqualTo(44);
+        // 쇼핑 절반·먹거리·숙소: (0.4 + 0.3 + 1/6)×30 = 26 → 56
+        assertThat(FitScorer.codeScore(purposes, 2, balanced)).isEqualTo(56);
+        // 쇼핑만: 0.4×30 = 12 → 42. 1순위만 채워도 나머지 목적 몫은 받지 못한다.
+        assertThat(FitScorer.codeScore(purposes, 2, mallOnly)).isEqualTo(42);
+    }
+
+    @Test
     void AI_점수가_없으면_중간값_20을_넣고_구간은_10점_단위다() {
         assertThat(FitScorer.combine(45, OptionalInt.of(30))).isEqualTo(75);
         assertThat(FitScorer.combine(45, OptionalInt.empty())).isEqualTo(65);
