@@ -335,6 +335,13 @@ export interface MyPlanCandidate {
   selectable: boolean
 }
 
+// 동선 최적화 결과. 시각은 그대로, 순서만 바뀐다.
+export interface MyPlanOrder {
+  order: string[]
+  // 왜 이 순서인지 AI가 쓴 두세 문장(최대 300자). AI를 못 쓰면 대신 정렬했다는 안내
+  reason: string
+}
+
 export interface MyPlan {
   requestId: string
   title: string

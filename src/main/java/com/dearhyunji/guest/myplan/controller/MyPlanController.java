@@ -1,7 +1,5 @@
 package com.dearhyunji.guest.myplan.controller;
 
-import java.util.List;
-
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -21,6 +19,7 @@ import com.dearhyunji.auth.security.LoginUser;
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.CommonErrorCode;
 import com.dearhyunji.guest.myplan.dto.MyPlanOrderRequest;
+import com.dearhyunji.guest.myplan.dto.MyPlanOrderResponse;
 import com.dearhyunji.guest.myplan.dto.MyPlanResponse;
 import com.dearhyunji.guest.myplan.dto.MyPlanSaveRequest;
 import com.dearhyunji.guest.myplan.service.MyPlanOrderService;
@@ -74,9 +73,9 @@ public class MyPlanController {
     }
 
     @PostMapping("/api/me/trip-requests/{requestId}/my-plan/order")
-    @Operation(summary = "하루 순서 맞추기",
-            description = "그날 고른 칸을 AI가 동선에 맞게 정렬해 칸 ID 순서로 돌려줍니다. 저장은 하지 않습니다. "
-                    + "AI에는 연 칸의 이름·분류·시각·좌표만 보냅니다. AI를 못 쓰면 가까운 곳부터 정렬합니다.")
+    @Operation(summary = "하루 동선 최적화",
+            description = "그날 고른 칸만으로 AI가 동선을 짜서 새 순서와 그렇게 짠 이유를 돌려줍니다. 저장은 하지 않고 시각도 바꾸지 않습니다. "
+                    + "AI에는 여행 목적, 고른 칸의 이름·분류·좌표, 그날 시각 목록만 보냅니다. AI를 못 쓰면 가까운 곳부터 정렬합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "정렬 성공"),
             @ApiResponse(responseCode = "400", description = "여행 기간 밖 날짜, 빈 목록, 중복 칸, 20칸 초과 (INVALID_MY_PLAN)"),
@@ -87,7 +86,7 @@ public class MyPlanController {
     })
     @SecurityRequirement(name = "sessionCookie")
     @SecurityRequirement(name = "csrfHeader")
-    List<String> order(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
+    MyPlanOrderResponse order(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
             @PathVariable String requestId, @RequestBody(required = false) MyPlanOrderRequest request) {
         return orderService.order(loginUser.accountId(), parseId(requestId), request);
     }

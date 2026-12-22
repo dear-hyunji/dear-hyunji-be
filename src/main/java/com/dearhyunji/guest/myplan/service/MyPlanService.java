@@ -124,14 +124,14 @@ public class MyPlanService {
                 items.add(new MyPlanItem(day, i + 1, ids.get(i), null));
             }
         }
-        Map<Long, LocalTime> times = times(body.times(), seen);
+        Map<Long, LocalTime> times = visitTimes(body.times(), seen);
         return items.stream()
                 .map(item -> new MyPlanItem(item.getDayNo(), item.getSortOrder(), item.getSlotId(),
                         times.get(item.getSlotId())))
                 .toList();
     }
 
-    private static Map<Long, LocalTime> times(Map<String, String> raw, Set<Long> selected) {
+    static Map<Long, LocalTime> visitTimes(Map<String, String> raw, Set<Long> selected) {
         if (raw == null) {
             return Map.of();
         }
