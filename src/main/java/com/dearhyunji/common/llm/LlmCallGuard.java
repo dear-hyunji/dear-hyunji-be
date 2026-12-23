@@ -72,6 +72,20 @@ public class LlmCallGuard<T> {
         return true;
     }
 
+    /** 한도로 거절된 호출의 가장 이른 재시도 시점. 캐시 조회에는 한도가 적용되지 않는다. */
+    public synchronized Optional<Instant> retryAt(long ownerId) {
+        Instant now = clock.instant();
+        Deque<Instant> recent = calls.get(ownerId);
+        if (recent == null) {
+            return Optional.empty();
+        }
+        while (!recent.isEmpty() && !recent.peekFirst().isAfter(now.minus(limitWindow))) {
+            recent.pollFirst();
+        }
+        return recent.size() >= callsPerWindow
+                ? Optional.of(recent.peekFirst().plus(limitWindow)) : Optional.empty();
+    }
+
     private static String key(long ownerId, String input) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(input.getBytes(StandardCharsets.UTF_8));

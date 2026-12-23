@@ -733,10 +733,13 @@ class ProposalServiceIntegrationTest {
                 "위반 · 폐업 의심 장소",
                 "통과 · 공공데이터 기준",
                 "위반 · 정기 휴무(" + weekdayLabel(day3) + ")");
-        assertThat(result.steps()).extracting(ValidationResultResponse.Step::result, ValidationResultResponse.Step::kind)
-                .containsExactly(tuple("위반 4", "VIOLATION"), tuple("위반 1", "VIOLATION"),
-                        // 테스트에는 LLM 키가 없어 AI 의미 검증은 확인하지 못한다(제출은 막지 않음).
-                        tuple("AI 확인 못 함", "CHECK"));
+        assertThat(result.steps().subList(0, 2))
+                .extracting(ValidationResultResponse.Step::result, ValidationResultResponse.Step::kind)
+                .containsExactly(tuple("위반 4", "VIOLATION"), tuple("위반 1", "VIOLATION"));
+        // AI 미검증 안내가 있더라도 규칙 위반에 따른 제출 차단은 유지한다.
+        assertThat(result.steps().get(2).kind()).isEqualTo("CHECK");
+        assertThat(result.steps().get(2).unavailableReason()).isEqualTo("CHECK_FAILED");
+        assertThat(result.steps().get(2).result()).contains("AI 요청사항 검증", "미검증 상태");
         assertThat(result.canSubmit()).isFalse();
         assertThat(result.problems()).containsExactly("위반 5건을 고쳐야 제출돼요.");
         assertThat(count("select count(*) from proposals where planner_id = ?", plannerId)).isZero();

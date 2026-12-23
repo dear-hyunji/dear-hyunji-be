@@ -578,8 +578,14 @@ export interface ItemValidation {
 
 export interface ValidationResult {
   items: ItemValidation[]
-  steps: { label: string; result: string; kind: BadgeKind }[]
-  canSubmit: boolean
+  steps: {
+    label: string
+    result: string
+    kind: BadgeKind
+    unavailableReason: 'RATE_LIMITED' | 'CHECK_FAILED' | 'NOT_CHECKED' | null
+    retryAt: string | null // UTC ISO-8601. 한도 초과 시 가장 이른 재시도 시점
+  }[]
+  canSubmit: boolean // 규칙 위반·미해결 AI 충돌 등 problems가 없으면 true. AI 확인 실패만으로는 false가 되지 않음
   problems: string[]
 }
 

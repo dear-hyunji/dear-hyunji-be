@@ -1,12 +1,17 @@
 package com.dearhyunji.planner.proposal.service.assist;
 
+import java.time.Instant;
 import java.util.Map;
 
 /**
  * AI 의미 검증 결과. 칸 ID별로 의뢰서 요청사항과 어긋날 수 있다고 본 칸만 담는다.
- * AI는 '확인 필요'까지만 낼 수 있고 규칙 위반을 뒤집거나 제출을 막지 못한다.
+ * 미해결 충돌은 제출을 막는다. AI 확인 실패만으로는 제출을 막지 않으며 규칙 위반은 AI가 뒤집지 못한다.
  */
-public record SemanticCheck(Status status, Map<String, Flag> flags) {
+public record SemanticCheck(Status status, Map<String, Flag> flags, UnavailableReason unavailableReason, Instant retryAt) {
+
+    public SemanticCheck(Status status, Map<String, Flag> flags) {
+        this(status, flags, status == Status.UNAVAILABLE ? UnavailableReason.CHECK_FAILED : null, null);
+    }
 
     public SemanticCheck {
         flags = Map.copyOf(flags);
@@ -18,6 +23,18 @@ public record SemanticCheck(Status status, Map<String, Flag> flags) {
 
     public static SemanticCheck unavailable() {
         return new SemanticCheck(Status.UNAVAILABLE, Map.of());
+    }
+
+    public static SemanticCheck rateLimited(Instant retryAt) {
+        return new SemanticCheck(Status.UNAVAILABLE, Map.of(), UnavailableReason.RATE_LIMITED, retryAt);
+    }
+
+    public static SemanticCheck notChecked() {
+        return new SemanticCheck(Status.UNAVAILABLE, Map.of(), UnavailableReason.NOT_CHECKED, null);
+    }
+
+    public enum UnavailableReason {
+        RATE_LIMITED, CHECK_FAILED, NOT_CHECKED
     }
 
     public enum Status {

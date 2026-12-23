@@ -31,7 +31,7 @@ import com.dearhyunji.planner.proposal.service.assist.SemanticCheck;
  * 제출 전 규칙 검증(F-VER-01). 판정은 코드로만 하고, 검증 화면과 제출이 같은 결과를 쓴다.
  * VIOLATION이 하나라도 있으면 제출할 수 없다(ADR-0005: 휴무 중복·운영 정보 미확인·확인 후 30일 초과·폐업 의심,
  * QA 1222: 앞 칸에서 오는 이동 시간 부족·바로 앞 칸과 같은 장소·같은 장소 하루 3번 초과·장소함에 적은 영업 시간 밖 방문).
- * AI 의미 검증(F-VER-04)은 위반이 아닌 칸에만 CHECK(대응 방법을 적으면 PASS)로 붙이며 제출을 막지 않는다.
+ * AI 의미 검증(F-VER-04)은 대응 방법까지 검토해 남은 충돌을 CHECK로 붙이고 제출을 막는다. AI 확인 실패만으로는 막지 않는다.
  * 식약처 재료 대조는 아직 없다. 예산은 칸에 정보가 없어 검증하지 않는다.
  */
 @Component
@@ -104,12 +104,10 @@ public class ProposalValidator {
                 SemanticCheck.Flag flag = semantic.flags().get(item.id());
                 if (flag == null) {
                     items.add(pass(item, place));
-                } else if (item.response() == null || item.response().isBlank()) {
+                } else {
                     aiChecks++;
                     items.add(new ItemValidation(item.id(), CHECK, "AI",
                             "확인 필요 · ‘" + flag.condition() + "’와 어긋날 수 있어요. " + flag.reason(), true));
-                } else {
-                    items.add(new ItemValidation(item.id(), PASS, "AI", "통과 · AI 판단 (대응 방법 확인)", true));
                 }
             }
         }
@@ -124,6 +122,9 @@ public class ProposalValidator {
             // 규칙 위반과 영업 상태 위반(폐업·폐업 의심)을 합친 칸 수다.
             problems.add("위반 " + violatingItems + "건을 고쳐야 제출돼요.");
         }
+        if (aiChecks > 0) {
+            problems.add("AI 요청사항 충돌 " + aiChecks + "건을 해결해야 제출돼요. 계획이나 대응 방법을 수정한 뒤 다시 확인해 주세요.");
+        }
 
         List<Step> steps = List.of(
                 step("1 규칙 (일수·휴무·영업 시간·운영 정보·이동 시간·중복)", emptyDays + ruleViolations),
@@ -132,16 +133,26 @@ public class ProposalValidator {
         return new ValidationResultResponse(items, steps, problems.isEmpty(), problems);
     }
 
-    /** 확인 필요는 제출을 막지 않는다. AI에 연결하지 못하면 통과로 보이지 않게 확인 필요로 알린다. */
+    /** 미해결 충돌은 제출을 막지만, AI 확인 실패는 미검증 안내만 표시한다. */
     private static Step semanticStep(SemanticCheck semantic, int aiChecks) {
         String label = "3 AI 의미 검증";
         return switch (semantic.status()) {
             case NO_CONDITIONS -> new Step(label, "통과 (요청사항 없음)", PASS);
-            case UNAVAILABLE -> new Step(label, "AI 확인 못 함", CHECK);
+            case UNAVAILABLE -> new Step(label, unavailableMessage(semantic), CHECK,
+                    semantic.unavailableReason().name(), semantic.retryAt());
             case CHECKED -> aiChecks > 0
                     ? new Step(label, "확인 필요 " + aiChecks, CHECK)
                     : new Step(label, "통과", PASS);
         };
+    }
+
+    private static String unavailableMessage(SemanticCheck semantic) {
+        String reason = switch (semantic.unavailableReason()) {
+            case RATE_LIMITED -> "시간당 60회 한도에 도달했어요. 재시도 시점 이후 다시 확인해 주세요.";
+            case CHECK_FAILED -> "AI 연결 또는 응답에 문제가 있어요. 잠시 후 다시 확인해 주세요.";
+            case NOT_CHECKED -> "현재 작성 내용으로 검증한 결과가 없어요. 다시 확인해 주세요.";
+        };
+        return "AI 요청사항 검증을 완료하지 못했어요. " + reason + " 요청사항 충족 여부는 미검증 상태예요. AI 검증 미완료만으로는 제출을 막지 않아요.";
     }
 
     /**

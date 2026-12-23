@@ -102,7 +102,8 @@ public class PlannerProposalController {
     @PostMapping("/validate")
     @Operation(summary = "제안서 제출 전 검증", description = "본문 작업본을 제출과 같은 규칙으로 검증만 하고 저장하지 않습니다. "
             + "칸마다 정기 휴무 중복, 운영 정보 미확인, 확인 후 30일 초과, 장소함 장소의 폐업·폐업 의심을 VIOLATION으로 표시하고, "
-            + "빈 Day·전체 가격 초과까지 problems에 모읍니다. canSubmit=false면 제출이 422로 막힙니다.")
+            + "빈 Day·전체 가격 초과·미해결 AI 요청사항 충돌까지 problems에 모읍니다. canSubmit=false면 제출이 422로 막힙니다. "
+            + "AI 확인 실패만으로는 제출을 막지 않습니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "검증 완료. 위반이 있어도 200"),
             @ApiResponse(responseCode = "400", description = "형식 오류 (INVALID_PROPOSAL_DRAFT), 장소 미선택 (MAP_PLACE_REQUIRED), "
@@ -157,7 +158,7 @@ public class PlannerProposalController {
     }
 
     @PostMapping
-    @Operation(summary = "제안서 제출", description = "본문 작업본을 서버가 다시 검증해 제출본으로 확정합니다. 위반이 있으면 422이고 "
+    @Operation(summary = "제안서 제출", description = "본문 작업본을 서버가 다시 검증해 제출본으로 확정합니다. 규칙 위반이나 미해결 AI 충돌이 있으면 422이고 "
             + "message는 첫 번째 문제입니다. 이미 제출한 제안서는 열람 전까지 다시 제출해 고칠 수 있으며 같은 proposalId를 돌려줍니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "제출 성공"),
@@ -169,7 +170,7 @@ public class PlannerProposalController {
             @ApiResponse(responseCode = "404", description = "의뢰서 없음 (NOT_FOUND), 장소함에 없는 장소 (LIBRARY_PLACE_NOT_FOUND)"),
             @ApiResponse(responseCode = "409", description = "열람된 제안서 (PROPOSAL_LOCKED), 마감된 의뢰서 (REQUEST_CLOSED), "
                     + "다른 탭에서 먼저 만듦 (ALREADY_PROPOSED)"),
-            @ApiResponse(responseCode = "422", description = "제출 규칙 위반 (VALIDATION_FAILED)")
+            @ApiResponse(responseCode = "422", description = "제출 규칙 위반 또는 미해결 AI 요청사항 충돌 (VALIDATION_FAILED)")
     })
     @SecurityRequirement(name = "csrfHeader")
     ProposalSubmitResponse submit(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,

@@ -44,9 +44,12 @@ class LlmCallGuardTest {
             assertThat(guard.tryAcquire(1L)).isTrue();
         }
         assertThat(guard.tryAcquire(1L)).isFalse();
+        assertThat(guard.retryAt(1L)).contains(clock.instant().plus(Duration.ofHours(1)));
         assertThat(guard.tryAcquire(2L)).isTrue();
+        assertThat(guard.retryAt(2L)).isEmpty();
 
         clock.advance(Duration.ofHours(1));
+        assertThat(guard.retryAt(1L)).isEmpty();
         assertThat(guard.tryAcquire(1L)).isTrue();
     }
 
