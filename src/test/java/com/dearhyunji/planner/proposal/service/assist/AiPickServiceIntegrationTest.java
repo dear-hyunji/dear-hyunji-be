@@ -261,15 +261,16 @@ class AiPickServiceIntegrationTest {
     }
 
     @Test
-    void 추천_수는_여행_일수에_따라_5곳보다_많을_수_있고_같은_문장을_되풀이한_추천은_버린다() {
+    void 추천_수는_여행_일수에_따라_10곳보다_많을_수_있고_같은_문장을_되풀이한_추천은_버린다() {
         long plannerId = planner();
-        long requestId = request(); // 3일 → 최대 9곳
+        long requestId = request(); // 3일 → 최대 15곳
         List<Long> cafes = new ArrayList<>();
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 16; i++) {
             cafes.add(place(plannerId, "카페 " + i, PlaceCategory.CAFE, "메모 " + i, Set.of()));
         }
         StringBuilder answer = new StringBuilder("{\"picks\":[");
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 16; i++) {
+            // 8번째 답이 첫 답 문장을 되풀이한다. 상한(15곳) 안쪽이라 중복 제거가 실제로 돌아야 빠진다.
             String reason = i == 7 ? "메모 0에 바다가 보인다고 적혀 있어요." : "메모 " + i + "에 바다가 보인다고 적혀 있어요.";
             answer.append(i == 0 ? "" : ",").append("{\"id\":\"").append(cafes.get(i))
                     .append("\",\"reason\":\"").append(reason).append("\"}");
@@ -279,8 +280,34 @@ class AiPickServiceIntegrationTest {
 
         List<AiPickResponse> picks = aiPickService.aiPicks(plannerId, requestId);
 
-        assertThat(picks).hasSize(7);
+        assertThat(picks).hasSize(15);
         assertThat(picks).extracting(AiPickResponse::placeId).doesNotContain(String.valueOf(cafes.get(7)));
+        assertThat(picks).extracting(AiPickResponse::placeId).contains(String.valueOf(cafes.get(15)));
+    }
+
+    @Test
+    void 카페가_많은_장소함도_LLM_후보와_대신_추천에_여러_분류가_섞인다() {
+        long plannerId = planner();
+        long requestId = request(); // 목적 힐링(카페 1순위) → 먹거리, 3일 → 최대 15곳
+        for (int i = 0; i < 45; i++) {
+            place(plannerId, "카페 " + i, PlaceCategory.CAFE, "", Set.of());
+        }
+        List<Long> restaurants = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            restaurants.add(place(plannerId, "식당 " + i, PlaceCategory.RESTAURANT, "", Set.of()));
+        }
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.empty());
+
+        List<AiPickResponse> picks = aiPickService.aiPicks(plannerId, requestId);
+
+        // 점수순이면 카페 15곳으로 채워지지만, 분류를 번갈아 놓아 식당 3곳이 모두 들어간다.
+        assertThat(picks).hasSize(15);
+        assertThat(picks).extracting(AiPickResponse::placeId)
+                .contains(restaurants.stream().map(String::valueOf).toArray(String[]::new));
+        // LLM 후보 40곳에도 식당이 들어간다(카페 45곳이 점수로 앞서도).
+        ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);
+        verify(llmClient).completeJson(anyString(), data.capture());
+        restaurants.forEach(id -> assertThat(data.getValue()).contains("\"" + id + "\""));
     }
 
     @Test

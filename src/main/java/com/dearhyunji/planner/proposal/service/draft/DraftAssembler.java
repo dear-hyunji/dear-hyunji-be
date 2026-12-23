@@ -146,7 +146,9 @@ public class DraftAssembler {
                 item.response(),
                 ClosedDayValues.sorted(item.closedDays()).stream().map(Enum::name).toList(),
                 item.operatingInfoConfirmed(),
-                OpeningHoursValue.sorted(item.hours()));
+                OpeningHoursValue.sorted(item.hours()),
+                place.latitude(),
+                place.longitude());
     }
 
     private DraftContent.Item item(String id, DraftItemDto request, Map<Long, OwnedPlaceSnapshot> ownedPlaces,

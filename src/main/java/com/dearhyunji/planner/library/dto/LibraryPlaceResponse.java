@@ -1,5 +1,6 @@
 package com.dearhyunji.planner.library.dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -39,6 +40,8 @@ public record LibraryPlaceResponse(
                 example = "2026-12-07T10:15:30+09:00")
         OffsetDateTime closedDaysCheckedAt,
         @Schema(description = "카카오맵 장소 페이지 URL", example = "https://place.map.kakao.com/123456789") String placeUrl,
+        @Schema(description = "위도(WGS84, 카카오 장소 좌표)", example = "37.77186") BigDecimal latitude,
+        @Schema(description = "경도(WGS84, 카카오 장소 좌표)", example = "128.94737") BigDecimal longitude,
         @Schema(description = "낙관적 잠금 버전. 수정(PATCH)·보관 해제(DELETE) 요청에 그대로 보냅니다.", example = "3")
         long version
 ) {
@@ -49,7 +52,7 @@ public record LibraryPlaceResponse(
                 OpeningHoursValue.sorted(place.openingHours()),
                 place.status(), place.verificationStatus(), place.closedDaysSource(),
                 offset(place.publicDataCheckedAt()), offset(place.closedDaysCheckedAt()), place.placeUrl(),
-                place.version());
+                place.latitude(), place.longitude(), place.version());
     }
 
     private static OffsetDateTime offset(LocalDateTime time) {
