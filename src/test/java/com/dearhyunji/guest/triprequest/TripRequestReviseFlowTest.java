@@ -82,7 +82,8 @@ class TripRequestReviseFlowTest {
 
         assertThat(jdbcTemplate.queryForObject(
                 "select count(*) from trip_request_regions where trip_request_id = ?", Long.class, id)).isEqualTo(2);
-        then(proposalPort).should().discardDrafts(id);
+        then(proposalPort).should().holdDrafts(id);
+        then(proposalPort).should().restoreDrafts(id, List.of());
     }
 
     @Test
@@ -101,10 +102,11 @@ class TripRequestReviseFlowTest {
 
         assertThat(regionRowIds(id)).isEqualTo(before);
         then(proposalPort).should(never()).discardDrafts(anyLong());
+        then(proposalPort).should(never()).holdDrafts(anyLong());
     }
 
     @Test
-    void 날짜나_권역이_바뀌면_임시저장을_지우고_권역_줄을_새로_만든다() throws Exception {
+    void 날짜나_권역이_바뀌면_임시저장을_들고_권역_줄을_새로_만든_뒤_다시_만든다() throws Exception {
         MockHttpSession owner = loginWithSetup("revise-drop-drafts");
         long id = create(owner, body(zoneIds.get(0), null, "[\"먹거리\"]", null));
         List<Long> before = regionRowIds(id);
@@ -115,14 +117,16 @@ class TripRequestReviseFlowTest {
                         .contentType(MediaType.APPLICATION_JSON).content(moved))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.regions[0].endDate").value(base.plusDays(2).toString()));
-        then(proposalPort).should().discardDrafts(id);
+        then(proposalPort).should().holdDrafts(id);
+        then(proposalPort).should().restoreDrafts(id, List.of());
         assertThat(regionRowIds(id)).hasSize(1).doesNotContainAnyElementsOf(before);
 
         mockMvc.perform(withCsrf(put("/api/trip-requests/" + id).session(owner))
                         .contentType(MediaType.APPLICATION_JSON).content(body(zoneIds.get(1), null, "[\"먹거리\"]", null)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.regions[0].regionId").value(String.valueOf(zoneIds.get(1))));
-        then(proposalPort).should(times(2)).discardDrafts(id);
+        then(proposalPort).should(times(2)).holdDrafts(id);
+        then(proposalPort).should(times(2)).restoreDrafts(id, List.of());
     }
 
     @Test

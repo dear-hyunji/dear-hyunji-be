@@ -531,6 +531,8 @@ export interface ProposalDraft {
   days: DraftDay[]
   fullPrice: number
   locked: boolean
+  // 여행자가 의뢰서를 고쳐 서버가 작업본을 새 날짜로 옮겼을 때의 안내. 다시 저장하면 null. 저장 요청에서는 무시
+  notice?: string | null
 }
 
 export interface ItemValidation {

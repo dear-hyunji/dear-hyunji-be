@@ -782,7 +782,7 @@ class ProposalServiceIntegrationTest {
     }
 
     @Test
-    void 의뢰서_수정은_임시저장_제안서를_지우고_제출된_제안이_있으면_REQUEST_LOCKED() {
+    void 의뢰서_수정은_임시저장을_새_날짜로_옮겨_안내를_붙이고_제출된_제안이_있으면_REQUEST_LOCKED() {
         long plannerId = planner();
         String guestProvider = "proposal-guest-" + UUID.randomUUID();
         long guestAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, guestProvider);
@@ -792,14 +792,71 @@ class ProposalServiceIntegrationTest {
 
         commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
                 List.of(library("a", placeId, false, 0)), List.of(), List.of()));
+        // 권역·날짜가 그대로인 수정: 같은 작업본이 그대로 남고 안내도 없다.
+        long draftId = count("select id from proposals where trip_request_id = ?", requestId);
         tripRequestCommandService.revise(guestAccountId, requestId, notesChangedInput());
-        assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isOne();
+        ProposalDraftDto same = commandService.getDraft(plannerId, requestId);
+        assertThat(same.id()).isEqualTo(String.valueOf(draftId));
+        assertThat(same.days()).extracting(day -> day.items().size()).containsExactly(1, 0, 0);
+        assertThat(same.notice()).isNull();
+        // 다른 권역 날짜만 바뀐 수정: 권역 줄은 다시 만들지만 내 권역 날짜가 그대로라 칸도 그대로, 안내도 없다.
         tripRequestCommandService.revise(guestAccountId, requestId, datesChangedInput());
-        assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isZero();
+        ProposalDraftDto otherLeg = commandService.getDraft(plannerId, requestId);
+        assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isOne();
+        assertThat(otherLeg.days()).extracting(day -> day.items().size()).containsExactly(1, 0, 0);
+        assertThat(otherLeg.notice()).isNull();
 
         commandService.submit(plannerId, fullDraft(requestId, placeId, 0));
         expectCode(() -> tripRequestCommandService.revise(guestAccountId, requestId, input()), "REQUEST_LOCKED");
         expectCode(() -> tripRequestCommandService.delete(guestAccountId, requestId), "REQUEST_LOCKED");
+    }
+
+    @Test
+    void 의뢰서_날짜가_바뀌면_임시저장은_Day_순서대로_옮기고_줄어든_날의_칸은_마지막_날에_붙인다() {
+        long plannerId = planner();
+        String guestProvider = "proposal-move-" + UUID.randomUUID();
+        long guestAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, guestProvider);
+        guestFixture.guestProfile(guestProvider);
+        long requestId = tripRequestCommandService.create(guestAccountId, input());
+        long placeId = libraryPlace(plannerId, "move-place", Set.of(), true);
+        commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
+                List.of(library("a", placeId, false, 0)),
+                List.of(library("b", placeId, false, 0)),
+                List.of(library("c", placeId, false, 0))));
+        long before = count("select id from proposals where trip_request_id = ?", requestId);
+
+        // 내 권역 기간을 하루 늦추고 하루 줄인다(3일 → 2일).
+        tripRequestCommandService.revise(guestAccountId, requestId, new TripRequestInput(
+                List.of(new TripRegionInput(String.valueOf(zoneIds.get(0)), base.plusDays(1), base.plusDays(2)),
+                        new TripRegionInput(String.valueOf(zoneIds.get(1)), base.plusDays(2), base.plusDays(4))),
+                2, 1, List.of("힐링", "먹거리"), 150000, List.of("렌터카"), "조용한 곳", List.of(), null));
+
+        ProposalDraftDto moved = commandService.getDraft(plannerId, requestId);
+        assertThat(moved.id()).isNotEqualTo(String.valueOf(before));
+        assertThat(moved.days()).extracting(DraftDayDto::date)
+                .containsExactly(base.plusDays(1).toString(), base.plusDays(2).toString());
+        assertThat(moved.days()).extracting(day -> day.items().stream().map(DraftItemDto::id).toList())
+                .containsExactly(List.of("a"), List.of("b", "c"));
+        assertThat(moved.notice()).isEqualTo("여행자가 여행 날짜를 "
+                + label(base) + "~" + label(base.plusDays(2)) + "에서 "
+                + label(base.plusDays(1)) + "~" + label(base.plusDays(2)) + "(으)로 바꿨어요. "
+                + "작업 중이던 장소는 Day 순서대로 새 날짜에 옮겨 두었어요. 요일이 바뀌었을 수 있으니 휴무·영업 시간을 다시 확인해 주세요. "
+                + "줄어든 날의 장소 1곳은 Day 2 끝에 붙여 두었어요.");
+
+        // 옮긴 작업본을 그대로 다시 저장하면 안내는 사라진다.
+        ProposalDraftDto saved = commandService.saveDraft(plannerId, requestId, moved);
+        assertThat(saved.notice()).isNull();
+        assertThat(commandService.getDraft(plannerId, requestId).notice()).isNull();
+
+        // 내 권역이 의뢰서에서 빠지면 그 임시저장은 버린다.
+        tripRequestCommandService.revise(guestAccountId, requestId, new TripRequestInput(
+                List.of(new TripRegionInput(String.valueOf(zoneIds.get(1)), base, base.plusDays(2))),
+                2, 1, List.of("힐링"), 150000, List.of(), "", List.of(), null));
+        assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isZero();
+    }
+
+    static String label(LocalDate date) {
+        return date.getMonthValue() + "월 " + date.getDayOfMonth() + "일";
     }
 
     @Test
@@ -841,15 +898,16 @@ class ProposalServiceIntegrationTest {
         Object submit = results.get(0);
         Object revise = results.get(1);
         if (submit instanceof Long) {
-            // 제출이 먼저: 의뢰서는 제안을 받아 잠긴다.
-            assertThat(revise).isEqualTo("REQUEST_LOCKED");
+            // 제출이 먼저면 의뢰서가 잠기고, 수정이 먼저 끝났으면 새 날짜로 옮긴 작업본으로 제출된다.
+            assertThat(revise).isIn("REQUEST_LOCKED", "revised");
             assertThat(count("select count(*) from proposals where trip_request_id = ? and status = 'SUBMITTED'",
                     requestId)).isOne();
         } else {
-            // 수정이 먼저: 임시저장은 지워지고, 제출은 바뀐 권역 줄 때문에 404로 끝난다(새로고침 후 다시 작성).
+            // 수정이 먼저: 임시저장은 새 권역 줄로 옮겨지고, 옛 제안서를 붙잡은 제출은 404로 끝난다(새로고침 후 다시 제출).
             assertThat(revise).isEqualTo("revised");
             assertThat(submit).isIn("NOT_FOUND", "INVALID_PROPOSAL_DRAFT");
-            assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isZero();
+            assertThat(count("select count(*) from proposals where trip_request_id = ? and status = 'DRAFT'",
+                    requestId)).isOne();
         }
     }
 
