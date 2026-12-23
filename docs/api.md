@@ -32,7 +32,7 @@
 | DELETE | `/api/me` | `withdraw` | `204 No Content` | 회원 탈퇴(F1308). 행을 지우지 않고 비활성화: `accounts.withdrawn_at` 기록, 닉네임 `(탈퇴한 사용자)`, 모집 중 의뢰서는 `CLOSED`, 소셜 연결 끊음(같은 계정으로 다시 오면 새 회원). 받은 제안서·열람·후기·원장·정산은 그대로 남고 남은 도장은 더 쓸 수 없음. 이 세션은 바로 끊기고 다른 기기 세션도 다음 요청에서 끊김(401). 결제 진행 중(`REQUESTED`·`UNKNOWN`) 409 `PAYMENT_IN_PROGRESS`, 현지 프로필이 있으면 409 `PLANNER_PROFILE_EXISTS`. 첫 설정 전에도 가능, 이미 탈퇴했으면 그대로 204 |
 | GET | `/api/regions` | `regions` | `RegionGroup[]` | 인증 불필요. 여행권역마다 포함된 시·군·구(`districts`) |
 | GET | `/api/trip-requests?regionId={regionId?}&sort={views,latest}&cursor={cursor?}&limit={1..100}` | `feed` | `CursorPage<TripRequestCard>` | 인증 불필요. 모집 중 먼저, 그다음 마감. 여행 완료·종료는 제외. sort 기본 `views`, regionId 없으면 전체. regionId가 상위 지역(`RegionGroup.id`)이면 그 아래 활성 여행권역 중 하나라도 들어간 의뢰서, 여행권역이면 그 권역. 없는 id·비활성은 400 `REGION_INVALID` |
-| POST | `/api/trip-requests/clarify` | `clarify` | `ClarifyQuestion[]` | 최초 설정 필요. 계정당 1시간 10번(넘으면 429), 같은 요청사항은 10분 동안 지난 결과(횟수 안 셈). AI 실패 시 `[]` |
+| POST | `/api/trip-requests/clarify` | `clarify` | `ClarifyQuestion[]` | 최초 설정 필요. 계정당 1시간 10번(넘으면 429), 같은 요청사항은 10분 동안 지난 결과(횟수 안 셈). AI 실패 시 `[]`. body `{ notes, excludedTransports? }`: 뺀 이동수단 라벨(작성과 같은 8개)을 보내면 요청사항과 어긋나거나(택시 뺐는데 "택시 타고 싶어요") 요청사항 안에서 이동수단 말이 모순될 때도 어느 쪽인지 묻는다. 없는 라벨 400 `INVALID_TRANSPORT`, 안 보내면 예전과 같음 |
 | POST | `/api/trip-requests` | `createRequest` | `201 { id: string }` | 전체 기간 6박 7일까지(넘으면 400 `TRIP_TOO_LONG`, 수정·새로 쓰기도 같음). 인당 경비는 0~10,000,000원 정수. 제외 이동수단이 8개 전부면 400 `ALL_TRANSPORTS_EXCLUDED` |
 | GET | `/api/me/trip-requests` | `myRequests` | `MyTripRequest[]` |  |
 | GET | `/api/trip-requests/{id}` | `request` | `TripRequestDetail` |  |
