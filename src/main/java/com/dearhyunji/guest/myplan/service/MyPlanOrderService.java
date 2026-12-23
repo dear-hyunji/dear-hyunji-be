@@ -113,6 +113,7 @@ public class MyPlanOrderService {
      * AI가 순서를 짠 경우만 일정당 {@value MyPlanOptimizeUse#FREE_USES}번 무료로 세고, 그 뒤로는 1번에 1도장(ROUTE_OPTIMIZE)을 낸다.
      * AI를 못 써서 가까운 곳부터 정렬한 경우·AI가 보낸 순서를 그대로 돌려준 경우·같은 입력 캐시·칸 2개 미만은 세지도 차감하지도 않는다.
      * 같은 Idempotency-Key로 다시 오면 칸을 다시 따지지 않고 저장한 응답을 그대로 돌려준다(다른 내용이면 409).
+     * 세지 않는 응답도 키별로 남겨, 캐시가 만료되거나 서버가 다시 떠도 같은 키는 AI를 다시 부르지 않는다.
      * 무료가 끝났는데 도장이 없으면 AI를 부르기 전에 402. 시간당 한도에 걸려 AI를 안 부를 때는 무료 정렬이라 402가 아니다.
      */
     public MyPlanOrderResponse order(long accountId, long tripRequestId, IdempotencyKey key, MyPlanOrderRequest body) {
@@ -129,26 +130,26 @@ public class MyPlanOrderService {
         List<MyPlanSlot> visits = input.visits();
         List<String> ids = visits.stream().map(slot -> String.valueOf(slot.slotId())).toList();
         if (visits.size() < 2) {
-            return free(input, MyPlanOrderResponse.of(ids, ""));
+            return free(input, key, requestHash, MyPlanOrderResponse.of(ids, ""));
         }
         String userData = userData(input);
         String llmInput = SYSTEM_PROMPT + "\n" + userData;
         Optional<MyPlanOrderResponse> cached = callGuard.cached(accountId, llmInput);
         if (cached.isPresent()) {
-            return free(input, cached.get());
+            return free(input, key, requestHash, cached.get());
         }
         if (!callGuard.tryAcquire(accountId)) {
-            return free(input, fallback(input));
+            return free(input, key, requestHash, fallback(input));
         }
         requireStampsIfPaid(input);
         Optional<MyPlanOrderResponse> ordered = parse(llmClient.completeJson(SYSTEM_PROMPT, userData), ids);
         if (ordered.isEmpty()) {
-            return free(input, fallback(input));
+            return free(input, key, requestHash, fallback(input));
         }
         if (ordered.get().order().equals(ids)) {
             // 이미 최적인 순서라 AI가 그대로 돌려줬다. 바뀐 것이 없으니 세지도 내지도 않는다.
             callGuard.remember(accountId, llmInput, ordered.get());
-            return free(input, ordered.get());
+            return free(input, key, requestHash, ordered.get());
         }
         MyPlanOrderResponse charged = charge(input, key, requestHash, ordered.get());
         // 차감까지 끝난 답만 캐시한다. 402로 끝난 답을 캐시하면 같은 입력으로 다시 보내 무료로 받아 갈 수 있다.
@@ -169,7 +170,8 @@ public class MyPlanOrderService {
     /** 무료 횟수가 끝났으면 AI를 부르기 전에 도장이 있는지 본다. 실제 차감은 charge가 지갑을 잠그고 다시 판단한다. */
     private void requireStampsIfPaid(DayInput input) {
         int stamps = readTransaction.execute(status -> MyPlanOptimizeUse.stampsFor(
-                useRepository.countByGuestProfileIdAndTripRequestId(input.guestProfileId(), input.tripRequestId())));
+                useRepository.countByGuestProfileIdAndTripRequestIdAndCountedTrue(input.guestProfileId(),
+                        input.tripRequestId())));
         if (stamps > 0 && walletLedgerService.balance(input.guestProfileId()).total() < stamps) {
             throw new ApiException(WalletErrorCode.INSUFFICIENT_STAMPS);
         }
@@ -185,8 +187,8 @@ public class MyPlanOrderService {
                 if (raced.isPresent()) {
                     return raced.get();
                 }
-                long used = useRepository.countByGuestProfileIdAndTripRequestId(input.guestProfileId(),
-                        input.tripRequestId());
+                long used = useRepository.countByGuestProfileIdAndTripRequestIdAndCountedTrue(
+                        input.guestProfileId(), input.tripRequestId());
                 int stamps = MyPlanOptimizeUse.stampsFor(used);
                 Long ledgerEntryId = stamps == 0 ? null
                         : walletLedgerService.spend(input.guestProfileId(), LedgerKind.ROUTE_OPTIMIZE, stamps, null)
@@ -204,11 +206,25 @@ public class MyPlanOrderService {
         }
     }
 
-    /** 세지 않는 정렬(칸 2개 미만·캐시·AI를 못 쓴 정렬). 남은 무료 횟수는 그대로다. */
-    private MyPlanOrderResponse free(DayInput input, MyPlanOrderResponse ordered) {
-        long used = readTransaction.execute(status ->
-                useRepository.countByGuestProfileIdAndTripRequestId(input.guestProfileId(), input.tripRequestId()));
-        return withRoute(input, ordered).withUsage(MyPlanOptimizeUse.freeLeft(used), 0);
+    /**
+     * 세지 않는 정렬(칸 2개 미만·캐시·AI를 못 쓴 정렬·AI가 같은 순서를 돌려줌). 남은 무료 횟수는 그대로다.
+     * 같은 키로 다시 오면 이 응답을 그대로 돌려주도록 세지 않는 기록으로 남긴다(동시에 같은 키가 오면 먼저 남긴 쪽).
+     */
+    private MyPlanOrderResponse free(DayInput input, IdempotencyKey key, String requestHash,
+            MyPlanOrderResponse ordered) {
+        try {
+            return writeTransaction.execute(status -> {
+                long used = useRepository.countByGuestProfileIdAndTripRequestIdAndCountedTrue(input.guestProfileId(),
+                        input.tripRequestId());
+                MyPlanOrderResponse response = withRoute(input, ordered).withUsage(MyPlanOptimizeUse.freeLeft(used), 0);
+                useRepository.saveAndFlush(MyPlanOptimizeUse.uncounted(input.guestProfileId(), input.tripRequestId(),
+                        key.value(), requestHash, objectMapper.writeValueAsString(response), LocalDateTime.now(clock)));
+                return response;
+            });
+        } catch (DataIntegrityViolationException raced) {
+            return readTransaction.execute(status -> replay(input.guestProfileId(), key, requestHash))
+                    .orElseThrow(() -> new ApiException(IdempotencyErrorCode.IDEMPOTENCY_IN_PROGRESS));
+        }
     }
 
     /** before는 보낸 순서·시각, after는 새 순서에 그날 시각을 앞에서부터 붙인 것으로 비교한다. */

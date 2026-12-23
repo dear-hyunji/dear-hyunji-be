@@ -249,7 +249,7 @@ public class MyPlanService {
         List<MyPlanCandidateResponse> rows = candidates.all().stream()
                 .map(MyPlanService::candidate)
                 .toList();
-        long used = optimizeUseRepository.countByGuestProfileIdAndTripRequestId(request.getGuestProfileId(),
+        long used = optimizeUseRepository.countByGuestProfileIdAndTripRequestIdAndCountedTrue(request.getGuestProfileId(),
                 request.getId());
         return new MyPlanResponse(String.valueOf(request.getId()), title(request), dayRows, rows, selected, times, visits,
                 MyPlanOptimizeUse.freeLeft(used));
