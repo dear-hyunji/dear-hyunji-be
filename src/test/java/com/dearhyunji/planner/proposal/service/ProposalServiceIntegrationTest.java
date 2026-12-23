@@ -175,6 +175,11 @@ class ProposalServiceIntegrationTest {
         DraftItemDto directItem = saved.days().get(1).items().getFirst();
         assertThat(directItem.kakaoId()).isEqualTo("direct-1");
         assertThat(directItem.placeToken()).isNull();
+        // 작성 화면 지도용 좌표: 장소함 칸·지도에서 바로 넣은 칸 모두 저장한 장소 좌표가 온다.
+        assertThat(libraryItem.latitude()).isNotNull();
+        assertThat(libraryItem.longitude()).isNotNull();
+        assertThat(directItem.latitude()).isNotNull();
+        assertThat(directItem.longitude()).isNotNull();
 
         ProposalDraftDto again = commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
                 List.of(library("a", libraryPlaceId, false, 0)),

@@ -176,6 +176,11 @@ class PlaceLibraryServiceIntegrationTest {
         assertThat(restored.closedDays()).containsExactly(ClosedDay.TUESDAY);
         assertThat(restored.archivedAt()).isNull();
         assertThat(queryService.activeCount(plannerId)).isOne();
+        // 작성 화면 지도용으로 목록 응답에 카카오 좌표가 그대로 내려간다.
+        com.dearhyunji.planner.library.dto.LibraryPlaceResponse response =
+                com.dearhyunji.planner.library.dto.LibraryPlaceResponse.from(restored);
+        assertThat(response.latitude()).isEqualByComparingTo(original.latitude());
+        assertThat(response.longitude()).isEqualByComparingTo(original.longitude());
     }
 
     @Test
