@@ -112,17 +112,20 @@ public class MyPlanOrderService {
     /**
      * AI가 순서를 짠 경우만 일정당 {@value MyPlanOptimizeUse#FREE_USES}번 무료로 세고, 그 뒤로는 1번에 1도장(ROUTE_OPTIMIZE)을 낸다.
      * AI를 못 써서 가까운 곳부터 정렬한 경우·같은 입력 캐시·칸 2개 미만은 세지도 차감하지도 않는다.
-     * 같은 Idempotency-Key로 다시 오면 저장한 응답을 그대로 돌려준다(다른 내용이면 409).
-     * 무료가 끝났는데 도장이 없으면 AI를 부르기 전에 402.
+     * 같은 Idempotency-Key로 다시 오면 칸을 다시 따지지 않고 저장한 응답을 그대로 돌려준다(다른 내용이면 409).
+     * 무료가 끝났는데 도장이 없으면 AI를 부르기 전에 402. 시간당 한도에 걸려 AI를 안 부를 때는 무료 정렬이라 402가 아니다.
      */
     public MyPlanOrderResponse order(long accountId, long tripRequestId, IdempotencyKey key, MyPlanOrderRequest body) {
         String requestHash = IdempotencyKey.requestHash("tripRequestId=" + tripRequestId + "&body="
                 + objectMapper.writeValueAsString(body));
-        DayInput input = readTransaction.execute(status -> dayInput(accountId, tripRequestId, body));
-        Optional<MyPlanOrderResponse> replayed = readTransaction.execute(status -> replay(input, key, requestHash));
+        long guestProfileId = myPlanService.guestProfileId(accountId);
+        // 같은 키 재요청은 그 사이 칸이 바뀌었어도 처음 응답을 돌려준다(이미 냈을 수 있다).
+        Optional<MyPlanOrderResponse> replayed = readTransaction.execute(
+                status -> replay(guestProfileId, key, requestHash));
         if (replayed.isPresent()) {
             return replayed.get();
         }
+        DayInput input = readTransaction.execute(status -> dayInput(accountId, tripRequestId, body));
         List<MyPlanSlot> visits = input.visits();
         List<String> ids = visits.stream().map(slot -> String.valueOf(slot.slotId())).toList();
         if (visits.size() < 2) {
@@ -134,10 +137,10 @@ public class MyPlanOrderService {
         if (cached.isPresent()) {
             return free(input, cached.get());
         }
-        requireStampsIfPaid(input);
         if (!callGuard.tryAcquire(accountId)) {
             return free(input, fallback(input));
         }
+        requireStampsIfPaid(input);
         Optional<MyPlanOrderResponse> ordered = parse(llmClient.completeJson(SYSTEM_PROMPT, userData), ids);
         if (ordered.isEmpty()) {
             return free(input, fallback(input));
@@ -148,8 +151,8 @@ public class MyPlanOrderService {
         return charged;
     }
 
-    private Optional<MyPlanOrderResponse> replay(DayInput input, IdempotencyKey key, String requestHash) {
-        return useRepository.findByGuestProfileIdAndIdempotencyKey(input.guestProfileId(), key.value())
+    private Optional<MyPlanOrderResponse> replay(long guestProfileId, IdempotencyKey key, String requestHash) {
+        return useRepository.findByGuestProfileIdAndIdempotencyKey(guestProfileId, key.value())
                 .map(use -> {
                     if (!use.matchesRequest(requestHash)) {
                         throw new ApiException(IdempotencyErrorCode.IDEMPOTENCY_KEY_REUSED);
@@ -173,7 +176,7 @@ public class MyPlanOrderService {
         try {
             return writeTransaction.execute(status -> {
                 walletLedgerService.lock(input.guestProfileId());
-                Optional<MyPlanOrderResponse> raced = replay(input, key, requestHash);
+                Optional<MyPlanOrderResponse> raced = replay(input.guestProfileId(), key, requestHash);
                 if (raced.isPresent()) {
                     return raced.get();
                 }
@@ -191,7 +194,7 @@ public class MyPlanOrderService {
                 return response;
             });
         } catch (DataIntegrityViolationException raced) {
-            return readTransaction.execute(status -> replay(input, key, requestHash))
+            return readTransaction.execute(status -> replay(input.guestProfileId(), key, requestHash))
                     .orElseThrow(() -> new ApiException(IdempotencyErrorCode.IDEMPOTENCY_IN_PROGRESS));
         }
     }

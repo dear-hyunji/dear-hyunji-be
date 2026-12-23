@@ -317,6 +317,13 @@ class MyPlanFlowTest {
         assertThat(fallback.spent()).isZero();
         assertThat(balance(f.guest)).isEqualTo(before - 1);
         assertThat(routeOptimizeEntries(f.guest)).isOne();
+
+        // 같은 키 재요청은 그 사이 칸을 고를 수 없게 됐어도 처음 응답을 돌려준다(이미 1도장을 냈다).
+        jdbcTemplate.update("delete from unlocks where guest_profile_id = ? and proposal_slot_id = ?",
+                f.guest.profileId, f.secretCafe);
+        assertThat(orderService.order(f.guest.accountId, f.trip, paidKey, request(f, "13:09"))).isEqualTo(paid);
+        assertError(() -> orderService.order(f.guest.accountId, f.trip, key(), request(f, "13:06")),
+                MyPlanErrorCode.NOT_UNLOCKED);
     }
 
     @Test
@@ -336,6 +343,29 @@ class MyPlanFlowTest {
         assertThat(jdbcTemplate.queryForObject(
                 "select count(*) from my_plan_optimize_uses where guest_profile_id = ?", Long.class,
                 f.guest.profileId)).isEqualTo(3);
+    }
+
+    @Test
+    void 시간당_한도에_걸려_AI를_안_부르면_도장이_없어도_402가_아니라_무료_정렬() {
+        Fixture f = fixture("myplan-charge-limit");
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
+                "{\"order\":[\"" + f.lunch + "\",\"" + f.secretCafe + "\"],\"reason\":\"점심 먹고 카페\"}"));
+        for (int i = 0; i < 3; i++) {
+            orderService.order(f.guest.accountId, f.trip, key(), request(f, "12:0" + i));
+        }
+        walletLedgerService.spend(f.guest.profileId, LedgerKind.ROUTE_OPTIMIZE, balance(f.guest), null);
+        // 시간당 10번 중 남은 7번은 AI를 부를 차례라 도장이 없으면 402다.
+        for (int i = 0; i < 7; i++) {
+            String time = "14:0" + i;
+            assertError(() -> orderService.order(f.guest.accountId, f.trip, key(), request(f, time)),
+                    WalletErrorCode.INSUFFICIENT_STAMPS);
+        }
+
+        MyPlanOrderResponse limited = orderService.order(f.guest.accountId, f.trip, key(), request(f, "15:00"));
+
+        assertThat(limited.reason()).isEqualTo(MyPlanOrderService.FALLBACK_REASON);
+        assertThat(limited.spent()).isZero();
+        verify(llmClient, times(3)).completeJson(anyString(), anyString());
     }
 
     @Test
