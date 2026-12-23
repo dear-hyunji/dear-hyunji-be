@@ -103,7 +103,8 @@ public class FitScorer {
      * 목적 반영: 목적마다 순위 비중(목적 n개 중 1순위 n, 마지막 1을 합이 1이 되게 나눈 값)만큼까지 그 목적에 맞는 칸 비율을
      * 인정해 더한다. 예) 쇼핑·먹거리·호캉스·액티비티(비중 0.4·0.3·0.2·0.1)에 식당만 넣으면 0.3, 식당 5칸+쇼핑 1칸이면
      * 0.3+0.17. 한 칸이 여러 목적에 맞으면 각 목적에 모두 센다. 목적이 하나면 맞는 칸 비율 그대로다(목적이 없으면 만점).
-     * 요청사항 대응: AI 의미 검증이 요청사항과 어긋날 수 있다고 본 칸 중 대응 방법을 적은 칸의 비율(그런 칸이 없으면 만점).
+     * 요청사항 대응: AI 의미 검증이 충돌을 확인한 칸 중 해결을 확인한 칸의 비율(그런 칸이 없으면 만점).
+     * 단순 미검증 CHECK는 발견된 충돌이 아니므로 이 비율에 넣지 않는다.
      * 빈 Day 없음: 칸이 하나라도 있는 Day의 비율.
      */
     public static int codeScore(List<TripPurpose> purposes, int dayCount, List<SlotFact> slots) {
@@ -212,7 +213,7 @@ public class FitScorer {
      * 점수에 쓰는 칸 하나의 사실.
      *
      * @param aiFlagged AI 의미 검증이 요청사항과 어긋날 수 있다고 본 칸(배지 근거 AI)
-     * @param responded 그 칸에 대응 방법을 적었는지(배지 PASS)
+     * @param responded 그 칸의 대응 방법을 AI가 검토해 해결을 확인했는지(배지 PASS·AI)
      */
     public record SlotFact(int day, PlaceCategory category, boolean aiFlagged, boolean responded) {
     }

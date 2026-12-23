@@ -267,6 +267,7 @@ public class ProposalCommandService {
                 ItemValidation badge = badges.get(item.id());
                 slots.add(ProposalSlot.of(proposal.getId(), day, i + 1, item,
                         BadgeKind.valueOf(badge.kind()), BadgeSource.valueOf(badge.source()),
+                        semantic.status() == SemanticCheck.Status.UNAVAILABLE,
                         verifications.get(item.id()), now));
             }
         }
@@ -281,7 +282,9 @@ public class ProposalCommandService {
         for (DraftContent.Day day : content.days()) {
             for (DraftContent.Item item : day.items()) {
                 ItemValidation badge = badges.get(item.id());
-                boolean aiFlagged = "AI".equals(badge.source());
+                // 미검증 CHECK는 발견된 충돌이 아니다. 대응을 실제로 확인한 PASS·AI와 미해결 칸만 센다.
+                boolean aiFlagged = "AI".equals(badge.source())
+                        && (badge.needsResponse() || "PASS".equals(badge.kind()));
                 facts.add(new SlotFact(day.day(), item.place().category(), aiFlagged,
                         aiFlagged && "PASS".equals(badge.kind())));
             }
