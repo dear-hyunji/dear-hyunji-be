@@ -3,6 +3,7 @@ package com.dearhyunji.guest.proposal.service;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
@@ -115,7 +116,24 @@ public class UnlockService implements UnlockReader {
     @Override
     @Transactional(readOnly = true)
     public UnlockedSlots getUnlockedSlots(long guestProfileId, long proposalId) {
-        List<Unlock> unlocks = unlockRepository.findByGuestProfileIdAndProposalId(guestProfileId, proposalId);
+        return unlockedSlots(unlockRepository.findByGuestProfileIdAndProposalId(guestProfileId, proposalId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, UnlockedSlots> getUnlockedSlots(long guestProfileId, Collection<Long> proposalIds) {
+        if (proposalIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<Unlock>> byProposal = unlockRepository
+                .findByGuestProfileIdAndProposalIdIn(guestProfileId, Set.copyOf(proposalIds)).stream()
+                .collect(Collectors.groupingBy(Unlock::getProposalId));
+        Map<Long, UnlockedSlots> result = new HashMap<>();
+        proposalIds.forEach(id -> result.put(id, unlockedSlots(byProposal.getOrDefault(id, List.of()))));
+        return result;
+    }
+
+    private static UnlockedSlots unlockedSlots(List<Unlock> unlocks) {
         boolean all = unlocks.stream().anyMatch(unlock -> unlock.getScope() == UnlockScope.ALL);
         Set<Long> slotIds = unlocks.stream()
                 .filter(unlock -> unlock.getScope() == UnlockScope.SLOT)

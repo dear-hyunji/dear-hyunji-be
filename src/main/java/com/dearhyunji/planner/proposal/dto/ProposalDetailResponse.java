@@ -35,6 +35,8 @@ public record ProposalDetailResponse(
             String meal,
             @Schema(description = "식당·카페·숙소·볼거리·즐길거리·쇼핑") String category,
             Badge badge,
+            @Schema(description = "제출 때 장소의 공공데이터(인허가) 확인 상태: KAKAO_ONLY, PUBLIC_DATA_VERIFIED. badge.source와 따로 본다. 잠긴 칸도 내려 준다")
+            String verification,
             boolean ownerRecommended,
             boolean blind,
             @Schema(description = "열지 않은 가린 칸을 지금 열 때 낼 도장(min(칸 가격, 남은 전체가)). 열린 칸은 0") int price,

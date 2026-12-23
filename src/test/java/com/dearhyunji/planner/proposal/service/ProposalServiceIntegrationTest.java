@@ -416,12 +416,30 @@ class ProposalServiceIntegrationTest {
                 null, "강원특별자치도 강릉시 경포로 1", null,
                 new BigDecimal("128.22345678"), new BigDecimal("37.22345678"),
                 "https://place.map.kakao.com/456", "", Set.of(), true)).id();
+        jdbcTemplate.update("update place_library_items set verification_status = 'PUBLIC_DATA_VERIFIED' where id = ?",
+                far);
         long proposalId = commandService.submit(plannerId, draft(requestId, 4,
                 List.of(library("a", far, true, 2), library("a2", near, false, 0)),
                 List.of(library("b", near, true, 3)),
                 List.of(library("c", near, false, 0))));
+        // verification은 제출 때 값이라, 제출 뒤 장소함이 바뀌어도 상세는 그대로다.
+        jdbcTemplate.update("update place_library_items set verification_status = 'KAKAO_ONLY' where id = ?", far);
+        jdbcTemplate.update("update place_library_items set verification_status = 'PUBLIC_DATA_VERIFIED' where id = ?",
+                near);
+
+        // 목록만 봐서는 읽음이 남지 않는다(봉한 카드의 동선 미리보기).
+        ProposalSummaryResponse card = receivedProposals.list(guestAccountId, requestId, ProposalListSort.LATEST)
+                .getFirst();
+        assertThat(card.unread()).isTrue();
+        assertThat(count("select count(*) from proposal_reads where guest_profile_id = ? and proposal_id = ?",
+                guestProfileId, proposalId)).isZero();
 
         ProposalDetailResponse before = receivedDetails.detail(guestAccountId, proposalId);
+        // 동선 미리보기는 상세 mapPos와 같은 규칙·같은 값이다(잠긴 칸은 대략 위치).
+        assertThat(card.routePreview()).isEqualTo(routeOf(before));
+        assertThat(card.routePreview().getFirst().points())
+                .containsExactly(new ProposalSummaryResponse.RoutePoint(90, 10, false),
+                        new ProposalSummaryResponse.RoutePoint(10, 90, true));
 
         assertThat(before.requestId()).isEqualTo(String.valueOf(requestId));
         assertThat(before.plannerLabel()).endsWith(" 현지");
@@ -443,6 +461,8 @@ class ProposalServiceIntegrationTest {
         assertThat(locked.price()).isEqualTo(2);
         assertThat(locked.category()).isEqualTo("식당");
         assertThat(locked.badge().kind()).isEqualTo("PASS");
+        // 배지 출처와 따로, 잠긴 칸도 영업신고(공공데이터) 확인 여부를 내려 준다.
+        assertThat(locked.verification()).isEqualTo("PUBLIC_DATA_VERIFIED");
         assertThat(locked.mapPos().x() % 10).isZero();
         assertThat(locked.mapPos().y() % 10).isZero();
         ProposalDetailResponse.Slot open = day1.slots().get(1);
@@ -452,6 +472,7 @@ class ProposalServiceIntegrationTest {
         assertThat(open.place().name()).isEqualTo("장소함 카페");
         assertThat(open.place().category()).isEqualTo("카페");
         assertThat(open.place().note()).isEqualTo("추천 문구");
+        assertThat(open.verification()).isEqualTo("KAKAO_ONLY");
         // 먼 식당이 북동쪽(x 큼, y 작음), 장소함 카페가 남서쪽이다.
         assertThat(locked.mapPos()).isEqualTo(new ProposalDetailResponse.MapPos(90, 10));
         assertThat(open.mapPos()).isEqualTo(new ProposalDetailResponse.MapPos(10, 90));
@@ -465,6 +486,8 @@ class ProposalServiceIntegrationTest {
         unlockService.unlockSlot(guestAccountId, IdempotencyKey.from("detail-" + UUID.randomUUID()), proposalId,
                 Long.parseLong(locked.id()));
         ProposalDetailResponse after = receivedDetails.detail(guestAccountId, proposalId);
+        assertThat(receivedProposals.list(guestAccountId, requestId, ProposalListSort.LATEST).getFirst()
+                .routePreview()).isEqualTo(routeOf(after));
         assertThat(after.fullPriceNow()).isEqualTo(2);
         assertThat(after.lockedCount()).isEqualTo(1);
         ProposalDetailResponse.Slot opened = after.days().get(0).slots().get(0);
@@ -1313,5 +1336,14 @@ class ProposalServiceIntegrationTest {
         assertThatThrownBy(call::run)
                 .isInstanceOf(ApiException.class)
                 .satisfies(exception -> assertThat(((ApiException) exception).errorCode().code()).isEqualTo(code));
+    }
+
+    private static List<ProposalSummaryResponse.RouteDay> routeOf(ProposalDetailResponse detail) {
+        return detail.days().stream()
+                .map(day -> new ProposalSummaryResponse.RouteDay(day.day(), day.slots().stream()
+                        .map(slot -> new ProposalSummaryResponse.RoutePoint(slot.mapPos().x(), slot.mapPos().y(),
+                                slot.unlocked()))
+                        .toList()))
+                .toList();
     }
 }

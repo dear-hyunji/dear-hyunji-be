@@ -18,6 +18,7 @@ import jakarta.persistence.Table;
 import com.dearhyunji.planner.library.domain.ClosedDay;
 import com.dearhyunji.planner.library.domain.ClosedDaysSource;
 import com.dearhyunji.planner.library.domain.PlaceCategory;
+import com.dearhyunji.planner.library.domain.PlaceVerificationStatus;
 
 /**
  * 제출된 제안서의 칸. 제출 당시 장소 snapshot이라 장소함을 고치거나 보관 해제해도 바뀌지 않는다.
@@ -122,15 +123,23 @@ public class ProposalSlot {
     @Column(name = "badge_source", nullable = false, length = 20, updatable = false)
     private BadgeSource badgeSource;
 
+    /** 제출 때 장소함의 공공데이터(인허가) 확인 상태. 장소함에 없는 칸은 KAKAO_ONLY. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "verification", nullable = false, length = 30, updatable = false)
+    private PlaceVerificationStatus verification;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
     protected ProposalSlot() {
     }
 
-    /** @param badgeKind·badgeSource 제출 직전 검증에서 이 칸이 받은 결과 */
+    /**
+     * @param badgeKind·badgeSource 제출 직전 검증에서 이 칸이 받은 결과
+     * @param verification         제출 때 장소함의 공공데이터 확인 상태
+     */
     public static ProposalSlot of(long proposalId, DraftContent.Day day, int sortOrder, DraftContent.Item item,
-            BadgeKind badgeKind, BadgeSource badgeSource, LocalDateTime now) {
+            BadgeKind badgeKind, BadgeSource badgeSource, PlaceVerificationStatus verification, LocalDateTime now) {
         ProposalSlot slot = new ProposalSlot();
         slot.proposalId = proposalId;
         slot.dayNo = day.day();
@@ -163,6 +172,7 @@ public class ProposalSlot {
         slot.response = item.response();
         slot.badgeKind = badgeKind;
         slot.badgeSource = badgeSource;
+        slot.verification = verification;
         slot.createdAt = now;
         return slot;
     }
@@ -299,5 +309,9 @@ public class ProposalSlot {
 
     public BadgeSource getBadgeSource() {
         return badgeSource;
+    }
+
+    public PlaceVerificationStatus getVerification() {
+        return verification;
     }
 }
