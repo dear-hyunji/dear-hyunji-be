@@ -29,13 +29,35 @@ class LlmCallGuardTest {
     }
 
     @Test
-    void 캐시가_가득_차면_비우고_새로_담는다() {
+    void 캐시가_가득_차면_가장_오래된_것만_지우고_다른_주체의_결과는_보존한다() {
         guard.remember(1L, "a", "A");
-        guard.remember(1L, "b", "B");
+        guard.remember(2L, "b", "B");
         guard.remember(1L, "c", "C");
 
         assertThat(guard.cached(1L, "c")).contains("C");
         assertThat(guard.cached(1L, "a")).isEmpty();
+        assertThat(guard.cached(2L, "b")).contains("B");
+    }
+
+    @Test
+    void 같은_키를_갱신하면_다른_주체의_결과를_지우지_않는다() {
+        guard.remember(1L, "a", "A");
+        guard.remember(2L, "b", "B");
+        guard.remember(1L, "a", "updated");
+        assertThat(guard.cached(2L, "b")).contains("B");
+        assertThat(guard.cached(1L, "a")).contains("updated");
+    }
+
+    @Test
+    void 거절할_때의_재시도_시각은_창이_지난_뒤에도_결과에_남는다() {
+        for (int i = 0; i < 3; i++) {
+            guard.acquire(1L);
+        }
+        LlmCallGuard.Acquisition denied = guard.acquire(1L);
+        clock.advance(Duration.ofHours(1));
+        assertThat(denied.acquired()).isFalse();
+        assertThat(denied.retryAt()).isEqualTo(clock.instant());
+        assertThat(guard.acquire(1L).acquired()).isTrue();
     }
 
     @Test
@@ -44,9 +66,12 @@ class LlmCallGuardTest {
             assertThat(guard.tryAcquire(1L)).isTrue();
         }
         assertThat(guard.tryAcquire(1L)).isFalse();
+        assertThat(guard.retryAt(1L)).contains(clock.instant().plus(Duration.ofHours(1)));
         assertThat(guard.tryAcquire(2L)).isTrue();
+        assertThat(guard.retryAt(2L)).isEmpty();
 
         clock.advance(Duration.ofHours(1));
+        assertThat(guard.retryAt(1L)).isEmpty();
         assertThat(guard.tryAcquire(1L)).isTrue();
     }
 
