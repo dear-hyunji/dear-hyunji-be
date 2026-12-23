@@ -327,6 +327,26 @@ class MyPlanFlowTest {
     }
 
     @Test
+    void AI가_보낸_순서를_그대로_돌려주면_세지도_내지도_않는다() {
+        Fixture f = fixture("myplan-charge-same");
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
+                "{\"order\":[\"" + f.secretCafe + "\",\"" + f.lunch + "\"],\"reason\":\"이미 좋은 순서예요\"}"));
+        long before = balance(f.guest);
+
+        MyPlanOrderResponse same = orderService.order(f.guest.accountId, f.trip, key(), request(f, "13:00"));
+
+        assertThat(same.order()).containsExactly(id(f.secretCafe), id(f.lunch));
+        assertThat(same.reason()).isEqualTo("이미 좋은 순서예요");
+        assertThat(same.spent()).isZero();
+        assertThat(same.freeLeft()).isEqualTo(3);
+        assertThat(same.before()).isEqualTo(same.after());
+        assertThat(balance(f.guest)).isEqualTo(before);
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from my_plan_optimize_uses where guest_profile_id = ?", Long.class,
+                f.guest.profileId)).isZero();
+    }
+
+    @Test
     void 무료를_다_쓰고_도장이_없으면_AI를_부르기_전에_402() {
         Fixture f = fixture("myplan-charge-empty");
         when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(

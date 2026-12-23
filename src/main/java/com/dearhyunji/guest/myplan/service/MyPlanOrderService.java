@@ -111,7 +111,7 @@ public class MyPlanOrderService {
 
     /**
      * AI가 순서를 짠 경우만 일정당 {@value MyPlanOptimizeUse#FREE_USES}번 무료로 세고, 그 뒤로는 1번에 1도장(ROUTE_OPTIMIZE)을 낸다.
-     * AI를 못 써서 가까운 곳부터 정렬한 경우·같은 입력 캐시·칸 2개 미만은 세지도 차감하지도 않는다.
+     * AI를 못 써서 가까운 곳부터 정렬한 경우·AI가 보낸 순서를 그대로 돌려준 경우·같은 입력 캐시·칸 2개 미만은 세지도 차감하지도 않는다.
      * 같은 Idempotency-Key로 다시 오면 칸을 다시 따지지 않고 저장한 응답을 그대로 돌려준다(다른 내용이면 409).
      * 무료가 끝났는데 도장이 없으면 AI를 부르기 전에 402. 시간당 한도에 걸려 AI를 안 부를 때는 무료 정렬이라 402가 아니다.
      */
@@ -144,6 +144,11 @@ public class MyPlanOrderService {
         Optional<MyPlanOrderResponse> ordered = parse(llmClient.completeJson(SYSTEM_PROMPT, userData), ids);
         if (ordered.isEmpty()) {
             return free(input, fallback(input));
+        }
+        if (ordered.get().order().equals(ids)) {
+            // 이미 최적인 순서라 AI가 그대로 돌려줬다. 바뀐 것이 없으니 세지도 내지도 않는다.
+            callGuard.remember(accountId, llmInput, ordered.get());
+            return free(input, ordered.get());
         }
         MyPlanOrderResponse charged = charge(input, key, requestHash, ordered.get());
         // 차감까지 끝난 답만 캐시한다. 402로 끝난 답을 캐시하면 같은 입력으로 다시 보내 무료로 받아 갈 수 있다.

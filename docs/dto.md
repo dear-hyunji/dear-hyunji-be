@@ -363,7 +363,7 @@ export interface MyPlanOrder {
   intents: string[]
   // 이번 요청 뒤 남은 무료 횟수
   freeLeft: number
-  // 이번에 쓴 도장(무료·AI를 못 쓴 정렬·같은 입력 다시 보내기는 0)
+  // 이번에 쓴 도장(무료·AI를 못 쓴 정렬·AI가 같은 순서를 돌려준 경우·같은 입력 다시 보내기는 0)
   spent: number
 }
 
