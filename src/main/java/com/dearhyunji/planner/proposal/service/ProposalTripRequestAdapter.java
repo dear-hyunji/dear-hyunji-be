@@ -1,7 +1,6 @@
 package com.dearhyunji.planner.proposal.service;
 
 import java.time.Clock;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -28,6 +27,7 @@ import com.dearhyunji.planner.proposal.domain.Proposal;
 import com.dearhyunji.planner.proposal.domain.ProposalStatus;
 import com.dearhyunji.planner.proposal.repository.ProposalReadRepository;
 import com.dearhyunji.planner.proposal.repository.ProposalRepository;
+import com.dearhyunji.planner.proposal.service.draft.DraftAssembler;
 import com.dearhyunji.planner.proposal.service.draft.DraftCarryOver;
 import com.dearhyunji.planner.proposal.service.draft.DraftContentCodec;
 
@@ -121,8 +121,8 @@ public class ProposalTripRequestAdapter implements TripRequestProposalPort {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public List<HeldDraft> holdDrafts(long tripRequestId) {
-        List<HeldDraft> held = proposalRepository.findDraftContentsByTripRequestId(tripRequestId).stream()
-                .map(row -> new HeldDraft((Long) row[0], (Long) row[1], (String) row[2]))
+        List<HeldDraft> held = proposalRepository.findDraftsForUpdateByTripRequestId(tripRequestId).stream()
+                .map(p -> new HeldDraft(p.getPlannerId(), p.getRegionId(), p.getDraftContent()))
                 .toList();
         discardDrafts(tripRequestId);
         return held;
@@ -133,14 +133,15 @@ public class ProposalTripRequestAdapter implements TripRequestProposalPort {
     @Transactional(propagation = Propagation.MANDATORY)
     public void restoreDrafts(long tripRequestId, List<HeldDraft> drafts) {
         LocalDateTime now = LocalDateTime.now(clock);
+        Map<Long, Optional<TripRequestView>> views = new HashMap<>();
         for (HeldDraft held : drafts) {
-            Optional<TripRequestView> found = tripRequestReader.findForProposal(tripRequestId, held.regionId());
+            Optional<TripRequestView> found = views.computeIfAbsent(held.regionId(),
+                    regionId -> tripRequestReader.findForProposal(tripRequestId, regionId));
             if (found.isEmpty()) {
                 continue;
             }
             TripRequestView view = found.get();
-            List<LocalDate> dates = view.regionStartDate().datesUntil(view.regionEndDate().plusDays(1)).toList();
-            DraftContent carried = DraftCarryOver.carry(draftContentCodec.read(held.content()), dates);
+            DraftContent carried = DraftCarryOver.carry(draftContentCodec.read(held.content()), DraftAssembler.dates(view));
             proposalRepository.save(Proposal.draft(held.plannerId(), tripRequestId, view.tripRequestRegionId(),
                     held.regionId(), draftContentCodec.write(carried), now));
         }

@@ -359,11 +359,11 @@ public class ProposalCommandService {
     }
 
     private static List<LocalDate> dates(TripRequestView view) {
-        return dates(view.regionStartDate(), view.regionEndDate());
+        return DraftAssembler.dates(view);
     }
 
     private static List<LocalDate> dates(LocalDate startDate, LocalDate endDate) {
-        return startDate.datesUntil(endDate.plusDays(1)).toList();
+        return DraftAssembler.dates(startDate, endDate);
     }
 
     private static long parseRequestId(String value) {

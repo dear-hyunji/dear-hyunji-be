@@ -20,11 +20,15 @@ public final class DraftCarryOver {
     }
 
     public static DraftContent carry(DraftContent previous, List<LocalDate> dates) {
+        List<DraftContent.Day> oldDays = previous.days();
+        if (oldDays.isEmpty() || dates.isEmpty()) {
+            // 비정상 작업본이어도 여행자 의뢰서 수정이 실패하지 않게 빈 작업본으로 둔다.
+            return new DraftContent(previous.fullPrice(), DraftContent.empty(dates).days(), null);
+        }
         List<List<DraftContent.Item>> items = new ArrayList<>();
         dates.forEach(date -> items.add(new ArrayList<>()));
         int moved = 0;
         int dropped = 0;
-        List<DraftContent.Day> oldDays = previous.days();
         for (int i = 0; i < oldDays.size(); i++) {
             boolean overflow = i >= dates.size();
             List<DraftContent.Item> target = items.get(Math.min(i, dates.size() - 1));
@@ -43,15 +47,19 @@ public final class DraftCarryOver {
         for (int i = 0; i < dates.size(); i++) {
             days.add(new DraftContent.Day(i + 1, dates.get(i), items.get(i)));
         }
-        return new DraftContent(previous.fullPrice(), days, notice(oldDays, dates, moved, dropped));
+        DraftContent carried = new DraftContent(previous.fullPrice(), days,
+                notice(previous, dates, moved, dropped));
+        // 칸을 버렸으면 전체 열기 가격이 가린 칸 합계보다 커질 수 있다. DraftAssembler와 같은 기준으로 맞춘다.
+        return carried.blindPriceSum() > 0 ? carried.withFullPriceCapped() : carried;
     }
 
-    private static String notice(List<DraftContent.Day> oldDays, List<LocalDate> dates, int moved, int dropped) {
+    private static String notice(DraftContent previous, List<LocalDate> dates, int moved, int dropped) {
+        List<DraftContent.Day> oldDays = previous.days();
         boolean sameDates = oldDays.stream().map(DraftContent.Day::date).toList().equals(dates);
         boolean hadItems = oldDays.stream().anyMatch(day -> !day.items().isEmpty());
         if (sameDates) {
-            // 다른 권역만 바뀌어 내 날짜는 그대로다. 칸도 그대로라 알릴 것이 없다.
-            return null;
+            // 다른 권역만 바뀌어 내 날짜는 그대로다. 플래너가 아직 저장하지 않아 남은 지난 안내는 그대로 둔다.
+            return previous.notice();
         }
         StringBuilder notice = new StringBuilder("여행자가 여행 날짜를 ")
                 .append(range(oldDays.getFirst().date(), oldDays.getLast().date())).append("에서 ")
