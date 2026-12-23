@@ -293,6 +293,17 @@ public class ProposalValidator {
                 : new Step(label, "통과", PASS);
     }
 
+    /** 칸 ID별 공공데이터(인허가) 확인 상태. 제출 때 칸에 남긴다. 장소함에 없거나 지금 쓸 수 없는 장소는 KAKAO_ONLY. */
+    public Map<String, PlaceVerificationStatus> verifications(long plannerId, DraftContent content) {
+        Map<Long, OwnedPlaceSnapshot> places = libraryPlaces(plannerId, content);
+        Map<String, PlaceVerificationStatus> result = new HashMap<>();
+        for (DraftContent.Item item : content.allItems()) {
+            OwnedPlaceSnapshot place = item.source() == SlotSource.LIBRARY ? places.get(item.libraryPlaceId()) : null;
+            result.put(item.id(), place == null ? PlaceVerificationStatus.KAKAO_ONLY : place.verificationStatus());
+        }
+        return result;
+    }
+
     /** 영업 상태·공공데이터 확인 여부는 작업본에 저장하지 않으므로 검증할 때 장소함에서 지금 값을 읽는다. */
     private Map<Long, OwnedPlaceSnapshot> libraryPlaces(long plannerId, DraftContent content) {
         Set<Long> ids = new LinkedHashSet<>();

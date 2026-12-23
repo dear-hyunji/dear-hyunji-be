@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 
-import com.dearhyunji.planner.proposal.service.ReceivedProposalDetailService.Axis;
+import com.dearhyunji.planner.proposal.service.ProposalMapFrame.Axis;
 
 /** 지도 범위는 열린 칸으로만 잡아 잠긴 칸 좌표를 역산할 수 없게 한다. */
 class ReceivedProposalMapFrameTest {

@@ -207,6 +207,8 @@ export interface ProposalSummary {
   fitScore: number
   // fitScore의 10점 구간 0~10. 화면이 fitScore로 바뀌면 뺀다
   fitGrade: number
+  // 봉한 카드의 동선 미리보기. 좌표는 Proposal 상세 mapPos와 같은 값, 봐도 unread는 그대로 [BE 추가]
+  routePreview: { day: number; points: { x: number; y: number; unlocked: boolean }[] }[]
 }
 
 export type BadgeKind = 'PASS' | 'CHECK' | 'VIOLATION'
@@ -226,6 +228,8 @@ export interface ProposalSlot {
   meal: string | null
   category: string
   badge: SlotBadge
+  // 제출 때 장소의 인허가 공공데이터 확인 상태. badge.source와 따로 본다. 잠긴 칸도 내려 준다 [BE 추가]
+  verification: 'KAKAO_ONLY' | 'PUBLIC_DATA_VERIFIED'
   ownerRecommended: boolean
   blind: boolean
   price: number

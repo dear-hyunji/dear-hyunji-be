@@ -1,5 +1,7 @@
 package com.dearhyunji.planner.proposal.dto;
 
+import java.util.List;
+
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /** 프론트 ProposalSummary와 같은 모양. 여행자가 받은 제안서 목록의 카드 하나. */
@@ -16,6 +18,17 @@ public record ProposalSummaryResponse(
         @Schema(description = "지금 전체 열기를 누르면 낼 도장. 모두 열었으면 0") int fullPriceNow,
         @Schema(description = "상세를 연 적도, 도장으로 연 적도 없음") boolean unread,
         @Schema(description = "의뢰서 맞춤 정도 10점 구간(0~10). fitScore를 쓰는 화면으로 바뀌면 뺀다") int fitGrade,
-        @Schema(description = "요청 반영도 0~100(1점 단위). 이유는 가린 칸 내용이 샐 수 있어 내려 주지 않음") int fitScore
+        @Schema(description = "요청 반영도 0~100(1점 단위). 이유는 가린 칸 내용이 샐 수 있어 내려 주지 않음") int fitScore,
+        @Schema(description = "봉한 카드의 동선 미리보기. Day별 칸 순서대로, 좌표는 상세 mapPos와 같은 값") List<RouteDay> routePreview
 ) {
+
+    public record RouteDay(int day, List<RoutePoint> points) {
+    }
+
+    public record RoutePoint(
+            @Schema(description = "지도 위 0~100 상대 위치. 열지 않은 칸은 10 단위로 반올림한 대략 위치") int x,
+            int y,
+            @Schema(description = "공개 칸이거나 이 여행자가 연 칸") boolean unlocked
+    ) {
+    }
 }
