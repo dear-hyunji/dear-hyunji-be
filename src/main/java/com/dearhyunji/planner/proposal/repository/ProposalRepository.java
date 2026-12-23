@@ -89,6 +89,17 @@ public interface ProposalRepository extends JpaRepository<Proposal, Long> {
     int fillFitScore(@Param("id") Long id, @Param("fitScore") int fitScore);
 
     /**
+     * 의뢰서 수정 전에 들고 있을 임시저장 내용 [plannerId, regionId, draftContent]. 엔티티로 읽지 않아
+     * 바로 뒤의 일괄 삭제와 영속성 컨텍스트가 어긋나지 않는다.
+     */
+    @Query("""
+            select p.plannerId, p.regionId, p.draftContent from Proposal p
+            where p.tripRequestId = :tripRequestId and p.status = com.dearhyunji.planner.proposal.domain.ProposalStatus.DRAFT
+            order by p.id
+            """)
+    List<Object[]> findDraftContentsByTripRequestId(@Param("tripRequestId") Long tripRequestId);
+
+    /**
      * 의뢰서 수정·삭제 트랜잭션에서 임시저장 제안서를 지운다. 임시저장에는 칸 행이 없다.
      * 호출자(TripRequest)의 영속성 컨텍스트를 비우지 않도록 clearAutomatically를 쓰지 않는다.
      */

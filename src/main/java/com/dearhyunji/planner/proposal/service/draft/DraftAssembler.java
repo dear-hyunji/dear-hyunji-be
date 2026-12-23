@@ -113,7 +113,7 @@ public class DraftAssembler {
                         day.items().stream().map(DraftAssembler::toDto).toList()))
                 .toList();
         return new ProposalDraftDto(proposalId == null ? null : String.valueOf(proposalId),
-                String.valueOf(tripRequestId), days, content.fullPrice(), locked);
+                String.valueOf(tripRequestId), days, content.fullPrice(), locked, content.notice());
     }
 
     private static DraftItemDto toDto(DraftContent.Item item) {
