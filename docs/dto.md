@@ -524,7 +524,7 @@ export interface DraftItem {
   // 요일별 영업 시간. LIBRARY는 장소함 값으로 채움. KAKAO_DIRECT는 선택이고 빼면(null) 같은 장소로 저장한 값 유지,
   // 운영 정보를 확인했을 때만 받고 정기 휴무 요일 시간은 버림 [BE 추가]
   openingHours?: OpeningHours[]
-  // 응답 전용 좌표(WGS84). 저장 때 고른 장소 좌표, LIBRARY는 장소함 좌표. 요청에 보내도 무시 [BE 추가]
+  // 응답 전용 좌표(WGS84). 작업본을 저장할 때의 장소 좌표(LIBRARY도 저장 때 장소함 값이라 그 뒤 장소함을 새로고침하면 다를 수 있음). 요청에 보내도 무시 [BE 추가]
   latitude?: number | null
   longitude?: number | null
 }

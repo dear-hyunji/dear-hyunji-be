@@ -54,7 +54,7 @@ public record ProposalDraftDto(
             @Schema(description = "요일별 영업 시간. LIBRARY는 장소함 값으로 채운다. KAKAO_DIRECT는 선택이며 빼면(null) "
                     + "같은 장소로 저장한 값을 그대로 두고, 운영 정보를 확인했을 때만 받는다", nullable = true)
             List<OpeningHoursValue> openingHours,
-            @Schema(description = "위도(WGS84). 응답 전용: 저장 때 고른 장소 좌표(장소함 칸은 장소함 좌표). 요청에 보내도 무시한다",
+            @Schema(description = "위도(WGS84). 응답 전용: 작업본을 저장할 때의 장소 좌표(장소함 칸도 저장 때 값). 요청에 보내도 무시한다",
                     nullable = true, accessMode = Schema.AccessMode.READ_ONLY) BigDecimal latitude,
             @Schema(description = "경도(WGS84). 응답 전용, 요청에 보내도 무시한다",
                     nullable = true, accessMode = Schema.AccessMode.READ_ONLY) BigDecimal longitude

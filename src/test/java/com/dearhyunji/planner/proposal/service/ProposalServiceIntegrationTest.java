@@ -67,6 +67,11 @@ import com.dearhyunji.support.GuestFixture;
 @SpringBootTest
 class ProposalServiceIntegrationTest {
 
+    static final BigDecimal LIBRARY_LONGITUDE = new BigDecimal("128.12345678");
+    static final BigDecimal LIBRARY_LATITUDE = new BigDecimal("37.12345678");
+    static final BigDecimal KAKAO_LONGITUDE = new BigDecimal("128.90000000");
+    static final BigDecimal KAKAO_LATITUDE = new BigDecimal("37.75000000");
+
     @Autowired
     ProposalCommandService commandService;
 
@@ -176,10 +181,10 @@ class ProposalServiceIntegrationTest {
         assertThat(directItem.kakaoId()).isEqualTo("direct-1");
         assertThat(directItem.placeToken()).isNull();
         // 작성 화면 지도용 좌표: 장소함 칸·지도에서 바로 넣은 칸 모두 저장한 장소 좌표가 온다.
-        assertThat(libraryItem.latitude()).isNotNull();
-        assertThat(libraryItem.longitude()).isNotNull();
-        assertThat(directItem.latitude()).isNotNull();
-        assertThat(directItem.longitude()).isNotNull();
+        assertThat(libraryItem.latitude()).isEqualByComparingTo(LIBRARY_LATITUDE);
+        assertThat(libraryItem.longitude()).isEqualByComparingTo(LIBRARY_LONGITUDE);
+        assertThat(directItem.latitude()).isEqualByComparingTo(KAKAO_LATITUDE);
+        assertThat(directItem.longitude()).isEqualByComparingTo(KAKAO_LONGITUDE);
 
         ProposalDraftDto again = commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
                 List.of(library("a", libraryPlaceId, false, 0)),
@@ -1267,14 +1272,14 @@ class ProposalServiceIntegrationTest {
         return placeLibraryCommandService.register(plannerId, new PlaceRegistrationCommand(
                 kakaoPlaceId.substring(0, Math.min(kakaoPlaceId.length(), 12)) + "-" + UUID.randomUUID(), "장소함 카페", category, "음식점 > 카페",
                 "033-123-4567", "강원특별자치도 강릉시 창해로 1", null,
-                new BigDecimal("128.12345678"), new BigDecimal("37.12345678"),
+                LIBRARY_LONGITUDE, LIBRARY_LATITUDE,
                 "https://place.map.kakao.com/123", "내부 메모", closedDays, confirmed)).id();
     }
 
     static KakaoPlaceSnapshot kakaoPlace(String kakaoPlaceId) {
         return new KakaoPlaceSnapshot(kakaoPlaceId, "카카오 식당", PlaceCategory.RESTAURANT, "음식점 > 한식",
                 null, "강원특별자치도 강릉시 경강로 1", "강원특별자치도 강릉시 경강로 1",
-                new BigDecimal("128.90000000"), new BigDecimal("37.75000000"), "https://place.map.kakao.com/9");
+                KAKAO_LONGITUDE, KAKAO_LATITUDE, "https://place.map.kakao.com/9");
     }
 
     ProposalDraftDto fullDraft(long requestId, long placeId, int blindPrice) {

@@ -4,10 +4,13 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +30,7 @@ import com.dearhyunji.guest.triprequest.domain.Transport;
 import com.dearhyunji.guest.triprequest.domain.TripPurpose;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestView;
 import com.dearhyunji.planner.library.domain.ClosedDay;
+import com.dearhyunji.planner.library.domain.PlaceCategory;
 import com.dearhyunji.planner.library.dto.PlaceCategoryValue;
 import com.dearhyunji.planner.library.service.port.RecommendablePlace;
 import com.dearhyunji.planner.library.service.port.RecommendablePlaceReader;
@@ -125,11 +129,46 @@ public class AiPickService {
         if (ranked.isEmpty()) {
             return List.of();
         }
+        // 작성 화면이 분류별로 묶어 고르므로, 같은 권역·운영 정보 확인 여부 안에서는 분류를 번갈아 놓는다.
+        // 그래야 한 분류가 많은 장소함에서도 LLM 후보 40곳과 규칙 추천이 한 분류로 채워지지 않는다.
         // 목적 점수가 0인 장소도 LLM 후보에는 남긴다. 요청사항("기념품 사고 싶어요")이나 메모로 맞을 수 있어서다.
-        // 권역·운영 정보 확인 여부 안에서 점수순이라 뒤쪽에 놓이고, 규칙 추천에서는 근거를 댈 수 없어 뺀다.
-        List<Candidate> shortlist = ranked.subList(0, Math.min(MAX_LLM_CANDIDATES, ranked.size()));
+        // 규칙 추천에서는 근거를 댈 수 없어 뺀다.
+        List<Candidate> mixed = mixCategories(ranked);
+        List<Candidate> shortlist = mixed.subList(0, Math.min(MAX_LLM_CANDIDATES, mixed.size()));
         int maxPicks = maxPicks(request);
-        return llmPicks(plannerId, request, shortlist, maxPicks).orElseGet(() -> rulePicks(request, ranked, maxPicks));
+        return llmPicks(plannerId, request, shortlist, maxPicks).orElseGet(() -> rulePicks(request, mixed, maxPicks));
+    }
+
+    /**
+     * 순위를 지킨 채 분류를 번갈아 놓는다. 권역 안·운영 정보 확인 여부가 같은 묶음 안에서만 섞고 묶음 순서는 그대로다.
+     * 묶음 안에서 분류 차례는 그 분류가 처음 나온 순서(목적 점수순), 분류 안에서는 원래 순서다.
+     */
+    static List<Candidate> mixCategories(List<Candidate> ranked) {
+        List<Candidate> mixed = new ArrayList<>(ranked.size());
+        int start = 0;
+        while (start < ranked.size()) {
+            Candidate first = ranked.get(start);
+            int end = start;
+            while (end < ranked.size() && ranked.get(end).outsideRegion() == first.outsideRegion()
+                    && ranked.get(end).needsCheck() == first.needsCheck()) {
+                end++;
+            }
+            Map<PlaceCategory, Deque<Candidate>> byCategory = new LinkedHashMap<>();
+            ranked.subList(start, end).forEach(candidate -> byCategory
+                    .computeIfAbsent(candidate.place().category(), category -> new ArrayDeque<>()).add(candidate));
+            while (!byCategory.isEmpty()) {
+                Iterator<Deque<Candidate>> queues = byCategory.values().iterator();
+                while (queues.hasNext()) {
+                    Deque<Candidate> queue = queues.next();
+                    mixed.add(queue.removeFirst());
+                    if (queue.isEmpty()) {
+                        queues.remove();
+                    }
+                }
+            }
+            start = end;
+        }
+        return mixed;
     }
 
     static int maxPicks(TripRequestView request) {
