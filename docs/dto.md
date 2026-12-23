@@ -207,6 +207,8 @@ export interface ProposalSummary {
   fitScore: number
   // fitScore의 10점 구간 0~10. 화면이 fitScore로 바뀌면 뺀다
   fitGrade: number
+  // 봉한 카드의 동선 미리보기. 좌표는 Proposal 상세 mapPos와 같은 값, 봐도 unread는 그대로 [BE 추가]
+  routePreview: { day: number; points: { x: number; y: number; unlocked: boolean }[] }[]
 }
 
 export type BadgeKind = 'PASS' | 'CHECK' | 'VIOLATION'
@@ -226,6 +228,8 @@ export interface ProposalSlot {
   meal: string | null
   category: string
   badge: SlotBadge
+  // 제출 때 장소의 인허가 공공데이터 확인 상태. badge.source와 따로 본다. 잠긴 칸도 내려 준다 [BE 추가]
+  verification: 'KAKAO_ONLY' | 'PUBLIC_DATA_VERIFIED'
   ownerRecommended: boolean
   blind: boolean
   price: number
@@ -281,7 +285,8 @@ export interface Wallet {
   bonus: number
 }
 
-export type LedgerKind = 'CHARGE' | 'BONUS' | 'UNLOCK_ALL' | 'UNLOCK_SLOT' | 'REVERSAL'
+// ROUTE_OPTIMIZE: 내 일정 동선 최적화(무료 3번 뒤 1번에 1도장) [BE 추가]
+export type LedgerKind = 'CHARGE' | 'BONUS' | 'UNLOCK_ALL' | 'UNLOCK_SLOT' | 'ROUTE_OPTIMIZE' | 'REVERSAL'
 export interface LedgerItem {
   id: string
   at: string
@@ -333,13 +338,33 @@ export interface MyPlanCandidate {
   name: string | null
   hint: string | null
   selectable: boolean
+  // 카카오 장소 ID. 여러 현지가 같은 장소를 추천했는지 셀 때 쓴다. 연 칸·공개 칸만 [BE 추가]
+  placeKey: string | null
+  // 현지가 칸에 적은 한 줄 설명. 연 칸·공개 칸만 [BE 추가]
+  note: string | null
 }
 
-// 동선 최적화 결과. 시각은 그대로, 순서만 바뀐다.
+// 동선 비교. 거리·시간은 제안서 legs와 같은 기준(직선거리 × 1.3)으로 칸 사이를 더한 값
+export interface MyPlanRoute {
+  distanceM: number
+  minutes: number
+  // 되돌아가는 길, 긴 이동 있음, 모두 걸어서
+  badges: string[]
+}
+
+// 동선 최적화 결과. 시각은 그대로, 순서만 바뀐다. 요청에 Idempotency-Key 필수
 export interface MyPlanOrder {
   order: string[]
   // 왜 이 순서인지 AI가 쓴 두세 문장(최대 300자). AI를 못 쓰면 대신 정렬했다는 안내
   reason: string
+  before: MyPlanRoute
+  after: MyPlanRoute
+  // 가까운 곳끼리, 되돌아가지 않게, 식사 시간에 식당, 숙소는 마지막, 같은 곳은 시간 띄워서
+  intents: string[]
+  // 이번 요청 뒤 남은 무료 횟수
+  freeLeft: number
+  // 이번에 쓴 도장(무료·AI를 못 쓴 정렬·같은 입력 다시 보내기는 0)
+  spent: number
 }
 
 export interface MyPlan {
@@ -353,6 +378,8 @@ export interface MyPlan {
   times: Record<string, string>
   // 날짜별 방문(순서 = 방문 순서). 같은 칸이 하루 3번까지, 연달아는 안 옴
   visits: Record<number, MyPlanVisit[]>
+  // 이 일정에서 남은 무료 동선 최적화 횟수(일정당 3번, 그 뒤로는 1번에 1도장) [BE 추가]
+  optimizeFreeLeft: number
 }
 
 export interface MyPlanVisit {
@@ -531,6 +558,8 @@ export interface ProposalDraft {
   days: DraftDay[]
   fullPrice: number
   locked: boolean
+  // 여행자가 의뢰서를 고쳐 서버가 작업본을 새 날짜로 옮겼을 때의 안내. 다시 저장하면 null. 저장 요청에서는 무시
+  notice?: string | null
 }
 
 export interface ItemValidation {

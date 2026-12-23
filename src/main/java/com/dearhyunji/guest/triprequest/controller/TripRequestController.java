@@ -57,13 +57,14 @@ public class TripRequestController {
     @PostMapping("/api/trip-requests/clarify")
     @Operation(
             summary = "AI 되묻기",
-            description = "요청사항에서 '매운 거 잘 못 먹어요'처럼 정도가 애매한 조건을 AI가 찾아 질문과 선택지를 최대 3개 돌려줍니다. "
+            description = "요청사항에서 '매운 거 잘 못 먹어요'처럼 정도가 애매한 조건, 그리고 뺀 이동수단과 어긋나거나 서로 모순되는 "
+                    + "이동수단 표현을 AI가 찾아 질문과 선택지를 최대 3개 돌려줍니다. "
                     + "저장은 하지 않으며, 유빈이가 고른 답을 의뢰서 작성·수정의 clarifications에 담아 보내야 저장됩니다. "
                     + "계정당 1시간에 10번까지 부를 수 있고, 같은 요청사항으로 10분 안에 다시 부르면 지난 결과를 돌려주며 횟수에 세지 않습니다. "
                     + "AI 연결이 안 되거나 응답이 잘못되면 빈 목록입니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "질문 목록 (없으면 빈 배열)"),
-            @ApiResponse(responseCode = "400", description = "요청사항 1000자 초과 (NOTES_TOO_LONG)"),
+            @ApiResponse(responseCode = "400", description = "요청사항 1000자 초과 (NOTES_TOO_LONG), 없는 이동수단 (INVALID_TRANSPORT)"),
             @ApiResponse(responseCode = "401", description = "로그인 필요 (LOGIN_REQUIRED)"),
             @ApiResponse(responseCode = "409", description = "여행자 최초 설정 필요 (SETUP_REQUIRED)"),
             @ApiResponse(responseCode = "429", description = "1시간 호출 한도 초과 (TOO_MANY_REQUESTS)")
@@ -72,7 +73,8 @@ public class TripRequestController {
     @SecurityRequirement(name = "csrfHeader")
     List<ClarifyQuestionResponse> clarify(@Parameter(hidden = true) @AuthenticationPrincipal LoginUser loginUser,
             @RequestBody ClarifyRequest request) {
-        return tripRequestClarifyService.clarify(loginUser.accountId(), request == null ? null : request.notes());
+        return tripRequestClarifyService.clarify(loginUser.accountId(), request == null ? null : request.notes(),
+                request == null ? null : request.excludedTransports());
     }
 
     // 새 자원이 생기므로 201. 본문은 id만 → 상세 정보는 GET /api/trip-requests/{id}(F-REQ-04)로 확인.

@@ -26,6 +26,7 @@ import com.dearhyunji.guest.triprequest.dto.ClarifyAnswerInput;
 import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.repository.TripRequestRepository;
+import com.dearhyunji.guest.triprequest.service.port.HeldDraft;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestProposalPort;
 import com.dearhyunji.region.service.RegionErrorCode;
 import com.dearhyunji.region.service.port.RegionReader;
@@ -69,10 +70,22 @@ public class TripRequestCommandService {
     public void revise(long accountId, long tripRequestId, TripRequestInput input) {
         TripRequest request = lockEditable(accountId, tripRequestId);
         TripRequest draft = draft(request.getGuestProfileId(), input);
-        proposalPort.discardDrafts(tripRequestId);
+        boolean legsChanged = !request.hasSameLegsAs(draft);
+        // 권역·날짜가 바뀌면 권역 줄을 다시 만든다. 플래너 임시저장은 그동안 들고 있다가, 같은 권역이 남으면 새 날짜로 옮겨 다시 만든다.
+        List<HeldDraft> drafts = List.of();
+        if (legsChanged) {
+            drafts = proposalPort.holdDrafts(tripRequestId);
+            request.clearLegs();
+        }
         request.clearContents();
         tripRequestRepository.flush();
-        request.reviseFrom(draft, LocalDateTime.now(clock));
+        LocalDateTime now = LocalDateTime.now(clock);
+        request.reviseFrom(draft, now);
+        if (legsChanged) {
+            request.copyLegsFrom(draft, now);
+            tripRequestRepository.flush();
+            proposalPort.restoreDrafts(tripRequestId, drafts);
+        }
     }
 
     @Transactional

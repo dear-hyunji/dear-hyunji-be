@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
 import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.guest.triprequest.service.port.TripRequestView;
 import com.dearhyunji.planner.library.client.KakaoPlaceSnapshot;
 import com.dearhyunji.planner.library.domain.ClosedDay;
 import com.dearhyunji.planner.library.domain.ClosedDaysSource;
@@ -107,13 +108,22 @@ public class DraftAssembler {
         return content.blindPriceSum() > 0 ? content.withFullPriceCapped() : content;
     }
 
+    /** 권역의 여행 날짜 목록. 작업본의 Day 날짜는 이것과 같아야 assemble이 받는다. */
+    public static List<LocalDate> dates(TripRequestView view) {
+        return dates(view.regionStartDate(), view.regionEndDate());
+    }
+
+    public static List<LocalDate> dates(LocalDate startDate, LocalDate endDate) {
+        return startDate.datesUntil(endDate.plusDays(1)).toList();
+    }
+
     public ProposalDraftDto toDto(Long proposalId, long tripRequestId, DraftContent content, boolean locked) {
         List<DraftDayDto> days = content.days().stream()
                 .map(day -> new DraftDayDto(day.day(), day.date().toString(),
                         day.items().stream().map(DraftAssembler::toDto).toList()))
                 .toList();
         return new ProposalDraftDto(proposalId == null ? null : String.valueOf(proposalId),
-                String.valueOf(tripRequestId), days, content.fullPrice(), locked);
+                String.valueOf(tripRequestId), days, content.fullPrice(), locked, content.notice());
     }
 
     private static DraftItemDto toDto(DraftContent.Item item) {

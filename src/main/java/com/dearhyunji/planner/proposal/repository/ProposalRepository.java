@@ -89,6 +89,18 @@ public interface ProposalRepository extends JpaRepository<Proposal, Long> {
     int fillFitScore(@Param("id") Long id, @Param("fitScore") int fitScore);
 
     /**
+     * 의뢰서 수정 전에 들고 있을 임시저장. 플래너 saveDraft(findForUpdateById)와 같은 행 잠금으로 읽어,
+     * 그쪽이 커밋할 때까지 기다렸다가 커밋된 내용을 받는다. 읽기만 하고 지우기는 바로 뒤의 일괄 삭제가 한다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select p from Proposal p
+            where p.tripRequestId = :tripRequestId and p.status = com.dearhyunji.planner.proposal.domain.ProposalStatus.DRAFT
+            order by p.id
+            """)
+    List<Proposal> findDraftsForUpdateByTripRequestId(@Param("tripRequestId") Long tripRequestId);
+
+    /**
      * 의뢰서 수정·삭제 트랜잭션에서 임시저장 제안서를 지운다. 임시저장에는 칸 행이 없다.
      * 호출자(TripRequest)의 영속성 컨텍스트를 비우지 않도록 clearAutomatically를 쓰지 않는다.
      */

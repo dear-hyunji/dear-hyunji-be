@@ -27,11 +27,13 @@ import com.dearhyunji.common.security.SecurityErrorCode;
 import com.dearhyunji.guest.myplan.domain.MyPlan;
 import com.dearhyunji.guest.myplan.domain.MyPlanErrorCode;
 import com.dearhyunji.guest.myplan.domain.MyPlanItem;
+import com.dearhyunji.guest.myplan.domain.MyPlanOptimizeUse;
 import com.dearhyunji.guest.myplan.dto.MyPlanCandidateResponse;
 import com.dearhyunji.guest.myplan.dto.MyPlanDayResponse;
 import com.dearhyunji.guest.myplan.dto.MyPlanResponse;
 import com.dearhyunji.guest.myplan.dto.MyPlanSaveRequest;
 import com.dearhyunji.guest.myplan.dto.MyPlanVisit;
+import com.dearhyunji.guest.myplan.repository.MyPlanOptimizeUseRepository;
 import com.dearhyunji.guest.myplan.repository.MyPlanRepository;
 import com.dearhyunji.guest.profile.domain.GuestProfileErrorCode;
 import com.dearhyunji.guest.profile.service.port.GuestProfileReader;
@@ -51,6 +53,7 @@ public class MyPlanService {
     private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
 
     private final MyPlanRepository myPlanRepository;
+    private final MyPlanOptimizeUseRepository optimizeUseRepository;
     private final TripRequestRepository tripRequestRepository;
     private final GuestProfileReader guestProfileReader;
     private final MyPlanCandidateLoader candidateLoader;
@@ -59,6 +62,7 @@ public class MyPlanService {
     private final Clock clock;
 
     public MyPlanService(MyPlanRepository myPlanRepository,
+            MyPlanOptimizeUseRepository optimizeUseRepository,
             TripRequestRepository tripRequestRepository,
             GuestProfileReader guestProfileReader,
             MyPlanCandidateLoader candidateLoader,
@@ -66,6 +70,7 @@ public class MyPlanService {
             PlatformTransactionManager transactionManager,
             Clock clock) {
         this.myPlanRepository = myPlanRepository;
+        this.optimizeUseRepository = optimizeUseRepository;
         this.tripRequestRepository = tripRequestRepository;
         this.guestProfileReader = guestProfileReader;
         this.candidateLoader = candidateLoader;
@@ -244,7 +249,10 @@ public class MyPlanService {
         List<MyPlanCandidateResponse> rows = candidates.all().stream()
                 .map(MyPlanService::candidate)
                 .toList();
-        return new MyPlanResponse(String.valueOf(request.getId()), title(request), dayRows, rows, selected, times, visits);
+        long used = optimizeUseRepository.countByGuestProfileIdAndTripRequestId(request.getGuestProfileId(),
+                request.getId());
+        return new MyPlanResponse(String.valueOf(request.getId()), title(request), dayRows, rows, selected, times, visits,
+                MyPlanOptimizeUse.freeLeft(used));
     }
 
     private static MyPlanCandidateResponse candidate(MyPlanCandidates.Candidate candidate) {
@@ -252,7 +260,8 @@ public class MyPlanService {
         boolean open = candidate.selectable();
         return new MyPlanCandidateResponse(String.valueOf(slot.slotId()), String.valueOf(slot.proposalId()),
                 candidate.day(), slot.time(), PlaceCategoryValue.from(slot.category()), candidate.plannerLabel(),
-                open ? slot.name() : null, open ? null : slot.hint(), open);
+                open ? slot.name() : null, open ? null : slot.hint(), open,
+                open ? slot.kakaoPlaceId() : null, open ? slot.note() : null);
     }
 
     private String title(TripRequest request) {

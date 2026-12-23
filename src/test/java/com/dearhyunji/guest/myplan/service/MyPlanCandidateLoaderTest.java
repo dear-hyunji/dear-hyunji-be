@@ -100,6 +100,6 @@ class MyPlanCandidateLoaderTest {
 
     private static MyPlanSlot slot(long slotId, long proposalId, boolean blind, String time) {
         return new MyPlanSlot(slotId, proposalId, START, time, PlaceCategory.RESTAURANT, blind, blind ? "힌트" : "",
-                "장소" + slotId, null, null);
+                "장소" + slotId, null, null, "kakao-" + slotId, "");
     }
 }

@@ -85,6 +85,6 @@ public class MyPlanSlotAdapter implements MyPlanSlotReader {
     private static MyPlanSlot toMyPlanSlot(ProposalSlot slot) {
         return new MyPlanSlot(slot.getId(), slot.getProposalId(), slot.getVisitDate(), slot.getVisitTime(),
                 slot.getCategory(), slot.isBlind(), slot.isBlind() ? slot.getHint() : "", slot.getName(),
-                slot.getLatitude(), slot.getLongitude());
+                slot.getLatitude(), slot.getLongitude(), slot.getKakaoPlaceId(), slot.getNote());
     }
 }

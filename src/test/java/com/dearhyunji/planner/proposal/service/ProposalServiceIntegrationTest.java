@@ -416,12 +416,30 @@ class ProposalServiceIntegrationTest {
                 null, "강원특별자치도 강릉시 경포로 1", null,
                 new BigDecimal("128.22345678"), new BigDecimal("37.22345678"),
                 "https://place.map.kakao.com/456", "", Set.of(), true)).id();
+        jdbcTemplate.update("update place_library_items set verification_status = 'PUBLIC_DATA_VERIFIED' where id = ?",
+                far);
         long proposalId = commandService.submit(plannerId, draft(requestId, 4,
                 List.of(library("a", far, true, 2), library("a2", near, false, 0)),
                 List.of(library("b", near, true, 3)),
                 List.of(library("c", near, false, 0))));
+        // verification은 제출 때 값이라, 제출 뒤 장소함이 바뀌어도 상세는 그대로다.
+        jdbcTemplate.update("update place_library_items set verification_status = 'KAKAO_ONLY' where id = ?", far);
+        jdbcTemplate.update("update place_library_items set verification_status = 'PUBLIC_DATA_VERIFIED' where id = ?",
+                near);
+
+        // 목록만 봐서는 읽음이 남지 않는다(봉한 카드의 동선 미리보기).
+        ProposalSummaryResponse card = receivedProposals.list(guestAccountId, requestId, ProposalListSort.LATEST)
+                .getFirst();
+        assertThat(card.unread()).isTrue();
+        assertThat(count("select count(*) from proposal_reads where guest_profile_id = ? and proposal_id = ?",
+                guestProfileId, proposalId)).isZero();
 
         ProposalDetailResponse before = receivedDetails.detail(guestAccountId, proposalId);
+        // 동선 미리보기는 상세 mapPos와 같은 규칙·같은 값이다(잠긴 칸은 대략 위치).
+        assertThat(card.routePreview()).isEqualTo(routeOf(before));
+        assertThat(card.routePreview().getFirst().points())
+                .containsExactly(new ProposalSummaryResponse.RoutePoint(90, 10, false),
+                        new ProposalSummaryResponse.RoutePoint(10, 90, true));
 
         assertThat(before.requestId()).isEqualTo(String.valueOf(requestId));
         assertThat(before.plannerLabel()).endsWith(" 현지");
@@ -443,6 +461,8 @@ class ProposalServiceIntegrationTest {
         assertThat(locked.price()).isEqualTo(2);
         assertThat(locked.category()).isEqualTo("식당");
         assertThat(locked.badge().kind()).isEqualTo("PASS");
+        // 배지 출처와 따로, 잠긴 칸도 영업신고(공공데이터) 확인 여부를 내려 준다.
+        assertThat(locked.verification()).isEqualTo("PUBLIC_DATA_VERIFIED");
         assertThat(locked.mapPos().x() % 10).isZero();
         assertThat(locked.mapPos().y() % 10).isZero();
         ProposalDetailResponse.Slot open = day1.slots().get(1);
@@ -452,6 +472,7 @@ class ProposalServiceIntegrationTest {
         assertThat(open.place().name()).isEqualTo("장소함 카페");
         assertThat(open.place().category()).isEqualTo("카페");
         assertThat(open.place().note()).isEqualTo("추천 문구");
+        assertThat(open.verification()).isEqualTo("KAKAO_ONLY");
         // 먼 식당이 북동쪽(x 큼, y 작음), 장소함 카페가 남서쪽이다.
         assertThat(locked.mapPos()).isEqualTo(new ProposalDetailResponse.MapPos(90, 10));
         assertThat(open.mapPos()).isEqualTo(new ProposalDetailResponse.MapPos(10, 90));
@@ -465,6 +486,8 @@ class ProposalServiceIntegrationTest {
         unlockService.unlockSlot(guestAccountId, IdempotencyKey.from("detail-" + UUID.randomUUID()), proposalId,
                 Long.parseLong(locked.id()));
         ProposalDetailResponse after = receivedDetails.detail(guestAccountId, proposalId);
+        assertThat(receivedProposals.list(guestAccountId, requestId, ProposalListSort.LATEST).getFirst()
+                .routePreview()).isEqualTo(routeOf(after));
         assertThat(after.fullPriceNow()).isEqualTo(2);
         assertThat(after.lockedCount()).isEqualTo(1);
         ProposalDetailResponse.Slot opened = after.days().get(0).slots().get(0);
@@ -782,7 +805,7 @@ class ProposalServiceIntegrationTest {
     }
 
     @Test
-    void 의뢰서_수정은_임시저장_제안서를_지우고_제출된_제안이_있으면_REQUEST_LOCKED() {
+    void 의뢰서_수정은_임시저장을_새_날짜로_옮겨_안내를_붙이고_제출된_제안이_있으면_REQUEST_LOCKED() {
         long plannerId = planner();
         String guestProvider = "proposal-guest-" + UUID.randomUUID();
         long guestAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, guestProvider);
@@ -792,12 +815,71 @@ class ProposalServiceIntegrationTest {
 
         commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
                 List.of(library("a", placeId, false, 0)), List.of(), List.of()));
-        tripRequestCommandService.revise(guestAccountId, requestId, input());
-        assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isZero();
+        // 권역·날짜가 그대로인 수정: 같은 작업본이 그대로 남고 안내도 없다.
+        long draftId = count("select id from proposals where trip_request_id = ?", requestId);
+        tripRequestCommandService.revise(guestAccountId, requestId, notesChangedInput());
+        ProposalDraftDto same = commandService.getDraft(plannerId, requestId);
+        assertThat(same.id()).isEqualTo(String.valueOf(draftId));
+        assertThat(same.days()).extracting(day -> day.items().size()).containsExactly(1, 0, 0);
+        assertThat(same.notice()).isNull();
+        // 다른 권역 날짜만 바뀐 수정: 권역 줄은 다시 만들지만 내 권역 날짜가 그대로라 칸도 그대로, 안내도 없다.
+        tripRequestCommandService.revise(guestAccountId, requestId, datesChangedInput());
+        ProposalDraftDto otherLeg = commandService.getDraft(plannerId, requestId);
+        assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isOne();
+        assertThat(otherLeg.days()).extracting(day -> day.items().size()).containsExactly(1, 0, 0);
+        assertThat(otherLeg.notice()).isNull();
 
         commandService.submit(plannerId, fullDraft(requestId, placeId, 0));
         expectCode(() -> tripRequestCommandService.revise(guestAccountId, requestId, input()), "REQUEST_LOCKED");
         expectCode(() -> tripRequestCommandService.delete(guestAccountId, requestId), "REQUEST_LOCKED");
+    }
+
+    @Test
+    void 의뢰서_날짜가_바뀌면_임시저장은_Day_순서대로_옮기고_줄어든_날의_칸은_마지막_날에_붙인다() {
+        long plannerId = planner();
+        String guestProvider = "proposal-move-" + UUID.randomUUID();
+        long guestAccountId = accountLinkService.findOrCreateAccount(AuthProvider.GOOGLE, guestProvider);
+        guestFixture.guestProfile(guestProvider);
+        long requestId = tripRequestCommandService.create(guestAccountId, input());
+        long placeId = libraryPlace(plannerId, "move-place", Set.of(), true);
+        commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
+                List.of(library("a", placeId, false, 0)),
+                List.of(library("b", placeId, false, 0)),
+                List.of(library("c", placeId, false, 0))));
+        long before = count("select id from proposals where trip_request_id = ?", requestId);
+
+        // 내 권역 기간을 하루 늦추고 하루 줄인다(3일 → 2일).
+        tripRequestCommandService.revise(guestAccountId, requestId, new TripRequestInput(
+                List.of(new TripRegionInput(String.valueOf(zoneIds.get(0)), base.plusDays(1), base.plusDays(2)),
+                        new TripRegionInput(String.valueOf(zoneIds.get(1)), base.plusDays(2), base.plusDays(4))),
+                2, 1, List.of("힐링", "먹거리"), 150000, List.of("렌터카"), "조용한 곳", List.of(), null));
+
+        ProposalDraftDto moved = commandService.getDraft(plannerId, requestId);
+        assertThat(moved.id()).isNotEqualTo(String.valueOf(before));
+        assertThat(moved.days()).extracting(DraftDayDto::date)
+                .containsExactly(base.plusDays(1).toString(), base.plusDays(2).toString());
+        assertThat(moved.days()).extracting(day -> day.items().stream().map(DraftItemDto::id).toList())
+                .containsExactly(List.of("a"), List.of("b", "c"));
+        assertThat(moved.notice()).isEqualTo("여행자가 여행 날짜를 "
+                + label(base) + "~" + label(base.plusDays(2)) + "에서 "
+                + label(base.plusDays(1)) + "~" + label(base.plusDays(2)) + "(으)로 바꿨어요. "
+                + "작업 중이던 장소는 Day 순서대로 새 날짜에 옮겨 두었어요. 요일이 바뀌었을 수 있으니 휴무·영업 시간을 다시 확인해 주세요. "
+                + "줄어든 날의 장소 1곳은 Day 2 끝에 붙여 두었어요.");
+
+        // 옮긴 작업본을 그대로 다시 저장하면 안내는 사라진다.
+        ProposalDraftDto saved = commandService.saveDraft(plannerId, requestId, moved);
+        assertThat(saved.notice()).isNull();
+        assertThat(commandService.getDraft(plannerId, requestId).notice()).isNull();
+
+        // 내 권역이 의뢰서에서 빠지면 그 임시저장은 버린다.
+        tripRequestCommandService.revise(guestAccountId, requestId, new TripRequestInput(
+                List.of(new TripRegionInput(String.valueOf(zoneIds.get(1)), base, base.plusDays(2))),
+                2, 1, List.of("힐링"), 150000, List.of(), "", List.of(), null));
+        assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isZero();
+    }
+
+    static String label(LocalDate date) {
+        return date.getMonthValue() + "월 " + date.getDayOfMonth() + "일";
     }
 
     @Test
@@ -832,22 +914,23 @@ class ProposalServiceIntegrationTest {
         List<Object> results = concurrently(
                 () -> commandService.submit(plannerId, fullDraft(requestId, placeId, 0)),
                 () -> {
-                    tripRequestCommandService.revise(guestAccountId, requestId, input());
+                    tripRequestCommandService.revise(guestAccountId, requestId, datesChangedInput());
                     return "revised";
                 });
 
         Object submit = results.get(0);
         Object revise = results.get(1);
         if (submit instanceof Long) {
-            // 제출이 먼저: 의뢰서는 제안을 받아 잠긴다.
-            assertThat(revise).isEqualTo("REQUEST_LOCKED");
+            // 제출이 먼저면 의뢰서가 잠기고, 수정이 먼저 끝났으면 새 날짜로 옮긴 작업본으로 제출된다.
+            assertThat(revise).isIn("REQUEST_LOCKED", "revised");
             assertThat(count("select count(*) from proposals where trip_request_id = ? and status = 'SUBMITTED'",
                     requestId)).isOne();
         } else {
-            // 수정이 먼저: 임시저장은 지워지고, 제출은 바뀐 권역 줄 때문에 404로 끝난다(새로고침 후 다시 작성).
+            // 수정이 먼저: 임시저장은 새 권역 줄로 옮겨지고, 옛 제안서를 붙잡은 제출은 404로 끝난다(새로고침 후 다시 제출).
             assertThat(revise).isEqualTo("revised");
             assertThat(submit).isIn("NOT_FOUND", "INVALID_PROPOSAL_DRAFT");
-            assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isZero();
+            assertThat(count("select count(*) from proposals where trip_request_id = ? and status = 'DRAFT'",
+                    requestId)).isOne();
         }
     }
 
@@ -1154,6 +1237,18 @@ class ProposalServiceIntegrationTest {
                 2, 1, List.of("힐링", "먹거리"), 150000, List.of("렌터카"), "조용한 곳", List.of(), null);
     }
 
+    TripRequestInput notesChangedInput() {
+        return new TripRequestInput(input().regions(), 2, 1, List.of("먹거리", "힐링"), 200000, List.of("렌터카"),
+                "조용한 곳, 아침은 가볍게", List.of(), null);
+    }
+
+    TripRequestInput datesChangedInput() {
+        return new TripRequestInput(
+                List.of(new TripRegionInput(String.valueOf(zoneIds.get(0)), base, base.plusDays(2)),
+                        new TripRegionInput(String.valueOf(zoneIds.get(1)), base.plusDays(2), base.plusDays(5))),
+                2, 1, List.of("힐링", "먹거리"), 150000, List.of("렌터카"), "조용한 곳", List.of(), null);
+    }
+
     long libraryPlace(long plannerId, String kakaoPlaceId, Set<ClosedDay> closedDays, boolean confirmed) {
         return libraryPlace(plannerId, kakaoPlaceId, PlaceCategory.CAFE, closedDays, confirmed);
     }
@@ -1241,5 +1336,14 @@ class ProposalServiceIntegrationTest {
         assertThatThrownBy(call::run)
                 .isInstanceOf(ApiException.class)
                 .satisfies(exception -> assertThat(((ApiException) exception).errorCode().code()).isEqualTo(code));
+    }
+
+    private static List<ProposalSummaryResponse.RouteDay> routeOf(ProposalDetailResponse detail) {
+        return detail.days().stream()
+                .map(day -> new ProposalSummaryResponse.RouteDay(day.day(), day.slots().stream()
+                        .map(slot -> new ProposalSummaryResponse.RoutePoint(slot.mapPos().x(), slot.mapPos().y(),
+                                slot.unlocked()))
+                        .toList()))
+                .toList();
     }
 }

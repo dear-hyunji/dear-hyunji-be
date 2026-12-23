@@ -3,6 +3,7 @@ package com.dearhyunji.guest.myplan.service;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -14,7 +15,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -23,14 +26,23 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import com.dearhyunji.common.exception.ApiException;
+import com.dearhyunji.common.idempotency.IdempotencyErrorCode;
+import com.dearhyunji.common.idempotency.IdempotencyKey;
 import com.dearhyunji.common.llm.LlmCallGuard;
 import com.dearhyunji.common.llm.LlmClient;
 import com.dearhyunji.guest.myplan.domain.MyPlanErrorCode;
+import com.dearhyunji.guest.myplan.domain.MyPlanOptimizeUse;
 import com.dearhyunji.guest.myplan.dto.MyPlanOrderRequest;
 import com.dearhyunji.guest.myplan.dto.MyPlanOrderResponse;
+import com.dearhyunji.guest.myplan.dto.MyPlanOrderResponse.Route;
+import com.dearhyunji.guest.myplan.repository.MyPlanOptimizeUseRepository;
 import com.dearhyunji.guest.myplan.service.port.MyPlanSlot;
 import com.dearhyunji.guest.triprequest.domain.TripPurpose;
 import com.dearhyunji.guest.triprequest.domain.TripRequest;
+import com.dearhyunji.guest.triprequest.domain.Transport;
+import com.dearhyunji.guest.wallet.domain.LedgerKind;
+import com.dearhyunji.guest.wallet.domain.WalletErrorCode;
+import com.dearhyunji.guest.wallet.service.WalletLedgerService;
 import com.dearhyunji.planner.library.dto.PlaceCategoryValue;
 
 @Service
@@ -70,12 +82,18 @@ public class MyPlanOrderService {
     private final LlmClient llmClient;
     private final LlmCallGuard<MyPlanOrderResponse> callGuard;
     private final ObjectMapper objectMapper;
+    private final MyPlanOptimizeUseRepository useRepository;
+    private final WalletLedgerService walletLedgerService;
     private final TransactionTemplate readTransaction;
+    private final TransactionTemplate writeTransaction;
+    private final Clock clock;
 
     public MyPlanOrderService(MyPlanService myPlanService,
             MyPlanCandidateLoader candidateLoader,
             LlmClient llmClient,
             ObjectMapper objectMapper,
+            MyPlanOptimizeUseRepository useRepository,
+            WalletLedgerService walletLedgerService,
             PlatformTransactionManager transactionManager,
             Clock clock) {
         this.myPlanService = myPlanService;
@@ -83,29 +101,122 @@ public class MyPlanOrderService {
         this.llmClient = llmClient;
         this.callGuard = new LlmCallGuard<>(clock, CACHE_TTL, MAX_CACHE_ENTRIES, LIMIT_WINDOW, CALLS_PER_WINDOW);
         this.objectMapper = objectMapper;
+        this.useRepository = useRepository;
+        this.walletLedgerService = walletLedgerService;
         this.readTransaction = new TransactionTemplate(transactionManager);
         this.readTransaction.setReadOnly(true);
+        this.writeTransaction = new TransactionTemplate(transactionManager);
+        this.clock = clock;
     }
 
-    public MyPlanOrderResponse order(long accountId, long tripRequestId, MyPlanOrderRequest body) {
+    /**
+     * AI가 순서를 짠 경우만 일정당 {@value MyPlanOptimizeUse#FREE_USES}번 무료로 세고, 그 뒤로는 1번에 1도장(ROUTE_OPTIMIZE)을 낸다.
+     * AI를 못 써서 가까운 곳부터 정렬한 경우·같은 입력 캐시·칸 2개 미만은 세지도 차감하지도 않는다.
+     * 같은 Idempotency-Key로 다시 오면 칸을 다시 따지지 않고 저장한 응답을 그대로 돌려준다(다른 내용이면 409).
+     * 무료가 끝났는데 도장이 없으면 AI를 부르기 전에 402. 시간당 한도에 걸려 AI를 안 부를 때는 무료 정렬이라 402가 아니다.
+     */
+    public MyPlanOrderResponse order(long accountId, long tripRequestId, IdempotencyKey key, MyPlanOrderRequest body) {
+        String requestHash = IdempotencyKey.requestHash("tripRequestId=" + tripRequestId + "&body="
+                + objectMapper.writeValueAsString(body));
+        long guestProfileId = myPlanService.guestProfileId(accountId);
+        // 같은 키 재요청은 그 사이 칸이 바뀌었어도 처음 응답을 돌려준다(이미 냈을 수 있다).
+        Optional<MyPlanOrderResponse> replayed = readTransaction.execute(
+                status -> replay(guestProfileId, key, requestHash));
+        if (replayed.isPresent()) {
+            return replayed.get();
+        }
         DayInput input = readTransaction.execute(status -> dayInput(accountId, tripRequestId, body));
         List<MyPlanSlot> visits = input.visits();
         List<String> ids = visits.stream().map(slot -> String.valueOf(slot.slotId())).toList();
         if (visits.size() < 2) {
-            return new MyPlanOrderResponse(ids, "");
+            return free(input, MyPlanOrderResponse.of(ids, ""));
         }
         String userData = userData(input);
         String llmInput = SYSTEM_PROMPT + "\n" + userData;
         Optional<MyPlanOrderResponse> cached = callGuard.cached(accountId, llmInput);
         if (cached.isPresent()) {
-            return cached.get();
+            return free(input, cached.get());
         }
         if (!callGuard.tryAcquire(accountId)) {
-            return fallback(input);
+            return free(input, fallback(input));
         }
+        requireStampsIfPaid(input);
         Optional<MyPlanOrderResponse> ordered = parse(llmClient.completeJson(SYSTEM_PROMPT, userData), ids);
-        ordered.ifPresent(found -> callGuard.remember(accountId, llmInput, found));
-        return ordered.orElseGet(() -> fallback(input));
+        if (ordered.isEmpty()) {
+            return free(input, fallback(input));
+        }
+        MyPlanOrderResponse charged = charge(input, key, requestHash, ordered.get());
+        // 차감까지 끝난 답만 캐시한다. 402로 끝난 답을 캐시하면 같은 입력으로 다시 보내 무료로 받아 갈 수 있다.
+        callGuard.remember(accountId, llmInput, MyPlanOrderResponse.of(charged.order(), charged.reason()));
+        return charged;
+    }
+
+    private Optional<MyPlanOrderResponse> replay(long guestProfileId, IdempotencyKey key, String requestHash) {
+        return useRepository.findByGuestProfileIdAndIdempotencyKey(guestProfileId, key.value())
+                .map(use -> {
+                    if (!use.matchesRequest(requestHash)) {
+                        throw new ApiException(IdempotencyErrorCode.IDEMPOTENCY_KEY_REUSED);
+                    }
+                    return objectMapper.readValue(use.getResponseJson(), MyPlanOrderResponse.class);
+                });
+    }
+
+    /** 무료 횟수가 끝났으면 AI를 부르기 전에 도장이 있는지 본다. 실제 차감은 charge가 지갑을 잠그고 다시 판단한다. */
+    private void requireStampsIfPaid(DayInput input) {
+        int stamps = readTransaction.execute(status -> MyPlanOptimizeUse.stampsFor(
+                useRepository.countByGuestProfileIdAndTripRequestId(input.guestProfileId(), input.tripRequestId())));
+        if (stamps > 0 && walletLedgerService.balance(input.guestProfileId()).total() < stamps) {
+            throw new ApiException(WalletErrorCode.INSUFFICIENT_STAMPS);
+        }
+    }
+
+    /** 지갑을 잠가 같은 여행자의 최적화·칸 열기와 줄 세운 뒤 횟수를 세고, 무료를 넘겼으면 1도장 낸다. */
+    private MyPlanOrderResponse charge(DayInput input, IdempotencyKey key, String requestHash,
+            MyPlanOrderResponse ordered) {
+        try {
+            return writeTransaction.execute(status -> {
+                walletLedgerService.lock(input.guestProfileId());
+                Optional<MyPlanOrderResponse> raced = replay(input.guestProfileId(), key, requestHash);
+                if (raced.isPresent()) {
+                    return raced.get();
+                }
+                long used = useRepository.countByGuestProfileIdAndTripRequestId(input.guestProfileId(),
+                        input.tripRequestId());
+                int stamps = MyPlanOptimizeUse.stampsFor(used);
+                Long ledgerEntryId = stamps == 0 ? null
+                        : walletLedgerService.spend(input.guestProfileId(), LedgerKind.ROUTE_OPTIMIZE, stamps, null)
+                                .ledgerEntryId();
+                MyPlanOrderResponse response = withRoute(input, ordered)
+                        .withUsage(MyPlanOptimizeUse.freeLeft(used + 1), stamps);
+                useRepository.saveAndFlush(MyPlanOptimizeUse.of(input.guestProfileId(), input.tripRequestId(),
+                        key.value(), requestHash, stamps, ledgerEntryId, objectMapper.writeValueAsString(response),
+                        LocalDateTime.now(clock)));
+                return response;
+            });
+        } catch (DataIntegrityViolationException raced) {
+            return readTransaction.execute(status -> replay(input.guestProfileId(), key, requestHash))
+                    .orElseThrow(() -> new ApiException(IdempotencyErrorCode.IDEMPOTENCY_IN_PROGRESS));
+        }
+    }
+
+    /** 세지 않는 정렬(칸 2개 미만·캐시·AI를 못 쓴 정렬). 남은 무료 횟수는 그대로다. */
+    private MyPlanOrderResponse free(DayInput input, MyPlanOrderResponse ordered) {
+        long used = readTransaction.execute(status ->
+                useRepository.countByGuestProfileIdAndTripRequestId(input.guestProfileId(), input.tripRequestId()));
+        return withRoute(input, ordered).withUsage(MyPlanOptimizeUse.freeLeft(used), 0);
+    }
+
+    /** before는 보낸 순서·시각, after는 새 순서에 그날 시각을 앞에서부터 붙인 것으로 비교한다. */
+    private static MyPlanOrderResponse withRoute(DayInput input, MyPlanOrderResponse ordered) {
+        Route before = MyPlanRoute.summarize(input.visits(), input.excludedTransports());
+        Map<String, MyPlanSlot> byId = new LinkedHashMap<>();
+        input.visits().forEach(slot -> byId.putIfAbsent(String.valueOf(slot.slotId()), slot));
+        List<MyPlanSlot> afterVisits = ordered.order().stream().map(byId::get).toList();
+        Route after = MyPlanRoute.summarize(afterVisits, input.excludedTransports());
+        List<String> intents = afterVisits.size() == input.slotTimes().size()
+                ? MyPlanRoute.intents(before, after, afterVisits, input.slotTimes())
+                : List.of();
+        return ordered.withRoute(before, after, intents);
     }
 
     private static MyPlanOrderResponse fallback(DayInput input) {
@@ -114,12 +225,12 @@ public class MyPlanOrderService {
         if (hasAdjacentRepeat(route)) {
             route = visits.stream().map(slot -> String.valueOf(slot.slotId())).toList();
         }
-        return new MyPlanOrderResponse(route, FALLBACK_REASON);
+        return MyPlanOrderResponse.of(route, FALLBACK_REASON);
     }
 
     /** visits는 방문 하나하나(같은 칸이 여러 번 올 수 있음), slotTimes는 그날 시각을 정렬한 목록. */
-    private record DayInput(List<String> purposes, List<MyPlanSlot> visits, List<String> visitTimes,
-            List<String> slotTimes) {
+    private record DayInput(long guestProfileId, long tripRequestId, List<String> purposes, List<MyPlanSlot> visits,
+            List<String> visitTimes, List<String> slotTimes, Set<Transport> excludedTransports) {
     }
 
     private DayInput dayInput(long accountId, long tripRequestId, MyPlanOrderRequest body) {
@@ -138,7 +249,8 @@ public class MyPlanOrderService {
         List<String> visitTimes = List.copyOf(slotTimes);
         slotTimes.sort(Comparator.naturalOrder());
         List<String> purposes = request.getPurposes().stream().map(TripPurpose::label).toList();
-        return new DayInput(purposes, visits, visitTimes, slotTimes);
+        return new DayInput(guestProfileId, tripRequestId, purposes, visits, visitTimes, slotTimes,
+                request.getExcludedTransports());
     }
 
     private static List<MyPlanService.Visit> requestedVisits(MyPlanOrderRequest body, long days) {
@@ -212,7 +324,7 @@ public class MyPlanOrderService {
         if (reason.length() > MAX_REASON_LENGTH) {
             reason = reason.substring(0, MAX_REASON_LENGTH);
         }
-        return Optional.of(new MyPlanOrderResponse(List.copyOf(parsed.order()), reason));
+        return Optional.of(MyPlanOrderResponse.of(List.copyOf(parsed.order()), reason));
     }
 
     private static boolean sameVisits(List<String> ids, List<String> order) {

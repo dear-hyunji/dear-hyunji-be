@@ -15,8 +15,14 @@ public record ProposalDraftDto(
         @Schema(description = "의뢰서 ID") String requestId,
         List<DraftDayDto> days,
         @Schema(description = "전체 열기 가격(도장). 가린 칸 가격 합계 이하") Integer fullPrice,
-        @Schema(description = "열람됐거나 의뢰서가 마감돼 더 고칠 수 없음") Boolean locked
+        @Schema(description = "열람됐거나 의뢰서가 마감돼 더 고칠 수 없음") Boolean locked,
+        @Schema(description = "여행자가 의뢰서를 고쳐 서버가 작업본을 옮겼을 때 보여 줄 안내. 다시 저장하면 사라진다. "
+                + "저장 요청에서는 무시한다", nullable = true) String notice
 ) {
+
+    public ProposalDraftDto(String id, String requestId, List<DraftDayDto> days, Integer fullPrice, Boolean locked) {
+        this(id, requestId, days, fullPrice, locked, null);
+    }
 
     public record DraftDayDto(
             Integer day,

@@ -107,7 +107,7 @@ public class ProposalValidator {
                 } else if (item.response() == null || item.response().isBlank()) {
                     aiChecks++;
                     items.add(new ItemValidation(item.id(), CHECK, "AI",
-                            "확인 필요 · ‘" + flag.condition() + "’와 겹칠 수 있어요. " + flag.reason(), true));
+                            "확인 필요 · ‘" + flag.condition() + "’와 어긋날 수 있어요. " + flag.reason(), true));
                 } else {
                     items.add(new ItemValidation(item.id(), PASS, "AI", "통과 · AI 판단 (대응 방법 확인)", true));
                 }
@@ -291,6 +291,17 @@ public class ProposalValidator {
         return violations > 0
                 ? new Step(label, "위반 " + violations, VIOLATION)
                 : new Step(label, "통과", PASS);
+    }
+
+    /** 칸 ID별 공공데이터(인허가) 확인 상태. 제출 때 칸에 남긴다. 장소함에 없거나 지금 쓸 수 없는 장소는 KAKAO_ONLY. */
+    public Map<String, PlaceVerificationStatus> verifications(long plannerId, DraftContent content) {
+        Map<Long, OwnedPlaceSnapshot> places = libraryPlaces(plannerId, content);
+        Map<String, PlaceVerificationStatus> result = new HashMap<>();
+        for (DraftContent.Item item : content.allItems()) {
+            OwnedPlaceSnapshot place = item.source() == SlotSource.LIBRARY ? places.get(item.libraryPlaceId()) : null;
+            result.put(item.id(), place == null ? PlaceVerificationStatus.KAKAO_ONLY : place.verificationStatus());
+        }
+        return result;
     }
 
     /** 영업 상태·공공데이터 확인 여부는 작업본에 저장하지 않으므로 검증할 때 장소함에서 지금 값을 읽는다. */

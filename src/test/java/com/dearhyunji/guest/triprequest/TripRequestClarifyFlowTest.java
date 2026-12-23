@@ -98,6 +98,31 @@ class TripRequestClarifyFlowTest {
     }
 
     @Test
+    void 뺀_이동수단을_같이_보내면_요청사항과_어긋나는_곳을_묻고_없는_이동수단은_400() throws Exception {
+        MockHttpSession session = loginWithSetup("clarify-transport");
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of("""
+                {"questions":[{"quote":"택시를 꼭 타고 싶어요","question":"택시를 빼 두셨는데 타실 건가요?",
+                  "options":["택시도 탈래요","택시는 안 탈래요"]}]}
+                """));
+
+        mockMvc.perform(withCsrf(post("/api/trip-requests/clarify").session(session))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"notes\":\"택시를 꼭 타고 싶어요\",\"excludedTransports\":[\"택시\",\"배\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].quote").value("택시를 꼭 타고 싶어요"))
+                .andExpect(jsonPath("$[0].options[1]").value("택시는 안 탈래요"));
+        verify(llmClient).completeJson(anyString(),
+                argThat(data -> data.contains("\"excludedTransports\":[\"배\",\"택시\"]")));
+
+        mockMvc.perform(withCsrf(post("/api/trip-requests/clarify").session(session))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"notes\":\"택시\",\"excludedTransports\":[\"순간이동\"]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_TRANSPORT"));
+    }
+
+    @Test
     void 같은_메모는_10분_동안_다시_부르지_않고_1시간_10번을_넘으면_429() throws Exception {
         MockHttpSession session = loginWithSetup("clarify-limit");
         when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of("{\"questions\":[]}"));

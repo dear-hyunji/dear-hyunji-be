@@ -6,6 +6,8 @@ public enum LedgerKind {
     BONUS,
     UNLOCK_ALL,
     UNLOCK_SLOT,
+    /** 내 일정 동선 최적화. 일정당 무료 횟수를 넘긴 뒤 1번에 1도장. 현지 정산에는 들어가지 않는다. */
+    ROUTE_OPTIMIZE,
     REVERSAL;
 
     public boolean isCredit() {
@@ -13,6 +15,6 @@ public enum LedgerKind {
     }
 
     public boolean isSpend() {
-        return this == UNLOCK_ALL || this == UNLOCK_SLOT;
+        return this == UNLOCK_ALL || this == UNLOCK_SLOT || this == ROUTE_OPTIMIZE;
     }
 }

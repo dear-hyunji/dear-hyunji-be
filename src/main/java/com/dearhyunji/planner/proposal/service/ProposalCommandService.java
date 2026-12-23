@@ -28,6 +28,7 @@ import com.dearhyunji.guest.triprequest.service.port.ProposalTarget;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestProposalGate;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestReader;
 import com.dearhyunji.guest.triprequest.service.port.TripRequestView;
+import com.dearhyunji.planner.library.domain.PlaceVerificationStatus;
 import com.dearhyunji.planner.profile.service.port.RegisteredRegionReader;
 import com.dearhyunji.planner.proposal.domain.BadgeKind;
 import com.dearhyunji.planner.proposal.domain.BadgeSource;
@@ -255,6 +256,7 @@ public class ProposalCommandService {
         }
         Map<String, ItemValidation> badges = validation.items().stream()
                 .collect(Collectors.toMap(ItemValidation::itemId, Function.identity()));
+        Map<String, PlaceVerificationStatus> verifications = validator.verifications(plannerId, content);
         proposal.submit(json, content.fullPrice(), fitScore(plannerId, requestView, content, badges), now);
 
         slotRepository.deleteByProposalId(proposal.getId());
@@ -264,7 +266,8 @@ public class ProposalCommandService {
                 DraftContent.Item item = day.items().get(i);
                 ItemValidation badge = badges.get(item.id());
                 slots.add(ProposalSlot.of(proposal.getId(), day, i + 1, item,
-                        BadgeKind.valueOf(badge.kind()), BadgeSource.valueOf(badge.source()), now));
+                        BadgeKind.valueOf(badge.kind()), BadgeSource.valueOf(badge.source()),
+                        verifications.get(item.id()), now));
             }
         }
         slotRepository.saveAll(slots);
@@ -359,11 +362,11 @@ public class ProposalCommandService {
     }
 
     private static List<LocalDate> dates(TripRequestView view) {
-        return dates(view.regionStartDate(), view.regionEndDate());
+        return DraftAssembler.dates(view);
     }
 
     private static List<LocalDate> dates(LocalDate startDate, LocalDate endDate) {
-        return startDate.datesUntil(endDate.plusDays(1)).toList();
+        return DraftAssembler.dates(startDate, endDate);
     }
 
     private static long parseRequestId(String value) {
