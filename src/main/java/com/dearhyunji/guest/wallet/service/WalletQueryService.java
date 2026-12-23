@@ -116,6 +116,7 @@ public class WalletQueryService {
             case REVERSAL -> joined(row.originalKind() == null ? "" : title(row.originalKind()) + " 취소",
                     trip(row));
             case UNLOCK_ALL, UNLOCK_SLOT -> trip(row);
+            case ROUTE_OPTIMIZE -> "내 일정";
         };
     }
 
@@ -143,6 +144,7 @@ public class WalletQueryService {
             case BONUS -> "보너스 적립";
             case UNLOCK_ALL -> "제안서 전체 열기";
             case UNLOCK_SLOT -> "칸 열기";
+            case ROUTE_OPTIMIZE -> "동선 최적화";
             case REVERSAL -> "되돌림";
         };
     }

@@ -10,6 +10,8 @@ import com.dearhyunji.planner.library.domain.PlaceCategory;
  *
  * @param hint 가린 칸의 힌트. 공개 칸이면 빈 문자열
  * @param name 장소 이름. 가린 칸도 들어오며 열람 여부는 MyPlan이 판단한다
+ * @param kakaoPlaceId 카카오 장소 ID. 가린 칸도 들어오며 열람 여부는 MyPlan이 판단한다
+ * @param note 현지가 칸에 적은 한 줄 설명. 가린 칸도 들어오며 열람 여부는 MyPlan이 판단한다
  */
 public record MyPlanSlot(
         long slotId,
@@ -21,6 +23,8 @@ public record MyPlanSlot(
         String hint,
         String name,
         BigDecimal latitude,
-        BigDecimal longitude
+        BigDecimal longitude,
+        String kakaoPlaceId,
+        String note
 ) {
 }

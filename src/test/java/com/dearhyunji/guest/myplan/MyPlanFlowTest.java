@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -12,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -25,6 +27,7 @@ import com.dearhyunji.auth.domain.AuthProvider;
 import com.dearhyunji.auth.service.AccountLinkService;
 import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.ErrorCode;
+import com.dearhyunji.common.idempotency.IdempotencyErrorCode;
 import com.dearhyunji.common.idempotency.IdempotencyKey;
 import com.dearhyunji.common.llm.LlmClient;
 import com.dearhyunji.common.security.SecurityErrorCode;
@@ -43,6 +46,7 @@ import com.dearhyunji.guest.triprequest.dto.TripRegionInput;
 import com.dearhyunji.guest.triprequest.dto.TripRequestInput;
 import com.dearhyunji.guest.triprequest.service.TripRequestCommandService;
 import com.dearhyunji.guest.wallet.domain.LedgerKind;
+import com.dearhyunji.guest.wallet.domain.WalletErrorCode;
 import com.dearhyunji.guest.wallet.service.WalletLedgerService;
 import com.dearhyunji.support.GuestFixture;
 
@@ -94,16 +98,22 @@ class MyPlanFlowTest {
         assertThat(cafe.name()).isEqualTo("비밀카페");
         assertThat(cafe.hint()).isNull();
         assertThat(cafe.plannerLabel()).isEqualTo(zoneName() + " 현지");
+        // 연 칸은 카카오 장소 ID와 현지 설명이 온다(여러 현지가 같은 곳을 추천했는지 세는 데 쓴다).
+        assertThat(cafe.placeKey()).isEqualTo("kakao-" + f.proposal + "-1-2");
+        assertThat(cafe.note()).isEqualTo("비밀카페 설명");
         MyPlanCandidateResponse spot = candidate(plan, f.secretSpot);
         assertThat(spot.selectable()).isFalse();
         assertThat(spot.name()).isNull();
         assertThat(spot.hint()).isEqualTo("숨은 명소");
+        assertThat(spot.placeKey()).isNull();
+        assertThat(spot.note()).isNull();
         assertThat(spot.day()).isEqualTo(2);
         // 아무 칸도 열지 않은 다른 제안서의 공개 칸도 결제 없이 고를 수 있다.
         MyPlanCandidateResponse other = candidate(plan, f.otherProposalSlot);
         assertThat(other.selectable()).isTrue();
         assertThat(other.name()).isEqualTo("다른카페");
         assertThat(plan.selected()).containsOnlyKeys(1, 2).allSatisfy((day, ids) -> assertThat(ids).isEmpty());
+        assertThat(plan.optimizeFreeLeft()).isEqualTo(3);
     }
 
     @Test
@@ -198,7 +208,7 @@ class MyPlanFlowTest {
                 "{\"order\":[\"" + f.lunch + "\",\"" + f.secretCafe + "\"],"
                         + "\"reason\":\"  점심식당에서 먹고 가까운 비밀카페로 가요.  \"}"));
 
-        MyPlanOrderResponse result = orderService.order(f.guest.accountId, f.trip,
+        MyPlanOrderResponse result = orderService.order(f.guest.accountId, f.trip, key(),
                 new MyPlanOrderRequest(1, List.of(id(f.secretCafe), id(f.lunch)), Map.of(id(f.lunch), "13:10")));
 
         assertThat(result.order()).containsExactly(id(f.lunch), id(f.secretCafe));
@@ -219,7 +229,7 @@ class MyPlanFlowTest {
         when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
                 "{\"order\":[\"" + cafe + "\",\"" + lunch + "\",\"" + lunch + "\"],\"reason\":\"붙여 둠\"}"));
 
-        MyPlanOrderResponse result = orderService.order(f.guest.accountId, f.trip, MyPlanOrderRequest.ofVisits(1,
+        MyPlanOrderResponse result = orderService.order(f.guest.accountId, f.trip, key(), MyPlanOrderRequest.ofVisits(1,
                 List.of(new MyPlanVisit(lunch, "12:00"), new MyPlanVisit(cafe, "15:00"),
                         new MyPlanVisit(lunch, "19:00"))));
 
@@ -229,7 +239,7 @@ class MyPlanFlowTest {
         verify(llmClient).completeJson(anyString(), userData.capture());
         assertThat(userData.getValue()).contains("\"visits\":2", "\"slotTimes\":[\"12:00\",\"15:00\",\"19:00\"]");
 
-        assertError(() -> orderService.order(f.guest.accountId, f.trip, MyPlanOrderRequest.ofVisits(1,
+        assertError(() -> orderService.order(f.guest.accountId, f.trip, key(), MyPlanOrderRequest.ofVisits(1,
                 List.of(new MyPlanVisit(lunch, null), new MyPlanVisit(lunch, null)))), MyPlanErrorCode.INVALID_MY_PLAN);
     }
 
@@ -240,9 +250,9 @@ class MyPlanFlowTest {
         when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.empty());
         List<String> ids = List.of(id(f.secretCafe), id(f.lunch), id(f.secretStay));
 
-        assertThat(orderService.order(f.guest.accountId, f.trip, new MyPlanOrderRequest(1, ids)).order())
+        assertThat(orderService.order(f.guest.accountId, f.trip, key(), new MyPlanOrderRequest(1, ids)).order())
                 .containsExactly(id(f.secretCafe), id(f.secretStay), id(f.lunch));
-        assertThat(orderService.order(f.guest.accountId, f.trip,
+        assertThat(orderService.order(f.guest.accountId, f.trip, key(),
                 new MyPlanOrderRequest(1, ids, Map.of(id(f.lunch), "08:00"))).order())
                 .containsExactly(id(f.lunch), id(f.secretStay), id(f.secretCafe));
     }
@@ -251,7 +261,7 @@ class MyPlanFlowTest {
     void 안_연_칸이_섞이면_LLM을_부르기_전에_403() {
         Fixture f = fixture("myplan-order-locked");
 
-        assertError(() -> orderService.order(f.guest.accountId, f.trip,
+        assertError(() -> orderService.order(f.guest.accountId, f.trip, key(),
                 new MyPlanOrderRequest(1, List.of(id(f.lunch), id(f.secretStay)))), MyPlanErrorCode.NOT_UNLOCKED);
 
         verify(llmClient, never()).completeJson(anyString(), anyString());
@@ -264,11 +274,139 @@ class MyPlanFlowTest {
         when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
                 "{\"order\":[\"" + f.lunch + "\"],\"reason\":\"하나만\"}"));
 
-        MyPlanOrderResponse result = orderService.order(f.guest.accountId, f.trip,
+        MyPlanOrderResponse result = orderService.order(f.guest.accountId, f.trip, key(),
                 new MyPlanOrderRequest(1, List.of(id(f.secretStay), id(f.lunch), id(f.secretCafe))));
 
         assertThat(result.order()).containsExactly(id(f.secretCafe), id(f.secretStay), id(f.lunch));
         assertThat(result.reason()).isEqualTo(MyPlanOrderService.FALLBACK_REASON);
+    }
+
+    @Test
+    void AI가_짠_최적화는_일정당_3번_무료이고_그_뒤로는_1도장이며_같은_키는_다시_내지_않는다() {
+        Fixture f = fixture("myplan-charge");
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
+                "{\"order\":[\"" + f.lunch + "\",\"" + f.secretCafe + "\"],\"reason\":\"점심 먹고 카페\"}"));
+        long before = balance(f.guest);
+
+        for (int i = 0; i < 3; i++) {
+            MyPlanOrderResponse free = orderService.order(f.guest.accountId, f.trip, key(), request(f, "13:0" + i));
+            assertThat(free.spent()).isZero();
+            assertThat(free.freeLeft()).isEqualTo(2 - i);
+        }
+        IdempotencyKey paidKey = key();
+        MyPlanOrderResponse paid = orderService.order(f.guest.accountId, f.trip, paidKey, request(f, "13:09"));
+
+        assertThat(paid.spent()).isOne();
+        assertThat(paid.freeLeft()).isZero();
+        assertThat(balance(f.guest)).isEqualTo(before - 1);
+        assertThat(routeOptimizeEntries(f.guest)).isOne();
+        assertThat(myPlanService.myPlan(f.guest.accountId, f.trip).optimizeFreeLeft()).isZero();
+
+        // 같은 키로 다시 오면 처음 응답을 그대로 돌려주고 다시 내지 않는다. 다른 내용이면 409.
+        assertThat(orderService.order(f.guest.accountId, f.trip, paidKey, request(f, "13:09"))).isEqualTo(paid);
+        assertThat(balance(f.guest)).isEqualTo(before - 1);
+        assertError(() -> orderService.order(f.guest.accountId, f.trip, paidKey, request(f, "13:08")),
+                IdempotencyErrorCode.IDEMPOTENCY_KEY_REUSED);
+        verify(llmClient, times(4)).completeJson(anyString(), anyString());
+
+        // 같은 입력은 캐시라 세지도 내지도 않는다. AI를 못 써 가까운 곳부터 정렬해도 무료다.
+        assertThat(orderService.order(f.guest.accountId, f.trip, key(), request(f, "13:09")).spent()).isZero();
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.empty());
+        MyPlanOrderResponse fallback = orderService.order(f.guest.accountId, f.trip, key(), request(f, "13:07"));
+        assertThat(fallback.reason()).isEqualTo(MyPlanOrderService.FALLBACK_REASON);
+        assertThat(fallback.spent()).isZero();
+        assertThat(balance(f.guest)).isEqualTo(before - 1);
+        assertThat(routeOptimizeEntries(f.guest)).isOne();
+
+        // 같은 키 재요청은 그 사이 칸을 고를 수 없게 됐어도 처음 응답을 돌려준다(이미 1도장을 냈다).
+        jdbcTemplate.update("delete from unlocks where guest_profile_id = ? and proposal_slot_id = ?",
+                f.guest.profileId, f.secretCafe);
+        assertThat(orderService.order(f.guest.accountId, f.trip, paidKey, request(f, "13:09"))).isEqualTo(paid);
+        assertError(() -> orderService.order(f.guest.accountId, f.trip, key(), request(f, "13:06")),
+                MyPlanErrorCode.NOT_UNLOCKED);
+    }
+
+    @Test
+    void 무료를_다_쓰고_도장이_없으면_AI를_부르기_전에_402() {
+        Fixture f = fixture("myplan-charge-empty");
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
+                "{\"order\":[\"" + f.lunch + "\",\"" + f.secretCafe + "\"],\"reason\":\"점심 먹고 카페\"}"));
+        for (int i = 0; i < 3; i++) {
+            orderService.order(f.guest.accountId, f.trip, key(), request(f, "12:0" + i));
+        }
+        walletLedgerService.spend(f.guest.profileId, LedgerKind.ROUTE_OPTIMIZE, balance(f.guest), null);
+
+        assertError(() -> orderService.order(f.guest.accountId, f.trip, key(), request(f, "12:09")),
+                WalletErrorCode.INSUFFICIENT_STAMPS);
+
+        verify(llmClient, times(3)).completeJson(anyString(), anyString());
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from my_plan_optimize_uses where guest_profile_id = ?", Long.class,
+                f.guest.profileId)).isEqualTo(3);
+    }
+
+    @Test
+    void 시간당_한도에_걸려_AI를_안_부르면_도장이_없어도_402가_아니라_무료_정렬() {
+        Fixture f = fixture("myplan-charge-limit");
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
+                "{\"order\":[\"" + f.lunch + "\",\"" + f.secretCafe + "\"],\"reason\":\"점심 먹고 카페\"}"));
+        for (int i = 0; i < 3; i++) {
+            orderService.order(f.guest.accountId, f.trip, key(), request(f, "12:0" + i));
+        }
+        walletLedgerService.spend(f.guest.profileId, LedgerKind.ROUTE_OPTIMIZE, balance(f.guest), null);
+        // 시간당 10번 중 남은 7번은 AI를 부를 차례라 도장이 없으면 402다.
+        for (int i = 0; i < 7; i++) {
+            String time = "14:0" + i;
+            assertError(() -> orderService.order(f.guest.accountId, f.trip, key(), request(f, time)),
+                    WalletErrorCode.INSUFFICIENT_STAMPS);
+        }
+
+        MyPlanOrderResponse limited = orderService.order(f.guest.accountId, f.trip, key(), request(f, "15:00"));
+
+        assertThat(limited.reason()).isEqualTo(MyPlanOrderService.FALLBACK_REASON);
+        assertThat(limited.spent()).isZero();
+        verify(llmClient, times(3)).completeJson(anyString(), anyString());
+    }
+
+    @Test
+    void 최적화_응답은_보낸_순서와_새_순서의_거리_시간_배지와_의도를_준다() {
+        Fixture f = fixture("myplan-route");
+        unlockService.unlockAll(f.guest.accountId, IdempotencyKey.from("myplan-route-all"), f.proposal);
+        // 위도 37.50(점심) → 37.49(카페) → 37.495(숙소). 카페 → 숙소 → 점심이 되돌아가지 않고 더 짧다.
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
+                "{\"order\":[\"" + f.secretCafe + "\",\"" + f.secretStay + "\",\"" + f.lunch + "\"],"
+                        + "\"reason\":\"가까운 순서\"}"));
+
+        MyPlanOrderResponse result = orderService.order(f.guest.accountId, f.trip, key(),
+                MyPlanOrderRequest.ofVisits(1, List.of(new MyPlanVisit(id(f.lunch), "10:00"),
+                        new MyPlanVisit(id(f.secretCafe), "12:00"), new MyPlanVisit(id(f.secretStay), "18:00"))));
+
+        assertThat(result.before().distanceM()).isGreaterThan(result.after().distanceM());
+        assertThat(result.before().minutes()).isPositive();
+        assertThat(result.before().badges()).contains("되돌아가는 길");
+        assertThat(result.after().badges()).doesNotContain("되돌아가는 길");
+        assertThat(result.intents()).contains("가까운 곳끼리", "되돌아가지 않게");
+        // 새 순서의 점심식당은 18:00 자리라 식사 시간(17~20시)에 맞는다. 숙소는 마지막이 아니다.
+        assertThat(result.intents()).contains("식사 시간에 식당").doesNotContain("숙소는 마지막");
+    }
+
+    MyPlanOrderRequest request(Fixture f, String lunchTime) {
+        return new MyPlanOrderRequest(1, List.of(id(f.secretCafe), id(f.lunch)), Map.of(id(f.lunch), lunchTime));
+    }
+
+    long balance(Guest guest) {
+        return walletLedgerService.balance(guest.profileId).total();
+    }
+
+    long routeOptimizeEntries(Guest guest) {
+        return jdbcTemplate.queryForObject("""
+                select count(*) from wallet_ledger_entries e join wallets w on w.id = e.wallet_id
+                where w.guest_profile_id = ? and e.kind = 'ROUTE_OPTIMIZE'
+                """, Long.class, guest.profileId);
+    }
+
+    static IdempotencyKey key() {
+        return IdempotencyKey.from("myplan-order-" + UUID.randomUUID());
     }
 
     record Guest(long accountId, long profileId) {
@@ -320,9 +458,9 @@ class MyPlanFlowTest {
                         + "kakao_place_id, name, category, address_name, longitude, latitude, place_url, "
                         + "closed_days_source, visit_time, note, blind, owner_recommended, price, hint, response, "
                         + "created_at) values (?, ?, ?, ?, 'KAKAO_DIRECT', ?, ?, ?, '주소', 127.0, ?, "
-                        + "'https://place.map.kakao.com/1', 'UNCONFIRMED', ?, '', ?, false, ?, ?, '', ?)",
+                        + "'https://place.map.kakao.com/1', 'UNCONFIRMED', ?, ?, ?, false, ?, ?, '', ?)",
                 proposal, day, start.plusDays(day - 1L), order, "kakao-" + proposal + "-" + day + "-" + order, name,
-                category, new java.math.BigDecimal(latitude), time, blind, blind ? 2 : 0, hint,
+                category, new java.math.BigDecimal(latitude), time, name + " 설명", blind, blind ? 2 : 0, hint,
                 LocalDateTime.now(TimeConfig.BUSINESS_ZONE));
         return jdbcTemplate.queryForObject(
                 "select id from proposal_slots where proposal_id = ? and day_no = ? and sort_order = ?", Long.class,
