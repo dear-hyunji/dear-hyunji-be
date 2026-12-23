@@ -8,6 +8,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -22,6 +24,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.dearhyunji.auth.domain.AuthProvider;
 import com.dearhyunji.auth.service.AccountLinkService;
@@ -29,6 +32,7 @@ import com.dearhyunji.common.exception.ApiException;
 import com.dearhyunji.common.exception.ErrorCode;
 import com.dearhyunji.common.idempotency.IdempotencyErrorCode;
 import com.dearhyunji.common.idempotency.IdempotencyKey;
+import com.dearhyunji.common.llm.LlmCallGuard;
 import com.dearhyunji.common.llm.LlmClient;
 import com.dearhyunji.common.security.SecurityErrorCode;
 import com.dearhyunji.common.time.TimeConfig;
@@ -327,6 +331,42 @@ class MyPlanFlowTest {
     }
 
     @Test
+    void AI가_보낸_순서를_그대로_돌려주면_세지도_내지도_않는다() {
+        Fixture f = fixture("myplan-charge-same");
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
+                "{\"order\":[\"" + f.secretCafe + "\",\"" + f.lunch + "\"],\"reason\":\"이미 좋은 순서예요\"}"));
+        long before = balance(f.guest);
+
+        IdempotencyKey sameKey = key();
+        MyPlanOrderResponse same = orderService.order(f.guest.accountId, f.trip, sameKey, request(f, "13:00"));
+
+        assertThat(same.order()).containsExactly(id(f.secretCafe), id(f.lunch));
+        assertThat(same.reason()).isEqualTo("이미 좋은 순서예요");
+        assertThat(same.spent()).isZero();
+        assertThat(same.freeLeft()).isEqualTo(3);
+        assertThat(same.before()).isEqualTo(same.after());
+        assertThat(balance(f.guest)).isEqualTo(before);
+        // 세지 않는 기록으로만 남는다(같은 키 재요청용).
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from my_plan_optimize_uses where guest_profile_id = ? and counted = true", Long.class,
+                f.guest.profileId)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from my_plan_optimize_uses where guest_profile_id = ? and counted = false", Long.class,
+                f.guest.profileId)).isOne();
+
+        // 캐시가 만료되거나 서버가 다시 떠도 같은 키는 AI를 다시 부르지 않고 처음 응답을 돌려준다.
+        ReflectionTestUtils.setField(orderService, "callGuard", new LlmCallGuard<MyPlanOrderResponse>(
+                Clock.systemUTC(), Duration.ofMinutes(10), 1_000, Duration.ofHours(1), 10));
+        when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
+                "{\"order\":[\"" + f.lunch + "\",\"" + f.secretCafe + "\"],\"reason\":\"바꾼 순서\"}"));
+
+        assertThat(orderService.order(f.guest.accountId, f.trip, sameKey, request(f, "13:00"))).isEqualTo(same);
+        verify(llmClient, times(1)).completeJson(anyString(), anyString());
+        assertThat(balance(f.guest)).isEqualTo(before);
+        assertThat(myPlanService.myPlan(f.guest.accountId, f.trip).optimizeFreeLeft()).isEqualTo(3);
+    }
+
+    @Test
     void 무료를_다_쓰고_도장이_없으면_AI를_부르기_전에_402() {
         Fixture f = fixture("myplan-charge-empty");
         when(llmClient.completeJson(anyString(), anyString())).thenReturn(Optional.of(
@@ -341,7 +381,7 @@ class MyPlanFlowTest {
 
         verify(llmClient, times(3)).completeJson(anyString(), anyString());
         assertThat(jdbcTemplate.queryForObject(
-                "select count(*) from my_plan_optimize_uses where guest_profile_id = ?", Long.class,
+                "select count(*) from my_plan_optimize_uses where guest_profile_id = ? and counted = true", Long.class,
                 f.guest.profileId)).isEqualTo(3);
     }
 
