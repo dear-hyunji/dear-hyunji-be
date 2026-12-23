@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -105,6 +106,12 @@ public final class RouteEstimator {
         }
         Mode mode = choose(meters, excluded);
         return mode == null ? OptionalInt.empty() : OptionalInt.of(minutes(meters, mode));
+    }
+
+    /** 두 칸 사이 추정 도로 거리(m, 직선거리 × {@value #DETOUR_FACTOR}). 좌표가 없으면 빈 값이다. 내 일정 동선 비교가 쓴다. */
+    public static OptionalDouble meters(Stop from, Stop to) {
+        Double meters = roadMeters(from, to);
+        return meters == null ? OptionalDouble.empty() : OptionalDouble.of(meters);
     }
 
     /** 칸 하나의 좌표. 장소 정보가 없으면 둘 다 null이고 그 앞뒤 이동은 "위치 확인 필요"다. */
