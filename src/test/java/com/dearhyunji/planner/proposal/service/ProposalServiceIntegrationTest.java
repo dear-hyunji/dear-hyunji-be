@@ -792,7 +792,9 @@ class ProposalServiceIntegrationTest {
 
         commandService.saveDraft(plannerId, requestId, draft(requestId, 0,
                 List.of(library("a", placeId, false, 0)), List.of(), List.of()));
-        tripRequestCommandService.revise(guestAccountId, requestId, input());
+        tripRequestCommandService.revise(guestAccountId, requestId, notesChangedInput());
+        assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isOne();
+        tripRequestCommandService.revise(guestAccountId, requestId, datesChangedInput());
         assertThat(count("select count(*) from proposals where trip_request_id = ?", requestId)).isZero();
 
         commandService.submit(plannerId, fullDraft(requestId, placeId, 0));
@@ -832,7 +834,7 @@ class ProposalServiceIntegrationTest {
         List<Object> results = concurrently(
                 () -> commandService.submit(plannerId, fullDraft(requestId, placeId, 0)),
                 () -> {
-                    tripRequestCommandService.revise(guestAccountId, requestId, input());
+                    tripRequestCommandService.revise(guestAccountId, requestId, datesChangedInput());
                     return "revised";
                 });
 
@@ -1151,6 +1153,18 @@ class ProposalServiceIntegrationTest {
         return new TripRequestInput(
                 List.of(new TripRegionInput(String.valueOf(zoneIds.get(0)), base, base.plusDays(2)),
                         new TripRegionInput(String.valueOf(zoneIds.get(1)), base.plusDays(2), base.plusDays(4))),
+                2, 1, List.of("힐링", "먹거리"), 150000, List.of("렌터카"), "조용한 곳", List.of(), null);
+    }
+
+    TripRequestInput notesChangedInput() {
+        return new TripRequestInput(input().regions(), 2, 1, List.of("먹거리", "힐링"), 200000, List.of("렌터카"),
+                "조용한 곳, 아침은 가볍게", List.of(), null);
+    }
+
+    TripRequestInput datesChangedInput() {
+        return new TripRequestInput(
+                List.of(new TripRegionInput(String.valueOf(zoneIds.get(0)), base, base.plusDays(2)),
+                        new TripRegionInput(String.valueOf(zoneIds.get(1)), base.plusDays(2), base.plusDays(5))),
                 2, 1, List.of("힐링", "먹거리"), 150000, List.of("렌터카"), "조용한 곳", List.of(), null);
     }
 

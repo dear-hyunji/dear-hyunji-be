@@ -69,10 +69,18 @@ public class TripRequestCommandService {
     public void revise(long accountId, long tripRequestId, TripRequestInput input) {
         TripRequest request = lockEditable(accountId, tripRequestId);
         TripRequest draft = draft(request.getGuestProfileId(), input);
-        proposalPort.discardDrafts(tripRequestId);
+        boolean legsChanged = !request.hasSameLegsAs(draft);
+        if (legsChanged) {
+            proposalPort.discardDrafts(tripRequestId);
+            request.clearLegs();
+        }
         request.clearContents();
         tripRequestRepository.flush();
-        request.reviseFrom(draft, LocalDateTime.now(clock));
+        LocalDateTime now = LocalDateTime.now(clock);
+        request.reviseFrom(draft, now);
+        if (legsChanged) {
+            request.copyLegsFrom(draft, now);
+        }
     }
 
     @Transactional
