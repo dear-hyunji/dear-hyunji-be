@@ -34,7 +34,8 @@ class ProposalValidatorSemanticPolicyTest {
 
         assertThat(result.canSubmit()).isTrue();
         assertThat(result.problems()).isEmpty();
-        assertThat(result.items().getFirst().kind()).isEqualTo("PASS");
+        assertThat(result.items().getFirst().kind()).isEqualTo("CHECK");
+        assertThat(result.items().getFirst().needsResponse()).isFalse();
         assertThat(result.steps().get(2).kind()).isEqualTo("CHECK");
         assertThat(result.steps().get(2).unavailableReason()).isEqualTo(semantic.unavailableReason().name());
         assertThat(result.steps().get(2).retryAt()).isEqualTo(semantic.retryAt());

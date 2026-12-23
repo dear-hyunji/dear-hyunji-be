@@ -2,6 +2,7 @@ package com.dearhyunji.planner.proposal.service.assist;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * AI 의미 검증 결과. 칸 ID별로 의뢰서 요청사항과 어긋날 수 있다고 본 칸만 담는다.
@@ -14,6 +15,10 @@ public record SemanticCheck(Status status, Map<String, Flag> flags, UnavailableR
     }
 
     public SemanticCheck {
+        Objects.requireNonNull(status, "status");
+        if (status == Status.UNAVAILABLE) {
+            Objects.requireNonNull(unavailableReason, "UNAVAILABLE requires a reason");
+        }
         flags = Map.copyOf(flags);
     }
 

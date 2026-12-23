@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
@@ -27,7 +28,7 @@ public class LlmCallGuard<T> {
     private final int maxCacheEntries;
     private final Duration limitWindow;
     private final int callsPerWindow;
-    private final Map<String, Cached<T>> cache = new HashMap<>();
+    private final Map<String, Cached<T>> cache = new LinkedHashMap<>();
     private final Map<Long, Deque<Instant>> calls = new HashMap<>();
 
     public LlmCallGuard(Clock clock, Duration cacheTtl, int maxCacheEntries, Duration limitWindow,
@@ -49,27 +50,34 @@ public class LlmCallGuard<T> {
 
     public synchronized void remember(long ownerId, String input, T value) {
         Instant now = clock.instant();
+        String key = key(ownerId, input);
+        cache.remove(key);
         if (cache.size() >= maxCacheEntries) {
             cache.values().removeIf(cached -> !cached.expiresAt().isAfter(now));
             if (cache.size() >= maxCacheEntries) {
-                cache.clear();
+                cache.remove(cache.keySet().iterator().next());
             }
         }
-        cache.put(key(ownerId, input), new Cached<>(value, now.plus(cacheTtl)));
+        cache.put(key, new Cached<>(value, now.plus(cacheTtl)));
     }
 
     /** 한도 안이면 이번 호출을 세고 true. */
     public synchronized boolean tryAcquire(long ownerId) {
+        return acquire(ownerId).acquired();
+    }
+
+    /** 허용 여부와 거절 시 재시도 시각을 같은 시점에 계산한다. */
+    public synchronized Acquisition acquire(long ownerId) {
         Instant now = clock.instant();
         Deque<Instant> recent = calls.computeIfAbsent(ownerId, id -> new ArrayDeque<>());
         while (!recent.isEmpty() && !recent.peekFirst().isAfter(now.minus(limitWindow))) {
             recent.pollFirst();
         }
         if (recent.size() >= callsPerWindow) {
-            return false;
+            return new Acquisition(false, recent.peekFirst().plus(limitWindow));
         }
         recent.addLast(now);
-        return true;
+        return new Acquisition(true, null);
     }
 
     /** 한도로 거절된 호출의 가장 이른 재시도 시점. 캐시 조회에는 한도가 적용되지 않는다. */
@@ -96,5 +104,8 @@ public class LlmCallGuard<T> {
     }
 
     private record Cached<T>(T value, Instant expiresAt) {
+    }
+
+    public record Acquisition(boolean acquired, Instant retryAt) {
     }
 }

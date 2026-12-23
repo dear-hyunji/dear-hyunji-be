@@ -120,7 +120,7 @@
 | 503 | `KAKAO_PLACE_API_UNAVAILABLE` | 카카오 장소 API 사용 불가 |
 | 504 | `KAKAO_PLACE_API_TIMEOUT` | 카카오 장소 API 응답 시간 초과 |
 | 400 | `INVALID_PROPOSAL_DRAFT` | 제안서 작업본 형식 오류(Day 수·날짜가 의뢰서와 다름, 하루 12곳 초과, 시각 `HH:mm` 아님, 끼니·가격·글자 수 범위 밖, 칸 ID 중복, 주소와 본문의 의뢰서 다름). message는 문제 내용 [BE 추가] |
-| 422 | `VALIDATION_FAILED` | 제출·다시 제출 시 코드 검증 위반 또는 미해결 AI 요청사항 충돌 있음. message는 첫 번째 문제. AI 확인 실패만으로는 거절하지 않음 |
+| 422 | `VALIDATION_FAILED` | 제출·다시 제출 시 코드 검증 위반 또는 미해결 AI 요청사항 충돌 있음. message는 첫 번째 문제. AI 확인 실패만으로는 거절하지 않지만, 이전에 발견한 충돌은 실패·한도 초과·캐시 누락 시에도 해결 확인 전까지 차단 |
 | 409 | `PROPOSAL_LOCKED` | 열람된 제안서 수정 |
 | 409 | `REQUEST_CLOSED` | 마감됐거나 마감 시각이 지난 의뢰서에 제안서 작성·임시저장·제출 [BE 추가] |
 | 403 | `SELF_PROPOSAL` | 플래너가 같은 계정으로 쓴 자기 의뢰서에 제안 [BE 추가] |

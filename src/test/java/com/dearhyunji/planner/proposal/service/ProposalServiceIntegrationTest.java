@@ -337,8 +337,8 @@ class ProposalServiceIntegrationTest {
         assertThat(olderRow.ratingCount()).isEqualTo(1);
         assertThat(olderRow.placeCount()).isEqualTo(3);
         assertThat(olderRow.blindSlotCount()).isEqualTo(1);
-        assertThat(olderRow.passCount()).isEqualTo(3);
-        assertThat(olderRow.checkCount()).isZero();
+        assertThat(olderRow.passCount()).isZero();
+        assertThat(olderRow.checkCount()).isEqualTo(3);
         assertThat(olderRow.fullPriceNow()).isEqualTo(3);
         assertThat(olderRow.unread()).isTrue();
 
@@ -361,7 +361,9 @@ class ProposalServiceIntegrationTest {
                 .extracting(ProposalSummaryResponse::unread)
                 .containsExactly(false, false);
         assertThat(jdbcTemplate.queryForList("select distinct badge_kind from proposal_slots where proposal_id = ?",
-                String.class, olderProposal)).containsExactly("PASS");
+                String.class, olderProposal)).containsExactly("CHECK");
+        assertThat(jdbcTemplate.queryForList("select distinct ai_unchecked from proposal_slots where proposal_id = ?",
+                Boolean.class, olderProposal)).containsExactly(true);
     }
 
     @Test
@@ -470,7 +472,8 @@ class ProposalServiceIntegrationTest {
         assertThat(locked.hint()).isEqualTo("바다 보이는 곳");
         assertThat(locked.price()).isEqualTo(2);
         assertThat(locked.category()).isEqualTo("식당");
-        assertThat(locked.badge().kind()).isEqualTo("PASS");
+        assertThat(locked.badge().kind()).isEqualTo("CHECK");
+        assertThat(locked.badge().source()).isEqualTo("AI");
         // 배지 출처와 따로, 잠긴 칸도 영업신고(공공데이터) 확인 여부를 내려 준다.
         assertThat(locked.verification()).isEqualTo("PUBLIC_DATA_VERIFIED");
         assertThat(locked.mapPos().x() % 10).isZero();
@@ -617,12 +620,12 @@ class ProposalServiceIntegrationTest {
         assertThat(result.canSubmit()).isFalse();
         assertThat(result.items()).extracting(ItemValidation::itemId, ItemValidation::kind, ItemValidation::message)
                 .containsExactly(
-                        tuple("a", "PASS", "통과 · 운영 정보 확인"),
+                        tuple("a", "CHECK", "AI 요청사항 미검증 · 운영 정보 확인"),
                         tuple("short", "VIOLATION", "위반 · 이동 시간 부족(앞 칸에서 약 40분, 30분 뒤 시작)"),
-                        tuple("b", "PASS", "통과 · 운영 정보 확인"),
+                        tuple("b", "CHECK", "AI 요청사항 미검증 · 운영 정보 확인"),
                         tuple("same-time", "VIOLATION", "위반 · 앞 칸과 같은 시각"),
-                        tuple("c", "PASS", "통과 · 운영 정보 확인"),
-                        tuple("ok", "PASS", "통과 · 운영 정보 확인"),
+                        tuple("c", "CHECK", "AI 요청사항 미검증 · 운영 정보 확인"),
+                        tuple("ok", "CHECK", "AI 요청사항 미검증 · 운영 정보 확인"),
                         tuple("dup", "VIOLATION", "위반 · 바로 앞 칸과 같은 장소"));
         expectCode(() -> commandService.submit(plannerId, draft(requestId, 0,
                 List.of(library("a", here, false, 0), at(library("short", there, false, 0), "10:30")),
@@ -718,20 +721,20 @@ class ProposalServiceIntegrationTest {
 
         assertThat(result.items()).extracting(ItemValidation::itemId, ItemValidation::kind, ItemValidation::source)
                 .containsExactly(
-                        tuple("ok", "PASS", "RULE"),
+                        tuple("ok", "CHECK", "AI"),
                         tuple("closed", "VIOLATION", "RULE"),
                         tuple("unconfirmed", "VIOLATION", "RULE"),
                         tuple("stale", "VIOLATION", "RULE"),
                         tuple("suspect", "VIOLATION", "PUBLIC_DATA"),
-                        tuple("verified", "PASS", "PUBLIC_DATA"),
+                        tuple("verified", "CHECK", "AI"),
                         tuple("direct", "VIOLATION", "RULE"));
         assertThat(result.items()).extracting(ItemValidation::message).containsExactly(
-                "통과 · 운영 정보 확인",
+                "AI 요청사항 미검증 · 운영 정보 확인",
                 "위반 · 정기 휴무(" + weekdayLabel(day1) + ")",
                 "위반 · 운영 정보 미확인",
                 "위반 · 운영 정보 확인 후 30일 지남",
                 "위반 · 폐업 의심 장소",
-                "통과 · 공공데이터 기준",
+                "AI 요청사항 미검증 · 운영 정보 확인",
                 "위반 · 정기 휴무(" + weekdayLabel(day3) + ")");
         assertThat(result.steps().subList(0, 2))
                 .extracting(ValidationResultResponse.Step::result, ValidationResultResponse.Step::kind)
@@ -768,8 +771,8 @@ class ProposalServiceIntegrationTest {
         ValidationResultResponse result = commandService.validate(plannerId, early);
         assertThat(result.items()).extracting(ItemValidation::itemId, ItemValidation::message).containsExactly(
                 tuple("early", "위반 · 영업 시간 밖(" + weekdayLabel(day1) + " 11:00~20:00)"),
-                tuple("b", "통과 · 운영 정보 확인"),
-                tuple("c", "통과 · 운영 정보 확인"));
+                tuple("b", "AI 요청사항 미검증 · 운영 정보 확인"),
+                tuple("c", "AI 요청사항 미검증 · 운영 정보 확인"));
         assertThat(result.canSubmit()).isFalse();
         expectCode(() -> commandService.submit(plannerId, early), "VALIDATION_FAILED");
 

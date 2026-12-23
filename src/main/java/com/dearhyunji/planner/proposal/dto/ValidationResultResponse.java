@@ -18,7 +18,7 @@ public record ValidationResultResponse(
             @Schema(description = "PASS, CHECK, VIOLATION") String kind,
             @Schema(description = "PUBLIC_DATA, AI, RULE") String source,
             String message,
-            @Schema(description = "대응 방법(response)까지 AI가 검토한 뒤에도 요청사항과의 충돌이 남아 있으면 true") boolean needsResponse
+            @Schema(description = "미해결 충돌(이전 검증에서 발견하고 해결 확인 전인 충돌 포함)이면 true. CHECK·AI여도 단순 미검증 안내는 false") boolean needsResponse
     ) {
     }
 

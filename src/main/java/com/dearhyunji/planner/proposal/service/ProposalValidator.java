@@ -26,6 +26,7 @@ import com.dearhyunji.planner.proposal.dto.ValidationResultResponse.ItemValidati
 import com.dearhyunji.planner.proposal.dto.ValidationResultResponse.Step;
 import com.dearhyunji.planner.proposal.service.assist.RouteEstimator;
 import com.dearhyunji.planner.proposal.service.assist.SemanticCheck;
+import com.dearhyunji.planner.proposal.service.assist.SemanticChecker;
 
 /**
  * 제출 전 규칙 검증(F-VER-01). 판정은 코드로만 하고, 검증 화면과 제출이 같은 결과를 쓴다.
@@ -103,7 +104,14 @@ public class ProposalValidator {
                 }
                 SemanticCheck.Flag flag = semantic.flags().get(item.id());
                 if (flag == null) {
-                    items.add(pass(item, place));
+                    if (semantic.status() == SemanticCheck.Status.UNAVAILABLE) {
+                        items.add(new ItemValidation(item.id(), CHECK, "AI", "AI 요청사항 미검증 · 운영 정보 확인", false));
+                    } else if (semantic.status() == SemanticCheck.Status.CHECKED
+                            && item.response() != null && !item.response().isBlank()) {
+                        items.add(new ItemValidation(item.id(), PASS, "AI", "통과 · AI 판단 (대응 방법 확인)", false));
+                    } else {
+                        items.add(pass(item, place));
+                    }
                 } else {
                     aiChecks++;
                     items.add(new ItemValidation(item.id(), CHECK, "AI",
@@ -148,11 +156,14 @@ public class ProposalValidator {
 
     private static String unavailableMessage(SemanticCheck semantic) {
         String reason = switch (semantic.unavailableReason()) {
-            case RATE_LIMITED -> "시간당 60회 한도에 도달했어요. 재시도 시점 이후 다시 확인해 주세요.";
+            case RATE_LIMITED -> "시간당 " + SemanticChecker.CALLS_PER_WINDOW
+                    + "회 한도에 도달했어요. 재시도 시점 이후 다시 확인해 주세요.";
             case CHECK_FAILED -> "AI 연결 또는 응답에 문제가 있어요. 잠시 후 다시 확인해 주세요.";
             case NOT_CHECKED -> "현재 작성 내용으로 검증한 결과가 없어요. 다시 확인해 주세요.";
         };
-        return "AI 요청사항 검증을 완료하지 못했어요. " + reason + " 요청사항 충족 여부는 미검증 상태예요. AI 검증 미완료만으로는 제출을 막지 않아요.";
+        return "AI 요청사항 검증을 완료하지 못했어요. " + reason + " 요청사항 충족 여부는 미검증 상태예요. "
+                + (semantic.flags().isEmpty() ? "AI 검증 미완료만으로는 제출을 막지 않아요."
+                        : "이전에 발견한 충돌이 남아 있어 제출할 수 없어요. 다시 확인해 해결 판정을 받아 주세요.");
     }
 
     /**

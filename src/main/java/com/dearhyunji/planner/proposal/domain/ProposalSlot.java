@@ -123,6 +123,10 @@ public class ProposalSlot {
     @Column(name = "badge_source", nullable = false, length = 20, updatable = false)
     private BadgeSource badgeSource;
 
+    /** 새 제출의 단순 AI 미검증 안내를 과거에 제출 허용했던 미해결 CHECK와 구분한다. */
+    @Column(name = "ai_unchecked", nullable = false, updatable = false)
+    private boolean aiUnchecked;
+
     /** 제출 때 장소함의 공공데이터(인허가) 확인 상태. 장소함에 없는 칸은 KAKAO_ONLY. */
     @Enumerated(EnumType.STRING)
     @Column(name = "verification", nullable = false, length = 30, updatable = false)
@@ -139,7 +143,8 @@ public class ProposalSlot {
      * @param verification         제출 때 장소함의 공공데이터 확인 상태
      */
     public static ProposalSlot of(long proposalId, DraftContent.Day day, int sortOrder, DraftContent.Item item,
-            BadgeKind badgeKind, BadgeSource badgeSource, PlaceVerificationStatus verification, LocalDateTime now) {
+            BadgeKind badgeKind, BadgeSource badgeSource, boolean aiUnchecked,
+            PlaceVerificationStatus verification, LocalDateTime now) {
         ProposalSlot slot = new ProposalSlot();
         slot.proposalId = proposalId;
         slot.dayNo = day.day();
@@ -172,6 +177,7 @@ public class ProposalSlot {
         slot.response = item.response();
         slot.badgeKind = badgeKind;
         slot.badgeSource = badgeSource;
+        slot.aiUnchecked = aiUnchecked;
         slot.verification = verification;
         slot.createdAt = now;
         return slot;
@@ -309,6 +315,10 @@ public class ProposalSlot {
 
     public BadgeSource getBadgeSource() {
         return badgeSource;
+    }
+
+    public boolean isAiUnchecked() {
+        return aiUnchecked;
     }
 
     public PlaceVerificationStatus getVerification() {

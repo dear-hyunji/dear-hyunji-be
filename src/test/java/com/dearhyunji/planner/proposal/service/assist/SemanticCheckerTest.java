@@ -32,7 +32,8 @@ class SemanticCheckerTest {
     private final Clock clock = mock(Clock.class);
     private final LlmClient llm = mock(LlmClient.class);
     private final TripRequestView request = mock(TripRequestView.class);
-    private final SemanticChecker checker = new SemanticChecker(llm, new ObjectMapper(), clock);
+    private final SemanticChecker checker = new SemanticChecker(llm, new ObjectMapper(), clock,
+            mock(SemanticStateStore.class));
 
     @Test
     void 한도_초과_시_재시도_시점을_알리고_캐시는_계속_읽으며_한_시간_후_복구된다() {

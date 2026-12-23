@@ -103,7 +103,7 @@ public class PlannerProposalController {
     @Operation(summary = "제안서 제출 전 검증", description = "본문 작업본을 제출과 같은 규칙으로 검증만 하고 저장하지 않습니다. "
             + "칸마다 정기 휴무 중복, 운영 정보 미확인, 확인 후 30일 초과, 장소함 장소의 폐업·폐업 의심을 VIOLATION으로 표시하고, "
             + "빈 Day·전체 가격 초과·미해결 AI 요청사항 충돌까지 problems에 모읍니다. canSubmit=false면 제출이 422로 막힙니다. "
-            + "AI 확인 실패만으로는 제출을 막지 않습니다.")
+            + "AI 확인 실패만으로는 제출을 막지 않지만, 이전에 발견한 충돌은 해결 확인 전까지 유지합니다.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "검증 완료. 위반이 있어도 200"),
             @ApiResponse(responseCode = "400", description = "형식 오류 (INVALID_PROPOSAL_DRAFT), 장소 미선택 (MAP_PLACE_REQUIRED), "

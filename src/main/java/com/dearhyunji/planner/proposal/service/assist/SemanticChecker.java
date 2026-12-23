@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+import com.dearhyunji.common.idempotency.IdempotencyKey;
 import com.dearhyunji.common.llm.ContactMasker;
 import com.dearhyunji.common.llm.LlmCallGuard;
 import com.dearhyunji.common.llm.LlmClient;
@@ -29,7 +30,7 @@ import com.dearhyunji.planner.proposal.domain.DraftContent;
  * LLM은 칸 ID와 요청사항 원문 일부만 고를 수 있고, 서버가 ID·원문 포함 여부를 확인해 지어낸 답을 버린다.
  * 검증은 편집할 때마다 불리므로 칸 순서·장소·날짜·시각·설명·힌트·대응 방법·요청사항이 같으면 1시간 동안 지난 결과를 쓰고(가격만
  * 바꾸면 다시 부르지 않음), 플래너마다 한 시간에 60번까지만 부른다. 작성 화면에서 본 결과가 제출 때 다시 물어 바뀌지 않도록
- * 캐시를 길게 둔다. 실패·한도 초과는 UNAVAILABLE로 돌려 검증을 막지 않는다.
+ * 캐시를 길게 둔다. 실패·한도 초과만으로 막지는 않지만, 이미 발견한 충돌은 DB에 보존해 해결 판정 전까지 막는다.
  * DB 트랜잭션 밖에서 불러야 한다. 제출은 잠금 안에서 {@link #cachedOnly}로 미리 받은 결과만 쓴다.
  */
 @Component
@@ -38,7 +39,7 @@ public class SemanticChecker {
     static final Duration CACHE_TTL = Duration.ofHours(1);
     static final int MAX_CACHE_ENTRIES = 1_000;
     static final Duration LIMIT_WINDOW = Duration.ofHours(1);
-    static final int CALLS_PER_WINDOW = 60;
+    public static final int CALLS_PER_WINDOW = 60;
     static final int MAX_MEMO_LENGTH = 200;
     static final int MAX_HINT_LENGTH = 100;
     static final int MAX_RESPONSE_LENGTH = 500;
@@ -75,12 +76,16 @@ public class SemanticChecker {
 
     private final LlmClient llmClient;
     private final ObjectMapper objectMapper;
-    private final LlmCallGuard<SemanticCheck> guard;
+    private final LlmCallGuard<SemanticStateStore.Snapshot> guard;
+    private final SemanticStateStore stateStore;
+    private final Clock clock;
 
-    public SemanticChecker(LlmClient llmClient, ObjectMapper objectMapper, Clock clock) {
+    public SemanticChecker(LlmClient llmClient, ObjectMapper objectMapper, Clock clock, SemanticStateStore stateStore) {
         this.llmClient = llmClient;
         this.objectMapper = objectMapper;
         this.guard = new LlmCallGuard<>(clock, CACHE_TTL, MAX_CACHE_ENTRIES, LIMIT_WINDOW, CALLS_PER_WINDOW);
+        this.stateStore = stateStore;
+        this.clock = clock;
     }
 
     /** 검증 화면용. 캐시가 없으면 LLM을 부른다. */
@@ -89,16 +94,31 @@ public class SemanticChecker {
         if (input.isEmpty()) {
             return SemanticCheck.noConditions();
         }
-        Optional<SemanticCheck> cached = guard.cached(plannerId, input.get().data());
+        Optional<SemanticStateStore.Snapshot> cached = guard.cached(plannerId, cacheInput(request, input.get()));
         if (cached.isPresent()) {
-            return cached.get();
+            SemanticStateStore.Snapshot hit = cached.get();
+            stateStore.remember(plannerId, request.tripRequestId(), hit.inputHash(), hit.result(), hit.checkedAt());
+            return hit.result();
         }
-        if (!guard.tryAcquire(plannerId)) {
-            return SemanticCheck.rateLimited(guard.retryAt(plannerId).orElse(null));
+        Optional<SemanticStateStore.Snapshot> previous = stateStore.latest(plannerId, request.tripRequestId());
+        Optional<SemanticCheck> stored = matching(previous, input.get());
+        if (stored.isPresent()) {
+            return stored.get();
+        }
+        LlmCallGuard.Acquisition acquisition = guard.acquire(plannerId);
+        if (!acquisition.acquired()) {
+            return retainConflicts(SemanticCheck.rateLimited(acquisition.retryAt()), previous, input.get());
         }
         Optional<SemanticCheck> checked = parse(llmClient.completeJson(SYSTEM_PROMPT, input.get().data()), input.get());
-        checked.ifPresent(result -> guard.remember(plannerId, input.get().data(), result));
-        return checked.orElseGet(SemanticCheck::unavailable);
+        checked.ifPresent(result -> {
+            SemanticStateStore.Snapshot snapshot = new SemanticStateStore.Snapshot(
+                    IdempotencyKey.requestHash(input.get().data()), result, clock.instant());
+            stateStore.remember(plannerId, request.tripRequestId(), snapshot.inputHash(), result, snapshot.checkedAt());
+            guard.remember(plannerId, cacheInput(request, input.get()), snapshot);
+        });
+        // 호출을 기다리는 동안 다른 검증에서 발견한 충돌도 놓치지 않는다.
+        return checked.orElseGet(() -> retainConflicts(SemanticCheck.unavailable(),
+                stateStore.latest(plannerId, request.tripRequestId()), input.get()));
     }
 
     /** 제출용. 잠금을 잡은 채 LLM을 기다리지 않도록 같은 내용으로 미리 받은 결과만 쓴다. */
@@ -107,8 +127,37 @@ public class SemanticChecker {
         if (input.isEmpty()) {
             return SemanticCheck.noConditions();
         }
-        return guard.cached(plannerId, input.get().data()).orElseGet(() -> guard.retryAt(plannerId)
-                .map(SemanticCheck::rateLimited).orElseGet(SemanticCheck::notChecked));
+        Optional<SemanticCheck> cached = guard.cached(plannerId, cacheInput(request, input.get()))
+                .map(SemanticStateStore.Snapshot::result);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+        Optional<SemanticStateStore.Snapshot> previous = stateStore.latest(plannerId, request.tripRequestId());
+        return matching(previous, input.get()).orElseGet(() -> retainConflicts(guard.retryAt(plannerId)
+                .map(SemanticCheck::rateLimited).orElseGet(SemanticCheck::notChecked), previous, input.get()));
+    }
+
+    private Optional<SemanticCheck> matching(Optional<SemanticStateStore.Snapshot> previous, Input input) {
+        return previous.filter(state -> state.inputHash().equals(IdempotencyKey.requestHash(input.data()))
+                        && state.checkedAt().plus(CACHE_TTL).isAfter(clock.instant()))
+                .map(SemanticStateStore.Snapshot::result);
+    }
+
+    private static String cacheInput(TripRequestView request, Input input) {
+        return request.tripRequestId() + "\n" + input.data();
+    }
+
+    /** 현재 입력의 검증 실패는, 여전히 남아 있는 칸의 알려진 충돌을 해제하는 근거가 아니다. */
+    private static SemanticCheck retainConflicts(SemanticCheck unavailable,
+            Optional<SemanticStateStore.Snapshot> previous, Input input) {
+        Map<String, SemanticCheck.Flag> flags = new LinkedHashMap<>();
+        previous.ifPresent(state -> state.result().flags().forEach((id, flag) -> {
+            if (input.itemIds().contains(id)) {
+                flags.put(id, flag);
+            }
+        }));
+        return new SemanticCheck(SemanticCheck.Status.UNAVAILABLE, flags,
+                unavailable.unavailableReason(), unavailable.retryAt());
     }
 
     private Optional<Input> input(TripRequestView request, DraftContent content) {

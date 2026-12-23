@@ -187,7 +187,7 @@ public class ReceivedProposalQueryService {
     private static int backfillScore(TripRequestView view, List<ProposalSlot> slots) {
         List<SlotFact> facts = slots.stream()
                 .map(slot -> {
-                    boolean aiFlagged = slot.getBadgeSource() == BadgeSource.AI;
+                    boolean aiFlagged = slot.getBadgeSource() == BadgeSource.AI && !slot.isAiUnchecked();
                     return new SlotFact(slot.getDayNo(), slot.getCategory(), aiFlagged,
                             aiFlagged && slot.getBadgeKind() == BadgeKind.PASS);
                 })
