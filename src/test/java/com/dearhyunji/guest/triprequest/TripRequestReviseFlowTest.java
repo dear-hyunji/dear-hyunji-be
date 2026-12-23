@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -81,6 +83,46 @@ class TripRequestReviseFlowTest {
         assertThat(jdbcTemplate.queryForObject(
                 "select count(*) from trip_request_regions where trip_request_id = ?", Long.class, id)).isEqualTo(2);
         then(proposalPort).should().discardDrafts(id);
+    }
+
+    @Test
+    void 권역과_날짜가_그대로면_현지의_임시저장과_권역_줄을_남긴다() throws Exception {
+        MockHttpSession owner = loginWithSetup("revise-keep-drafts");
+        long id = create(owner, body(zoneIds.get(0), zoneIds.get(1), "[\"먹거리\"]", null));
+        List<Long> before = regionRowIds(id);
+
+        String notesOnly = body(zoneIds.get(0), zoneIds.get(1), "[\"힐링\",\"먹거리\"]", null)
+                .replace("\"budgetPerPersonWon\":0", "\"budgetPerPersonWon\":50000,\"notes\":\"아침은 가볍게\"");
+        mockMvc.perform(withCsrf(put("/api/trip-requests/" + id).session(owner))
+                        .contentType(MediaType.APPLICATION_JSON).content(notesOnly))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notes").value("아침은 가볍게"))
+                .andExpect(jsonPath("$.purposes[0]").value("힐링"));
+
+        assertThat(regionRowIds(id)).isEqualTo(before);
+        then(proposalPort).should(never()).discardDrafts(anyLong());
+    }
+
+    @Test
+    void 날짜나_권역이_바뀌면_임시저장을_지우고_권역_줄을_새로_만든다() throws Exception {
+        MockHttpSession owner = loginWithSetup("revise-drop-drafts");
+        long id = create(owner, body(zoneIds.get(0), null, "[\"먹거리\"]", null));
+        List<Long> before = regionRowIds(id);
+
+        String moved = body(zoneIds.get(0), null, "[\"먹거리\"]", null)
+                .replace("\"endDate\":\"" + base.plusDays(1) + "\"", "\"endDate\":\"" + base.plusDays(2) + "\"");
+        mockMvc.perform(withCsrf(put("/api/trip-requests/" + id).session(owner))
+                        .contentType(MediaType.APPLICATION_JSON).content(moved))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.regions[0].endDate").value(base.plusDays(2).toString()));
+        then(proposalPort).should().discardDrafts(id);
+        assertThat(regionRowIds(id)).hasSize(1).doesNotContainAnyElementsOf(before);
+
+        mockMvc.perform(withCsrf(put("/api/trip-requests/" + id).session(owner))
+                        .contentType(MediaType.APPLICATION_JSON).content(body(zoneIds.get(1), null, "[\"먹거리\"]", null)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.regions[0].regionId").value(String.valueOf(zoneIds.get(1))));
+        then(proposalPort).should(times(2)).discardDrafts(id);
     }
 
     @Test
@@ -205,6 +247,11 @@ class TripRequestReviseFlowTest {
         assertThat(jdbcTemplate.queryForObject(
                 "select count(*) from trip_request_purposes where trip_request_id = ?", Long.class, source)).isZero();
         assertThat(sourceOf(copy)).isNull();
+    }
+
+    private List<Long> regionRowIds(long id) {
+        return jdbcTemplate.queryForList(
+                "select id from trip_request_regions where trip_request_id = ? order by visit_order", Long.class, id);
     }
 
     private Long sourceOf(long id) {

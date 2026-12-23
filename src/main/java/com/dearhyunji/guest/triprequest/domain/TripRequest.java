@@ -189,8 +189,27 @@ public class TripRequest {
         return status == TripRequestStatus.OPEN && now.isBefore(autoCloseAt);
     }
 
-    public void clearContents() {
+    public boolean hasSameLegsAs(TripRequest draft) {
+        if (regions.size() != draft.regions.size()) {
+            return false;
+        }
+        for (int i = 0; i < regions.size(); i++) {
+            TripRequestRegion mine = regions.get(i);
+            TripRequestRegion other = draft.regions.get(i);
+            if (!mine.getRegionId().equals(other.getRegionId())
+                    || !mine.getStartDate().equals(other.getStartDate())
+                    || !mine.getEndDate().equals(other.getEndDate())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public void clearLegs() {
         regions.clear();
+    }
+
+    public void clearContents() {
         purposes.clear();
         excludedTransports.clear();
         clarifications.clear();
@@ -208,6 +227,9 @@ public class TripRequest {
         this.purposes.addAll(draft.purposes);
         this.excludedTransports.addAll(draft.excludedTransports);
         this.clarifications.addAll(draft.clarifications);
+    }
+
+    public void copyLegsFrom(TripRequest draft, LocalDateTime now) {
         for (TripRequestRegion row : draft.regions) {
             TripLeg leg = new TripLeg(row.getRegionId(), row.getStartDate(), row.getEndDate());
             this.regions.add(new TripRequestRegion(this, leg, row.getVisitOrder(), now));
